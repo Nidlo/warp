@@ -1,0 +1,45 @@
+type User {
+    id: ID!
+    phone: String
+    email: String
+    name: String
+    role: UserRole
+    avatarUrl: String @rename(attribute: "avatar_url")
+    city: String
+    slug: String
+    isVerified: Boolean! @rename(attribute: "is_verified")
+    trustLevel: String! @rename(attribute: "trust_level")
+    phoneVerifiedAt: DateTime @rename(attribute: "phone_verified_at")
+    emailVerifiedAt: DateTime @rename(attribute: "email_verified_at")
+    lastActiveAt: DateTime @rename(attribute: "last_active_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
+    profile: Profile @hasOne
+}
+
+type Profile {
+    id: ID!
+    bio: String
+    specializations: JSON
+    pricingMin: Int @rename(attribute: "pricing_min")
+    pricingMax: Int @rename(attribute: "pricing_max")
+    portfolioImages: JSON @rename(attribute: "portfolio_images")
+    isOrganization: Boolean! @rename(attribute: "is_organization")
+    orgName: String @rename(attribute: "org_name")
+    teamSize: Int @rename(attribute: "team_size")
+    ratingAvg: Float! @rename(attribute: "rating_avg")
+    totalReviews: Int! @rename(attribute: "total_reviews")
+    ordersCompleted: Int! @rename(attribute: "orders_completed")
+    onTimeRate: Float! @rename(attribute: "on_time_rate")
+    responseTimeAvg: Int @rename(attribute: "response_time_avg")
+    isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
+    profileCompleteness: Int! @rename(attribute: "profile_completeness")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
+}
+
+enum UserRole {
+    CLIENT @enum(value: "client")
+    DESIGNER @enum(value: "designer")
+    ORGANIZATION @enum(value: "organization")
+}

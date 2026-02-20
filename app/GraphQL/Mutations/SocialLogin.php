@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\GraphQL\Mutations;
+
+use App\Services\Auth\AuthService;
+use App\Services\Auth\SocialAuthService;
+use GraphQL\Error\Error;
+
+final readonly class SocialLogin
+{
+    public function __construct(
+        private SocialAuthService $socialAuthService,
+        private AuthService $authService,
+    ) {}
+
+    /**
+     * @param  array{}  $args
+     * @return array{token: string, user: \App\Models\User, isNew: bool}
+     */
+    public function __invoke(mixed $root, array $args): array
+    {
+        $provider = strtolower(trim($args['provider']));
+        $token = trim($args['token']);
+
+        if (! in_array($provider, ['google', 'apple'], true)) {
+            throw new Error('Unsupported provider. Use "google" or "apple".');
+        }
+
+        $socialUser = $this->socialAuthService->verify($provider, $token);
+
+        $authResult = $this->authService->findOrCreateBySocialProvider(
+            provider: $provider,
+            providerId: $socialUser['id'],
+            email: $socialUser['email'],
+            name: $socialUser['name'],
+        );
+
+        $authToken = $this->authService->issueToken($authResult['user']);
+
+        return [
+            'token' => $authToken,
+            'user' => $authResult['user'],
+            'isNew' => $authResult['is_new'],
+        ];
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "agents": [
+        "cursor",
+        "claude_code"
+    ],
+    "guidelines": true,
+    "herd_mcp": false,
+    "mcp": true,
+    "nightwatch_mcp": false,
+    "packages": [
+        "spatie/laravel-medialibrary",
+        "spatie/laravel-permission"
+    ],
+    "sail": false,
+    "skills": [
+        "mcp-development",
+        "pest-testing",
+        "tailwindcss-development",
+        "medialibrary-development",
+        "laravel-permission-development"
+    ]
+}

@@ -18,7 +18,4 @@ type Query {
 }
 
 "Indicates what fields are available at the top level of a mutation operation."
-type Mutation {
-    "Placeholder - mutations defined in imported files"
-    _empty: String
-}
+type Mutation

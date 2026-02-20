@@ -1,0 +1,10 @@
+type OtpResponse {
+    success: Boolean!
+    message: String!
+}
+
+type AuthPayload {
+    token: String!
+    user: User!
+    isNew: Boolean!
+}

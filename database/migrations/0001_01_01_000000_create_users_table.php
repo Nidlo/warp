@@ -12,13 +12,32 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('users', function (Blueprint $table) {
-            $table->id();
-            $table->string('name');
-            $table->string('email')->unique();
+            $table->uuid('id')->primary();
+            $table->string('phone', 20)->unique()->nullable();
+            $table->string('email')->unique()->nullable();
+            $table->string('name')->nullable();
+            $table->string('password')->nullable();
+            $table->string('role', 20)->nullable();
+            $table->string('avatar_url')->nullable();
+            $table->string('city', 100)->nullable();
+            $table->decimal('location_lat', 10, 8)->nullable();
+            $table->decimal('location_lng', 11, 8)->nullable();
+            $table->string('slug', 60)->unique()->nullable();
+            $table->boolean('is_verified')->default(false);
+            $table->string('trust_level', 20)->default('new');
+            $table->string('google_id')->unique()->nullable();
+            $table->string('apple_id')->unique()->nullable();
             $table->timestamp('email_verified_at')->nullable();
-            $table->string('password');
+            $table->timestamp('phone_verified_at')->nullable();
+            $table->timestamp('last_active_at')->nullable();
+            $table->timestamp('deactivated_at')->nullable();
             $table->rememberToken();
             $table->timestamps();
+            $table->softDeletes();
+
+            $table->index('city');
+            $table->index('role');
+            $table->index(['city', 'role']);
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {
@@ -29,7 +48,7 @@ return new class extends Migration
 
         Schema::create('sessions', function (Blueprint $table) {
             $table->string('id')->primary();
-            $table->foreignId('user_id')->nullable()->index();
+            $table->foreignUuid('user_id')->nullable()->index();
             $table->string('ip_address', 45)->nullable();
             $table->text('user_agent')->nullable();
             $table->longText('payload');

@@ -1,0 +1,23 @@
+extend type Mutation {
+    "Request a one-time password sent via SMS."
+    requestOtp(phone: String!): OtpResponse!
+        @field(resolver: "App\\GraphQL\\Mutations\\RequestOtp")
+
+    "Verify the OTP code and authenticate the user."
+    verifyOtp(phone: String!, code: String!): AuthPayload!
+        @field(resolver: "App\\GraphQL\\Mutations\\VerifyOtp")
+
+    "Authenticate via Google or Apple social provider."
+    socialLogin(provider: String!, token: String!): AuthPayload!
+        @field(resolver: "App\\GraphQL\\Mutations\\SocialLogin")
+
+    "Select user role (one-time operation)."
+    selectRole(role: UserRole!): User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SelectRole")
+
+    "Log out the current user (revoke all tokens)."
+    logout: Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\Logout")
+}

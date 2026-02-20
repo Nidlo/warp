@@ -1,0 +1,4 @@
+extend type Query {
+    "Get the currently authenticated user."
+    me: User! @guard @field(resolver: "App\\GraphQL\\Queries\\Me")
+}
