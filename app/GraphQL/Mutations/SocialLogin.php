@@ -34,7 +34,8 @@ final readonly class SocialLogin
             provider: $provider,
             providerId: $socialUser['id'],
             email: $socialUser['email'],
-            name: $socialUser['name'],
+            firstName: $socialUser['first_name'],
+            lastName: $socialUser['last_name'],
         );
 
         $authToken = $this->authService->issueToken($authResult['user']);

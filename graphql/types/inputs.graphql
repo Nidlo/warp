@@ -1,0 +1,30 @@
+"Filters for searching designers."
+input SearchDesignersInput {
+    query: String
+    city: String
+    specializations: [String!]
+    priceMin: Int
+    priceMax: Int
+    minRating: Float
+    acceptingOnly: Boolean
+    sortBy: String
+    lat: Float
+    lng: Float
+}
+
+"Input for updating a designer profile."
+input UpdateProfileInput {
+    firstName: String
+    lastName: String
+    otherNames: String
+    displayName: String
+    bio: String
+    specializations: [String!]
+    pricingMin: Int
+    pricingMax: Int
+    city: String
+    locationLat: Float
+    locationLng: Float
+    isAcceptingOrders: Boolean
+    equipment: [String!]
+}

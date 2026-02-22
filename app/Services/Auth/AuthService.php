@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -33,6 +32,7 @@ class AuthService
 
         $user = DB::transaction(fn () => User::create([
             'phone' => $phone,
+            'country_code' => self::detectCountryFromPhone($phone),
             'phone_verified_at' => now(),
             'is_verified' => true,
             'last_active_at' => now(),
@@ -50,7 +50,8 @@ class AuthService
         string $provider,
         string $providerId,
         ?string $email,
-        ?string $name,
+        ?string $firstName,
+        ?string $lastName,
     ): array {
         $providerColumn = match ($provider) {
             'google' => 'google_id',
@@ -75,6 +76,7 @@ class AuthService
                 $user->update([
                     $providerColumn => $providerId,
                     'email_verified_at' => $user->email_verified_at ?? now(),
+                    'is_verified' => true,
                     'last_active_at' => now(),
                 ]);
 
@@ -82,12 +84,14 @@ class AuthService
             }
         }
 
-        // Create new user
+        // Create new user — social login users are verified by definition
         $user = DB::transaction(fn () => User::create([
             'email' => $email,
-            'name' => $name,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             $providerColumn => $providerId,
             'email_verified_at' => $email ? now() : null,
+            'is_verified' => true,
             'last_active_at' => now(),
         ]));
 
@@ -95,31 +99,33 @@ class AuthService
     }
 
     /**
-     * Set the user's role (one-time operation).
+     * Make a user a designer by creating their designer profile (idempotent).
      */
-    public function selectRole(User $user, UserRole $role): User
+    public function becomeDesigner(User $user): User
     {
-        if ($user->role !== null) {
-            throw new \RuntimeException('Role has already been selected and cannot be changed.');
+        if ($user->isDesigner()) {
+            return $user;
         }
 
-        if ($role === UserRole::Organization) {
-            throw new \RuntimeException('Organization role is coming soon.');
-        }
+        $user->designerProfile()->create([
+            'is_accepting_orders' => true,
+            'rating_avg' => 0,
+            'total_reviews' => 0,
+            'orders_completed' => 0,
+            'on_time_rate' => 0,
+            'profile_completeness' => 0,
+        ]);
 
-        $user->update(['role' => $role]);
+        return $user->refresh();
+    }
 
-        // Create profile for designers
-        if ($role === UserRole::Designer) {
-            $user->profile()->create([
-                'is_accepting_orders' => true,
-                'is_organization' => false,
-                'rating_avg' => 0,
-                'total_reviews' => 0,
-                'orders_completed' => 0,
-                'on_time_rate' => 0,
-                'profile_completeness' => 0,
-            ]);
+    /**
+     * Mark the user as onboarded (idempotent).
+     */
+    public function completeOnboarding(User $user): User
+    {
+        if ($user->onboarded_at === null) {
+            $user->update(['onboarded_at' => now()]);
         }
 
         return $user->refresh();
@@ -139,6 +145,22 @@ class AuthService
     public function revokeAllTokens(User $user): void
     {
         $user->tokens()->delete();
+    }
+
+    /**
+     * Detect country code from phone number prefix.
+     * Currently defaults to GH (Ghana). Extensible for future multi-country support
+     * via a phone_prefixes config or database table.
+     */
+    public static function detectCountryFromPhone(string $phone): string
+    {
+        // Phase 1 scope: Ghana only. Default all to GH.
+        // Future: load prefix→country mappings from config/database for worldwide support.
+        if (str_starts_with($phone, '+233')) {
+            return 'GH';
+        }
+
+        return 'GH';
     }
 
     private function normalizePhone(string $phone): string

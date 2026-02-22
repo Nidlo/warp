@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Factories;
 
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -11,34 +13,63 @@ use Illuminate\Support\Str;
  */
 class UserFactory extends Factory
 {
-    /**
-     * The current password being used by the factory.
-     */
     protected static ?string $password;
 
     /**
-     * Define the model's default state.
-     *
      * @return array<string, mixed>
      */
     public function definition(): array
     {
         return [
-            'name' => fake()->name(),
+            'first_name' => fake()->firstName(),
+            'last_name' => fake()->lastName(),
+            'phone' => '+233' . fake()->unique()->numerify('2########'),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'phone_verified_at' => now(),
+            'is_verified' => true,
+            'country_code' => 'GH',
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
     }
 
-    /**
-     * Indicate that the model's email address should be unverified.
-     */
     public function unverified(): static
     {
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
+            'phone_verified_at' => null,
+            'is_verified' => false,
+        ]);
+    }
+
+    /**
+     * A user suited for designer role (city + onboarded).
+     * Pair with DesignerProfile::factory()->create(['user_id' => $user->id]) for a full designer.
+     */
+    public function designer(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'city' => fake()->randomElement(['Accra', 'Kumasi', 'Takoradi', 'Cape Coast', 'Tamale']),
+            'onboarded_at' => now(),
+        ]);
+    }
+
+    /**
+     * A user who is a client (no designer profile, just a regular user).
+     */
+    public function client(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'onboarded_at' => now(),
+        ]);
+    }
+
+    public function withLocation(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'location_lat' => fake()->latitude(4.5, 11.0),
+            'location_lng' => fake()->longitude(-3.5, 1.2),
         ]);
     }
 }

@@ -15,20 +15,23 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('phone', 20)->unique()->nullable();
             $table->string('email')->unique()->nullable();
-            $table->string('name')->nullable();
+            $table->string('first_name', 100)->nullable();
+            $table->string('last_name', 100)->nullable();
+            $table->string('other_names', 100)->nullable();
             $table->string('password')->nullable();
-            $table->string('role', 20)->nullable();
             $table->string('avatar_url')->nullable();
+            $table->string('avatar_public_id')->nullable();
             $table->string('city', 100)->nullable();
+            $table->string('country_code', 5)->default('GH');
             $table->decimal('location_lat', 10, 8)->nullable();
             $table->decimal('location_lng', 11, 8)->nullable();
-            $table->string('slug', 60)->unique()->nullable();
             $table->boolean('is_verified')->default(false);
             $table->string('trust_level', 20)->default('new');
             $table->string('google_id')->unique()->nullable();
             $table->string('apple_id')->unique()->nullable();
             $table->timestamp('email_verified_at')->nullable();
             $table->timestamp('phone_verified_at')->nullable();
+            $table->timestamp('onboarded_at')->nullable();
             $table->timestamp('last_active_at')->nullable();
             $table->timestamp('deactivated_at')->nullable();
             $table->rememberToken();
@@ -36,8 +39,7 @@ return new class extends Migration
             $table->softDeletes();
 
             $table->index('city');
-            $table->index('role');
-            $table->index(['city', 'role']);
+            $table->index('country_code');
         });
 
         Schema::create('password_reset_tokens', function (Blueprint $table) {

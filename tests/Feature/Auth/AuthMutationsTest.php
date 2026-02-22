@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\UserRole;
 use App\Models\User;
 use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
@@ -148,7 +147,7 @@ it('rejects wrong OTP code', function () {
     expect($response->json('errors.0.message'))->toContain('Invalid code');
 });
 
-it('allows authenticated user to select a role', function () {
+it('allows user to become a designer', function () {
     $user = User::create([
         'phone' => '+233241234567',
         'is_verified' => true,
@@ -157,32 +156,10 @@ it('allows authenticated user to select a role', function () {
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
             mutation {
-                selectRole(role: CLIENT) {
+                becomeDesigner {
                     id
-                    role
-                }
-            }
-        ',
-    ]);
-
-    $response->assertOk();
-    $response->assertJsonMissingPath('errors');
-    expect($user->refresh()->role)->toBe(UserRole::Client);
-});
-
-it('creates profile when designer role is selected', function () {
-    $user = User::create([
-        'phone' => '+233241234567',
-        'is_verified' => true,
-    ]);
-
-    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => '
-            mutation {
-                selectRole(role: DESIGNER) {
-                    id
-                    role
-                    profile {
+                    isDesigner
+                    designerProfile {
                         id
                         isAcceptingOrders
                     }
@@ -193,68 +170,21 @@ it('creates profile when designer role is selected', function () {
 
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
-    expect($user->refresh()->role)->toBe(UserRole::Designer);
-    $this->assertDatabaseHas('profiles', ['user_id' => $user->id]);
+    expect($response->json('data.becomeDesigner.isDesigner'))->toBeTrue();
+    expect($response->json('data.becomeDesigner.designerProfile'))->not()->toBeNull();
+    $this->assertDatabaseHas('designer_profiles', ['user_id' => $user->id]);
 });
 
-it('prevents changing role once set', function () {
-    $user = User::create([
-        'phone' => '+233241234567',
-        'is_verified' => true,
-        'role' => UserRole::Client,
-    ]);
+it('becomeDesigner is idempotent', function () {
+    $user = User::factory()->designer()->create();
+    \App\Models\DesignerProfile::factory()->create(['user_id' => $user->id]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
             mutation {
-                selectRole(role: DESIGNER) {
+                becomeDesigner {
                     id
-                    role
-                }
-            }
-        ',
-    ]);
-
-    $response->assertOk();
-    expect($response->json('errors.0.message'))->toContain('already been selected');
-});
-
-it('rejects organization role as coming soon', function () {
-    $user = User::create([
-        'phone' => '+233241234567',
-        'is_verified' => true,
-    ]);
-
-    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => '
-            mutation {
-                selectRole(role: ORGANIZATION) {
-                    id
-                }
-            }
-        ',
-    ]);
-
-    $response->assertOk();
-    expect($response->json('errors.0.message'))->toContain('coming soon');
-});
-
-it('returns current user via me query', function () {
-    $user = User::create([
-        'phone' => '+233241234567',
-        'name' => 'Kofi Mensah',
-        'role' => UserRole::Client,
-        'is_verified' => true,
-    ]);
-
-    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => '
-            query {
-                me {
-                    id
-                    name
-                    phone
-                    isVerified
+                    isDesigner
                 }
             }
         ',
@@ -262,8 +192,69 @@ it('returns current user via me query', function () {
 
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
-    expect($response->json('data.me.name'))->toBe('Kofi Mensah');
+    expect($response->json('data.becomeDesigner.isDesigner'))->toBeTrue();
+    // Still only one designer profile
+    expect($user->refresh()->designerProfile)->not()->toBeNull();
+});
+
+it('completes onboarding for user', function () {
+    $user = User::create([
+        'phone' => '+233241234567',
+        'is_verified' => true,
+    ]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation {
+                completeOnboarding {
+                    id
+                    isOnboarded
+                    onboardedAt
+                }
+            }
+        ',
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.completeOnboarding.isOnboarded'))->toBeTrue();
+    expect($response->json('data.completeOnboarding.onboardedAt'))->not()->toBeNull();
+});
+
+it('returns current user via me query', function () {
+    $user = User::create([
+        'phone' => '+233241234567',
+        'first_name' => 'Kofi',
+        'last_name' => 'Mensah',
+        'is_verified' => true,
+        'onboarded_at' => now(),
+    ]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query {
+                me {
+                    id
+                    firstName
+                    lastName
+                    fullName
+                    phone
+                    isVerified
+                    isDesigner
+                    isOnboarded
+                }
+            }
+        ',
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.me.firstName'))->toBe('Kofi');
+    expect($response->json('data.me.lastName'))->toBe('Mensah');
+    expect($response->json('data.me.fullName'))->toBe('Kofi Mensah');
     expect($response->json('data.me.phone'))->toBe('+233241234567');
+    expect($response->json('data.me.isDesigner'))->toBeFalse();
+    expect($response->json('data.me.isOnboarded'))->toBeTrue();
 });
 
 it('rejects me query without authentication', function () {

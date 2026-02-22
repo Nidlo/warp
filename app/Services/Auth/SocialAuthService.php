@@ -13,7 +13,7 @@ class SocialAuthService
     /**
      * Verify a social provider token and extract user data.
      *
-     * @return array{id: string, email: ?string, name: ?string}
+     * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}
      */
     public function verify(string $provider, string $token): array
     {
@@ -25,16 +25,25 @@ class SocialAuthService
     }
 
     /**
-     * Verify Google ID token.
+     * Verify Google token (access_token or id_token).
      *
-     * @return array{id: string, email: ?string, name: ?string}
+     * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}
      */
-    private function verifyGoogle(string $idToken): array
+    private function verifyGoogle(string $token): array
     {
         try {
-            $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
-                'id_token' => $idToken,
-            ]);
+            // Determine token type: JWTs (id_tokens) contain dots, access_tokens don't
+            $isIdToken = substr_count($token, '.') === 2;
+
+            if ($isIdToken) {
+                $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
+                    'id_token' => $token,
+                ]);
+            } else {
+                // Access token — use userinfo endpoint
+                $response = Http::withToken($token)
+                    ->get('https://www.googleapis.com/oauth2/v3/userinfo');
+            }
 
             if (! $response->successful()) {
                 throw new Error('Invalid Google token.');
@@ -42,15 +51,29 @@ class SocialAuthService
 
             $data = $response->json();
 
-            $expectedClientId = config('services.google.client_id');
-            if ($expectedClientId && ($data['aud'] ?? null) !== $expectedClientId) {
-                throw new Error('Google token audience mismatch.');
+            // Audience check only applies to id_tokens
+            if ($isIdToken) {
+                $expectedClientId = config('services.google.client_id');
+                if ($expectedClientId && ($data['aud'] ?? null) !== $expectedClientId) {
+                    throw new Error('Google token audience mismatch.');
+                }
+            }
+
+            // Google provides given_name/family_name; fall back to splitting name
+            $firstName = $data['given_name'] ?? null;
+            $lastName = $data['family_name'] ?? null;
+
+            if ($firstName === null && isset($data['name'])) {
+                $parts = explode(' ', $data['name'], 2);
+                $firstName = $parts[0];
+                $lastName = $parts[1] ?? null;
             }
 
             return [
                 'id' => $data['sub'],
                 'email' => $data['email'] ?? null,
-                'name' => $data['name'] ?? null,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
             ];
         } catch (Error $e) {
             throw $e;
@@ -63,7 +86,7 @@ class SocialAuthService
     /**
      * Verify Apple Sign-In JWT.
      *
-     * @return array{id: string, email: ?string, name: ?string}
+     * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}
      */
     private function verifyApple(string $identityToken): array
     {
@@ -100,7 +123,8 @@ class SocialAuthService
             return [
                 'id' => $payload['sub'],
                 'email' => $payload['email'] ?? null,
-                'name' => null, // Apple only sends name on first auth
+                'first_name' => null, // Apple only sends name on first auth
+                'last_name' => null,
             ];
         } catch (Error $e) {
             throw $e;

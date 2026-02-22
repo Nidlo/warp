@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\UserRole;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,21 +13,22 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
-use Spatie\Sluggable\HasSlug;
-use Spatie\Sluggable\SlugOptions;
 
 class User extends Authenticatable
 {
-    use HasApiTokens, HasFactory, HasSlug, HasUuids, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasUuids, Notifiable, SoftDeletes;
 
     protected $fillable = [
         'phone',
         'email',
-        'name',
+        'first_name',
+        'last_name',
+        'other_names',
         'password',
-        'role',
         'avatar_url',
+        'avatar_public_id',
         'city',
+        'country_code',
         'location_lat',
         'location_lng',
         'google_id',
@@ -36,6 +37,7 @@ class User extends Authenticatable
         'trust_level',
         'phone_verified_at',
         'email_verified_at',
+        'onboarded_at',
         'last_active_at',
         'deactivated_at',
     ];
@@ -50,29 +52,52 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'role' => UserRole::class,
             'is_verified' => 'boolean',
             'location_lat' => 'decimal:8',
             'location_lng' => 'decimal:8',
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
+            'onboarded_at' => 'datetime',
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
 
-    public function getSlugOptions(): SlugOptions
+    /**
+     * Get the user's full name (first + other + last).
+     */
+    protected function fullName(): Attribute
     {
-        return SlugOptions::create()
-            ->generateSlugsFrom('name')
-            ->saveSlugsTo('slug')
-            ->slugsShouldBeNoLongerThan(60);
+        return Attribute::get(function (): ?string {
+            $parts = array_filter([
+                $this->first_name,
+                $this->other_names,
+                $this->last_name,
+            ]);
+
+            return count($parts) > 0 ? implode(' ', $parts) : null;
+        });
     }
 
-    public function profile(): HasOne
+    /**
+     * Whether the user has completed onboarding.
+     */
+    protected function isOnboarded(): Attribute
     {
-        return $this->hasOne(Profile::class);
+        return Attribute::get(fn (): bool => $this->onboarded_at !== null);
+    }
+
+    // ── Relationships ──────────────────────────────────────────
+
+    public function designerProfile(): HasOne
+    {
+        return $this->hasOne(DesignerProfile::class);
+    }
+
+    public function clientProfile(): HasOne
+    {
+        return $this->hasOne(ClientProfile::class);
     }
 
     public function measurements(): HasMany
@@ -85,13 +110,20 @@ class User extends Authenticatable
         return $this->hasOne(Measurement::class)->where('is_default', true);
     }
 
+    public function ownedOrganizations(): HasMany
+    {
+        return $this->hasMany(Organization::class, 'owner_id');
+    }
+
+    // ── Helpers ────────────────────────────────────────────────
+
     public function isDesigner(): bool
     {
-        return $this->role === UserRole::Designer;
+        return $this->designerProfile !== null;
     }
 
     public function isClient(): bool
     {
-        return $this->role === UserRole::Client;
+        return true; // Every user can browse and order
     }
 }

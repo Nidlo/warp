@@ -2,31 +2,38 @@ type User {
     id: ID!
     phone: String
     email: String
-    name: String
-    role: UserRole
+    firstName: String @rename(attribute: "first_name")
+    lastName: String @rename(attribute: "last_name")
+    otherNames: String @rename(attribute: "other_names")
+    fullName: String @rename(attribute: "full_name")
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
-    slug: String
+    countryCode: String @rename(attribute: "country_code")
+    locationLat: Float @rename(attribute: "location_lat")
+    locationLng: Float @rename(attribute: "location_lng")
     isVerified: Boolean! @rename(attribute: "is_verified")
+    isDesigner: Boolean! @method(name: "isDesigner")
+    isOnboarded: Boolean! @rename(attribute: "is_onboarded")
     trustLevel: String! @rename(attribute: "trust_level")
     phoneVerifiedAt: DateTime @rename(attribute: "phone_verified_at")
     emailVerifiedAt: DateTime @rename(attribute: "email_verified_at")
+    onboardedAt: DateTime @rename(attribute: "onboarded_at")
     lastActiveAt: DateTime @rename(attribute: "last_active_at")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
-    profile: Profile @hasOne
+    designerProfile: DesignerProfile @hasOne
 }
 
-type Profile {
+type DesignerProfile {
     id: ID!
+    displayName: String @rename(attribute: "display_name")
+    slug: String
     bio: String
     specializations: JSON
     pricingMin: Int @rename(attribute: "pricing_min")
     pricingMax: Int @rename(attribute: "pricing_max")
     portfolioImages: JSON @rename(attribute: "portfolio_images")
-    isOrganization: Boolean! @rename(attribute: "is_organization")
-    orgName: String @rename(attribute: "org_name")
-    teamSize: Int @rename(attribute: "team_size")
+    equipment: JSON
     ratingAvg: Float! @rename(attribute: "rating_avg")
     totalReviews: Int! @rename(attribute: "total_reviews")
     ordersCompleted: Int! @rename(attribute: "orders_completed")
@@ -36,10 +43,4 @@ type Profile {
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
-}
-
-enum UserRole {
-    CLIENT @enum(value: "client")
-    DESIGNER @enum(value: "designer")
-    ORGANIZATION @enum(value: "organization")
 }

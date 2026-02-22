@@ -1,0 +1,17 @@
+extend type Query {
+    "Search designers with filters and cursor-based pagination."
+    designers(input: SearchDesignersInput, first: Int = 20, after: String): DesignerConnection!
+        @field(resolver: "App\\GraphQL\\Queries\\Designers")
+
+    "Get a single designer by slug."
+    designer(slug: String!): User
+        @field(resolver: "App\\GraphQL\\Queries\\Designer")
+
+    "Get all available specializations."
+    specializations: [SpecializationType!]!
+        @field(resolver: "App\\GraphQL\\Queries\\Specializations")
+
+    "Get all available cities, optionally filtered by country."
+    cities(countryCode: String): [CityType!]!
+        @field(resolver: "App\\GraphQL\\Queries\\Cities")
+}

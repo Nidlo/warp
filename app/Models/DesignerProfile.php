@@ -4,26 +4,29 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Sluggable\HasSlug;
+use Spatie\Sluggable\SlugOptions;
 
-class Profile extends Model
+class DesignerProfile extends Model
 {
-    use HasFactory, HasUuids, SoftDeletes;
+    use HasFactory, HasSlug, HasUuids, SoftDeletes;
+
+    protected $table = 'designer_profiles';
 
     protected $fillable = [
         'user_id',
+        'display_name',
         'bio',
         'specializations',
         'pricing_min',
         'pricing_max',
         'portfolio_images',
-        'is_organization',
-        'org_name',
-        'team_size',
         'equipment',
         'is_accepting_orders',
         'profile_completeness',
@@ -35,7 +38,6 @@ class Profile extends Model
             'specializations' => 'array',
             'portfolio_images' => 'array',
             'equipment' => 'array',
-            'is_organization' => 'boolean',
             'is_accepting_orders' => 'boolean',
             'pricing_min' => 'integer',
             'pricing_max' => 'integer',
@@ -48,9 +50,46 @@ class Profile extends Model
         ];
     }
 
+    public function getSlugOptions(): SlugOptions
+    {
+        return SlugOptions::create()
+            ->generateSlugsFrom(function (DesignerProfile $model): string {
+                return $model->display_name ?? $model->user?->full_name ?? 'designer';
+            })
+            ->saveSlugsTo('slug')
+            ->slugsShouldBeNoLongerThan(120);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Scope: only profiles visible in search (>= 70% complete).
+     */
+    public function scopeSearchable(Builder $query): Builder
+    {
+        return $query->where('profile_completeness', '>=', 70);
+    }
+
+    /**
+     * Scope: only profiles currently accepting orders.
+     */
+    public function scopeAcceptingOrders(Builder $query): Builder
+    {
+        return $query->where('is_accepting_orders', true);
+    }
+
+    /**
+     * Calculate and persist profile completeness score.
+     */
+    public function recalculateCompleteness(): int
+    {
+        $score = $this->calculateCompleteness();
+        $this->update(['profile_completeness' => $score]);
+
+        return $score;
     }
 
     public function calculateCompleteness(): int

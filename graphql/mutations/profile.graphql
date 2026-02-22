@@ -1,0 +1,26 @@
+extend type Mutation {
+    "Update the authenticated designer's profile."
+    updateProfile(input: UpdateProfileInput!): DesignerProfile!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateProfile")
+
+    "Update the authenticated user's avatar via file upload."
+    updateAvatar(file: Upload!): User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateAvatar")
+
+    "Add an image to the designer's portfolio via file upload."
+    addPortfolioImage(file: Upload!, caption: String): DesignerProfile!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AddPortfolioImage")
+
+    "Remove a portfolio image by index."
+    removePortfolioImage(index: Int!): DesignerProfile!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RemovePortfolioImage")
+
+    "Reorder portfolio images."
+    reorderPortfolioImages(order: [Int!]!): DesignerProfile!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ReorderPortfolioImages")
+}

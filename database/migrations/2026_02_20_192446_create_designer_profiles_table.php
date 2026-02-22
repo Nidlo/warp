@@ -9,17 +9,16 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('profiles', function (Blueprint $table) {
+        Schema::create('designer_profiles', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('user_id')->unique()->constrained()->cascadeOnDelete();
+            $table->string('display_name', 100)->nullable();
+            $table->string('slug', 120)->unique()->nullable();
             $table->text('bio')->nullable();
             $table->jsonb('specializations')->nullable();
             $table->integer('pricing_min')->nullable();
             $table->integer('pricing_max')->nullable();
             $table->jsonb('portfolio_images')->nullable();
-            $table->boolean('is_organization')->default(false);
-            $table->string('org_name')->nullable();
-            $table->integer('team_size')->nullable();
             $table->jsonb('equipment')->nullable();
             $table->decimal('rating_avg', 3, 2)->default(0);
             $table->integer('total_reviews')->default(0);
@@ -33,11 +32,11 @@ return new class extends Migration
         });
 
         // GIN index for JSONB array searches on specializations
-        DB::statement('CREATE INDEX profiles_specializations_gin ON profiles USING GIN (specializations)');
+        DB::statement('CREATE INDEX designer_profiles_specializations_gin ON designer_profiles USING GIN (specializations)');
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('profiles');
+        Schema::dropIfExists('designer_profiles');
     }
 };

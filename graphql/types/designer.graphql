@@ -1,0 +1,47 @@
+"Lightweight designer card for search results."
+type DesignerCard {
+    id: ID!
+    firstName: String
+    lastName: String
+    fullName: String
+    displayName: String
+    slug: String
+    avatarUrl: String
+    city: String
+    specializations: JSON
+    pricingMin: Int
+    pricingMax: Int
+    ratingAvg: Float!
+    totalReviews: Int!
+    ordersCompleted: Int!
+    isAcceptingOrders: Boolean!
+    profileCompleteness: Int!
+    distance: Float
+}
+
+"Cursor-based paginated designer results."
+type DesignerConnection {
+    data: [DesignerCard!]!
+    paginatorInfo: PaginatorInfo!
+}
+
+type PaginatorInfo {
+    count: Int!
+    hasMorePages: Boolean!
+    endCursor: String
+}
+
+"A specialization category."
+type SpecializationType {
+    id: ID!
+    name: String!
+    slug: String!
+    isQuickFilter: Boolean!
+}
+
+"A city."
+type CityType {
+    id: ID!
+    name: String!
+    countryCode: String!
+}

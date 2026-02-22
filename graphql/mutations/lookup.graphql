@@ -1,0 +1,11 @@
+extend type Mutation {
+    "Create a new specialization (or return existing if slug matches)."
+    createSpecialization(name: String!): SpecializationType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateSpecialization")
+
+    "Create a new city (or return existing if name+countryCode matches)."
+    createCity(name: String!, countryCode: String!): CityType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateCity")
+}
