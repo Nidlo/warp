@@ -110,6 +110,16 @@ class User extends Authenticatable
         return $this->hasOne(Measurement::class)->where('is_default', true);
     }
 
+    public function clientOrders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'client_id');
+    }
+
+    public function designerOrders(): HasMany
+    {
+        return $this->hasMany(Order::class, 'designer_id');
+    }
+
     public function ownedOrganizations(): HasMany
     {
         return $this->hasMany(Organization::class, 'owner_id');

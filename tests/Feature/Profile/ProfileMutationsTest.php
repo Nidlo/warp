@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Models\DesignerProfile;
 use App\Models\User;
-use App\Services\Media\CloudinaryService;
+use App\Services\Media\ImageKitService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 
@@ -210,16 +210,16 @@ it('rejects profile update from unauthenticated user', function () {
 it('updates user avatar via file upload', function () {
     [$user, $profile] = createDesignerWithProfile();
 
-    $mock = Mockery::mock(CloudinaryService::class);
+    $mock = Mockery::mock(ImageKitService::class);
     $mock->shouldReceive('upload')
         ->once()
         ->andReturn([
-            'url' => 'https://res.cloudinary.com/stitchhub/image/upload/v1/avatars/test.jpg',
-            'thumbnail_url' => 'https://res.cloudinary.com/stitchhub/image/upload/w_300,c_fill/v1/avatars/test.jpg',
-            'public_id' => 'stitchhub/avatars/test',
+            'url' => 'https://ik.imagekit.io/snad/stitchhub/avatars/test.jpg',
+            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/stitchhub/avatars/test.jpg',
+            'public_id' => 'avatar_file_id_123',
             'tags' => [],
         ]);
-    $this->app->instance(CloudinaryService::class, $mock);
+    $this->app->instance(ImageKitService::class, $mock);
 
     $file = UploadedFile::fake()->image('avatar.jpg', 800, 800);
 
@@ -247,7 +247,7 @@ it('updates user avatar via file upload', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     expect($response->json('data.updateAvatar.avatarUrl'))
-        ->toBe('https://res.cloudinary.com/stitchhub/image/upload/v1/avatars/test.jpg');
+        ->toBe('https://ik.imagekit.io/snad/stitchhub/avatars/test.jpg');
 });
 
 // --- Portfolio Mutations ---
@@ -255,16 +255,16 @@ it('updates user avatar via file upload', function () {
 it('adds a portfolio image via file upload', function () {
     [$user, $profile] = createDesignerWithProfile([], ['portfolio_images' => null]);
 
-    $mock = Mockery::mock(CloudinaryService::class);
+    $mock = Mockery::mock(ImageKitService::class);
     $mock->shouldReceive('upload')
         ->once()
         ->andReturn([
-            'url' => 'https://res.cloudinary.com/test/img1.jpg',
-            'thumbnail_url' => 'https://res.cloudinary.com/test/img1_thumb.jpg',
-            'public_id' => 'stitchhub/portfolio/img1',
-            'tags' => ['dress', 'fashion'],
+            'url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/img1.jpg',
+            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/stitchhub/portfolio/img1.jpg',
+            'public_id' => 'portfolio_file_id_img1',
+            'tags' => [],
         ]);
-    $this->app->instance(CloudinaryService::class, $mock);
+    $this->app->instance(ImageKitService::class, $mock);
 
     $file = UploadedFile::fake()->image('portfolio.jpg', 1200, 800);
 
@@ -295,27 +295,27 @@ it('adds a portfolio image via file upload', function () {
     $profile->refresh();
     $images = $profile->portfolio_images;
     expect($images)->toHaveCount(1);
-    expect($images[0]['url'])->toBe('https://res.cloudinary.com/test/img1.jpg');
-    expect($images[0]['public_id'])->toBe('stitchhub/portfolio/img1');
-    expect($images[0]['tags'])->toBe(['dress', 'fashion']);
+    expect($images[0]['url'])->toBe('https://ik.imagekit.io/snad/stitchhub/portfolio/img1.jpg');
+    expect($images[0]['public_id'])->toBe('portfolio_file_id_img1');
+    expect($images[0]['tags'])->toBe([]);
     expect($images[0]['caption'])->toBe('My first design');
 });
 
-it('removes a portfolio image by index and cleans up Cloudinary', function () {
+it('removes a portfolio image by index and cleans up ImageKit', function () {
     [$user, $profile] = createDesignerWithProfile([], [
         'portfolio_images' => [
-            ['url' => 'https://test/1.jpg', 'thumbnail_url' => 'https://test/1t.jpg', 'public_id' => 'stitchhub/portfolio/1', 'tags' => [], 'caption' => 'A', 'order' => 0],
-            ['url' => 'https://test/2.jpg', 'thumbnail_url' => 'https://test/2t.jpg', 'public_id' => 'stitchhub/portfolio/2', 'tags' => [], 'caption' => 'B', 'order' => 1],
-            ['url' => 'https://test/3.jpg', 'thumbnail_url' => 'https://test/3t.jpg', 'public_id' => 'stitchhub/portfolio/3', 'tags' => [], 'caption' => 'C', 'order' => 2],
+            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/1.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/1.jpg', 'public_id' => 'file_id_1', 'tags' => [], 'caption' => 'A', 'order' => 0],
+            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/2.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/2.jpg', 'public_id' => 'file_id_2', 'tags' => [], 'caption' => 'B', 'order' => 1],
+            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/3.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/3.jpg', 'public_id' => 'file_id_3', 'tags' => [], 'caption' => 'C', 'order' => 2],
         ],
     ]);
 
-    $mock = Mockery::mock(CloudinaryService::class);
+    $mock = Mockery::mock(ImageKitService::class);
     $mock->shouldReceive('delete')
         ->once()
-        ->with('stitchhub/portfolio/2')
+        ->with('file_id_2')
         ->andReturn(true);
-    $this->app->instance(CloudinaryService::class, $mock);
+    $this->app->instance(ImageKitService::class, $mock);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '

@@ -5,14 +5,14 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Models\User;
-use App\Services\Media\CloudinaryService;
+use App\Services\Media\ImageKitService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 
 final readonly class UpdateAvatar
 {
     public function __construct(
-        private CloudinaryService $cloudinaryService,
+        private ImageKitService $imageKitService,
     ) {}
 
     /**
@@ -23,11 +23,11 @@ final readonly class UpdateAvatar
     {
         $user = Auth::user();
 
-        $result = $this->cloudinaryService->upload($args['file'], 'avatars');
+        $result = $this->imageKitService->upload($args['file'], 'avatars');
 
-        // Delete the old avatar from Cloudinary if it exists
+        // Delete the old avatar from ImageKit if it exists
         if ($user->avatar_public_id) {
-            $this->cloudinaryService->delete($user->avatar_public_id);
+            $this->imageKitService->delete($user->avatar_public_id);
         }
 
         $user->update([

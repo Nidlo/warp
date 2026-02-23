@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use Firebase\JWT\JWK;
+use Firebase\JWT\JWT;
 use GraphQL\Error\Error;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -91,19 +94,16 @@ class SocialAuthService
     private function verifyApple(string $identityToken): array
     {
         try {
-            // Decode the JWT payload without verification first to get the kid
-            $parts = explode('.', $identityToken);
-            if (count($parts) !== 3) {
-                throw new Error('Invalid Apple token format.');
-            }
+            $jwks = $this->getAppleJwks();
+            $keys = JWK::parseKeySet($jwks, 'RS256');
 
-            $payload = json_decode(base64_decode(strtr($parts[1], '-_', '+/')), true);
+            $decoded = JWT::decode($identityToken, $keys);
+            $payload = (array) $decoded;
 
-            if (! $payload || ! isset($payload['sub'])) {
+            if (! isset($payload['sub'])) {
                 throw new Error('Invalid Apple token payload.');
             }
 
-            // Verify issuer and audience
             if (($payload['iss'] ?? '') !== 'https://appleid.apple.com') {
                 throw new Error('Invalid Apple token issuer.');
             }
@@ -113,13 +113,6 @@ class SocialAuthService
                 throw new Error('Apple token audience mismatch.');
             }
 
-            // Check expiration
-            if (isset($payload['exp']) && $payload['exp'] < time()) {
-                throw new Error('Apple token has expired.');
-            }
-
-            // In production, verify signature against Apple's public keys
-            // For now, extract user data from the validated payload
             return [
                 'id' => $payload['sub'],
                 'email' => $payload['email'] ?? null,
@@ -132,5 +125,23 @@ class SocialAuthService
             Log::error('Apple auth verification failed', ['error' => $e->getMessage()]);
             throw new Error('Could not verify Apple credentials.');
         }
+    }
+
+    /**
+     * Fetch Apple's JWKS (cached for 1 hour).
+     *
+     * @return array{keys: array}
+     */
+    private function getAppleJwks(): array
+    {
+        return Cache::remember('apple_jwks', 3600, function (): array {
+            $response = Http::get('https://appleid.apple.com/auth/keys');
+
+            if (! $response->successful()) {
+                throw new Error('Failed to fetch Apple public keys.');
+            }
+
+            return $response->json();
+        });
     }
 }

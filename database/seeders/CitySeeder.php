@@ -21,6 +21,7 @@ class CitySeeder extends Seeder
             'Ho',
             'Sunyani',
             'Koforidua',
+            'Wa',
         ];
 
         foreach ($ghanaCities as $name) {

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Models\DesignerProfile;
-use App\Services\Media\CloudinaryService;
+use App\Services\Media\ImageKitService;
 use App\Services\Profile\PortfolioService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -14,7 +14,7 @@ final readonly class AddPortfolioImage
 {
     public function __construct(
         private PortfolioService $portfolioService,
-        private CloudinaryService $cloudinaryService,
+        private ImageKitService $imageKitService,
     ) {}
 
     /**
@@ -25,7 +25,7 @@ final readonly class AddPortfolioImage
     {
         $user = Auth::user();
 
-        $result = $this->cloudinaryService->upload($args['file'], 'portfolio');
+        $result = $this->imageKitService->upload($args['file'], 'portfolio');
 
         return $this->portfolioService->addImage($user, [
             'url' => $result['url'],

@@ -1,0 +1,6 @@
+extend type Mutation {
+    "Create a new blueprint option (or return existing if category+value matches)."
+    createBlueprintOption(category: String!, value: String!, label: String!): BlueprintOptionType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateBlueprintOption")
+}

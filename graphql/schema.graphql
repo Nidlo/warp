@@ -2,7 +2,7 @@
 scalar DateTime @scalar(class: "Nuwave\\Lighthouse\\Schema\\Types\\Scalars\\DateTime")
 
 "A JSON scalar type."
-scalar JSON @scalar(class: "MLL\\GraphQLScalars\\JSON")
+scalar JSON @scalar(class: "App\\GraphQL\\Scalars\\JSON")
 
 "A phone number string."
 scalar PhoneNumber @scalar(class: "App\\GraphQL\\Scalars\\PhoneNumber")

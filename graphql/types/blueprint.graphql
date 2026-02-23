@@ -1,0 +1,13 @@
+type BlueprintOptionType {
+    value: String!
+    label: String!
+}
+
+type BlueprintOptionsPayload {
+    garmentTypes: [BlueprintOptionType!]!
+    occasions: [BlueprintOptionType!]!
+    designFields: JSON!
+    garmentFields: JSON!
+    fabricTypes: [BlueprintOptionType!]!
+    measurementFields: JSON!
+}

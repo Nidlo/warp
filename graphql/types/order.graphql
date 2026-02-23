@@ -1,0 +1,24 @@
+type OrderType {
+    id: ID!
+    clientId: ID! @rename(attribute: "client_id")
+    designerId: ID! @rename(attribute: "designer_id")
+    measurementId: ID @rename(attribute: "measurement_id")
+    blueprint: JSON!
+    status: String! @rename(attribute: "status_value")
+    budgetMin: Int! @rename(attribute: "budget_min")
+    budgetMax: Int! @rename(attribute: "budget_max")
+    deadline: DateTime!
+    isRush: Boolean! @rename(attribute: "is_rush")
+    notes: String
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+input CreateOrderInput {
+    designerId: ID!
+    measurementId: ID
+    blueprint: JSON!
+    budgetMin: Int!
+    budgetMax: Int!
+    deadline: String!
+    notes: String
+}

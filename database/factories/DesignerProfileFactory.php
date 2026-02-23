@@ -42,9 +42,9 @@ class DesignerProfileFactory extends Factory
             'pricing_min' => 10000,
             'pricing_max' => 50000,
             'portfolio_images' => [
-                ['url' => 'https://res.cloudinary.com/test/1.jpg', 'thumbnail_url' => 'https://res.cloudinary.com/test/1_thumb.jpg', 'caption' => 'Design 1', 'order' => 0],
-                ['url' => 'https://res.cloudinary.com/test/2.jpg', 'thumbnail_url' => 'https://res.cloudinary.com/test/2_thumb.jpg', 'caption' => 'Design 2', 'order' => 1],
-                ['url' => 'https://res.cloudinary.com/test/3.jpg', 'thumbnail_url' => 'https://res.cloudinary.com/test/3_thumb.jpg', 'caption' => 'Design 3', 'order' => 2],
+                ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/1.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/1_thumb.jpg', 'caption' => 'Design 1', 'order' => 0],
+                ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/2.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/2_thumb.jpg', 'caption' => 'Design 2', 'order' => 1],
+                ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/3.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/3_thumb.jpg', 'caption' => 'Design 3', 'order' => 2],
             ],
             'is_accepting_orders' => true,
             'profile_completeness' => 80,

@@ -1,0 +1,26 @@
+extend type Mutation {
+    "Create a new measurement profile."
+    createMeasurement(input: CreateMeasurementInput!): MeasurementType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateMeasurement")
+
+    "Update an existing measurement profile."
+    updateMeasurement(id: ID!, input: UpdateMeasurementInput!): MeasurementType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateMeasurement")
+
+    "Soft-delete a measurement profile."
+    deleteMeasurement(id: ID!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\DeleteMeasurement")
+
+    "Set a measurement profile as default."
+    setDefaultMeasurement(id: ID!): MeasurementType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SetDefaultMeasurement")
+
+    "Extract measurements from photos using the AI service."
+    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): JSON!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ExtractAiMeasurements")
+}

@@ -1,0 +1,23 @@
+type MeasurementType {
+    id: ID!
+    label: String!
+    unit: String!
+    data: JSON!
+    source: String!
+    isDefault: Boolean! @rename(attribute: "is_default")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
+}
+
+input CreateMeasurementInput {
+    label: String!
+    unit: String
+    data: JSON!
+    source: String
+}
+
+input UpdateMeasurementInput {
+    label: String
+    unit: String
+    data: JSON
+}

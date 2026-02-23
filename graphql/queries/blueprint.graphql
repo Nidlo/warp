@@ -1,0 +1,5 @@
+extend type Query {
+    "Get all active blueprint options, garment field mappings, and measurement field definitions."
+    blueprintOptions: BlueprintOptionsPayload!
+        @field(resolver: "App\\GraphQL\\Queries\\BlueprintOptions")
+}

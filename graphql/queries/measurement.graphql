@@ -1,0 +1,6 @@
+extend type Query {
+    "List all measurement profiles for the authenticated user."
+    myMeasurements: [MeasurementType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyMeasurements")
+}

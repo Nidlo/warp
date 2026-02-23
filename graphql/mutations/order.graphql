@@ -1,0 +1,16 @@
+type UploadedImage {
+    url: String!
+    thumbnailUrl: String!
+}
+
+extend type Mutation {
+    "Create a new order (submit a blueprint to a designer)."
+    createOrder(input: CreateOrderInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateOrder")
+
+    "Upload a reference image for a blueprint order."
+    uploadReferenceImage(file: Upload!): UploadedImage!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UploadReferenceImage")
+}

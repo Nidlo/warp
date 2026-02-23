@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             SpecializationSeeder::class,
             CitySeeder::class,
+            BlueprintOptionSeeder::class,
         ]);
     }
 }
