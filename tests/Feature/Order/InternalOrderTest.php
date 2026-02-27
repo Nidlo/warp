@@ -1,0 +1,343 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\OrderStatus;
+use App\Models\DesignerProfile;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\Auth\AuthService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+function createDesignerUser(): User
+{
+    $user = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $user->id, 'is_accepting_orders' => true]);
+
+    return $user;
+}
+
+$internalOrderMutation = '
+    mutation ($input: CreateInternalOrderInput!) {
+        createInternalOrder(input: $input) {
+            id
+            status
+            isInternal
+            confirmedPrice
+            clientId
+            clientPhone
+            clientName
+            designerId
+            hasLinkedClient
+        }
+    }
+';
+
+// --- createInternalOrder ---
+
+it('allows designer to create an internal order without a client', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'kaba_and_slit',
+                'budgetMin' => 30000,
+                'budgetMax' => 35000,
+                'deadline' => now()->addDays(14)->toIso8601String(),
+                'notes' => 'Walk-in client order',
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.createInternalOrder');
+    expect($data['status'])->toBe('confirmed')
+        ->and($data['isInternal'])->toBeTrue()
+        ->and($data['confirmedPrice'])->toBe(35000) // budgetMax becomes confirmed price
+        ->and($data['clientId'])->toBeNull()
+        ->and($data['hasLinkedClient'])->toBeFalse()
+        ->and($data['designerId'])->toBe($designer->id);
+});
+
+it('allows designer to create an internal order with client phone', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'suit',
+                'clientPhone' => '0241234567',
+                'clientName' => 'Kwame Mensah',
+                'budgetMin' => 45000,
+                'budgetMax' => 50000,
+                'deadline' => now()->addDays(21)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.createInternalOrder');
+    expect($data['clientPhone'])->toBe('+233241234567')
+        ->and($data['clientName'])->toBe('Kwame Mensah')
+        ->and($data['clientId'])->toBeNull()
+        ->and($data['hasLinkedClient'])->toBeFalse();
+});
+
+it('auto-links client when phone matches existing user', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+    $client = User::factory()->client()->create(['phone' => '+233241234567']);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'dress',
+                'clientPhone' => '0241234567',
+                'clientName' => 'Ama Serwah',
+                'budgetMin' => 20000,
+                'budgetMax' => 25000,
+                'deadline' => now()->addDays(10)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.createInternalOrder');
+    expect($data['clientId'])->toBe($client->id)
+        ->and($data['hasLinkedClient'])->toBeTrue()
+        ->and($data['clientPhone'])->toBe('+233241234567');
+});
+
+it('prevents non-designer from creating an internal order', function () use ($internalOrderMutation) {
+    $client = User::factory()->client()->create();
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'shirt',
+                'budgetMin' => 15000,
+                'budgetMax' => 15000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeNull()
+        ->and($response->json('data.createInternalOrder'))->toBeNull();
+});
+
+it('creates an audit trail entry on internal order creation', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'agbada',
+                'budgetMin' => 70000,
+                'budgetMax' => 80000,
+                'deadline' => now()->addDays(30)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $orderId = $response->json('data.createInternalOrder.id');
+    $order = Order::find($orderId);
+    expect($order->updates)->toHaveCount(1)
+        ->and($order->updates->first()->to_status)->toBe(OrderStatus::Confirmed)
+        ->and($order->updates->first()->updated_by)->toBe($designer->id);
+});
+
+// --- Lifecycle of internal orders ---
+
+it('allows designer to advance internal order through production stages', function () {
+    $designer = createDesignerUser();
+    $order = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'status' => 'confirmed',
+        'confirmed_price' => 40000,
+    ]);
+
+    $stages = ['fabric_ready', 'cutting', 'sewing', 'finishing', 'ready'];
+
+    foreach ($stages as $stage) {
+        $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+            'query' => '
+                mutation ($input: UpdateOrderStatusInput!) {
+                    updateOrderStatus(input: $input) { id status }
+                }
+            ',
+            'variables' => [
+                'input' => ['orderId' => $order->id, 'status' => $stage],
+            ],
+        ]);
+        $response->assertOk();
+        expect($response->json('data.updateOrderStatus.status'))->toBe($stage);
+    }
+});
+
+it('allows designer to cancel an internal order', function () {
+    $designer = createDesignerUser();
+    $order = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'status' => 'confirmed',
+        'confirmed_price' => 30000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($orderId: ID!, $reason: String) {
+                cancelOrder(orderId: $orderId, reason: $reason) { id status cancelReason }
+            }
+        ',
+        'variables' => [
+            'orderId' => $order->id,
+            'reason' => 'Client changed their mind',
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('data.cancelOrder.status'))->toBe('cancelled')
+        ->and($response->json('data.cancelOrder.cancelReason'))->toBe('Client changed their mind');
+});
+
+it('allows designer to confirm delivery on internal order without client', function () {
+    $designer = createDesignerUser();
+    $order = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'status' => 'ready',
+        'confirmed_price' => 45000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($orderId: ID!) {
+                confirmDelivery(orderId: $orderId) { id status deliveredAt }
+            }
+        ',
+        'variables' => ['orderId' => $order->id],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('data.confirmDelivery.status'))->toBe('delivered')
+        ->and($response->json('data.confirmDelivery.deliveredAt'))->not->toBeNull();
+});
+
+// --- Phone linking on signup ---
+
+it('links internal orders when client signs up with matching phone', function () {
+    $designer = createDesignerUser();
+
+    // Create two internal orders with the same phone
+    $order1 = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_phone' => '+233501234567',
+        'client_name' => 'Yaa Asantewaa',
+        'status' => 'confirmed',
+        'confirmed_price' => 20000,
+    ]);
+    $order2 = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_phone' => '+233501234567',
+        'client_name' => 'Yaa Asantewaa',
+        'status' => 'sewing',
+        'confirmed_price' => 35000,
+    ]);
+
+    // Simulate signup with matching phone
+    $authService = app(AuthService::class);
+    $result = $authService->findOrCreateByPhone('+233501234567');
+    $newUser = $result['user'];
+
+    // Both orders should now be linked
+    $order1->refresh();
+    $order2->refresh();
+    expect($order1->client_id)->toBe($newUser->id)
+        ->and($order2->client_id)->toBe($newUser->id);
+});
+
+// --- Query access ---
+
+it('shows internal orders in designer myOrders query', function () {
+    $designer = createDesignerUser();
+    Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'status' => 'confirmed',
+        'confirmed_price' => 40000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query { myOrders { data { id isInternal } paginatorInfo { count } } }
+        ',
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.myOrders.data');
+    expect($data)->toHaveCount(1)
+        ->and($data[0]['isInternal'])->toBeTrue();
+});
+
+it('allows designer to view internal order detail', function () {
+    $designer = createDesignerUser();
+    $order = Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'status' => 'confirmed',
+        'confirmed_price' => 40000,
+        'client_name' => 'Test Walk-in',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query ($id: ID!) {
+                order(id: $id) { id isInternal clientName clientDisplayName hasLinkedClient }
+            }
+        ',
+        'variables' => ['id' => $order->id],
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.order');
+    expect($data['isInternal'])->toBeTrue()
+        ->and($data['clientName'])->toBe('Test Walk-in')
+        ->and($data['clientDisplayName'])->toBe('Test Walk-in')
+        ->and($data['hasLinkedClient'])->toBeFalse();
+});
+
+it('requires authentication for creating internal orders', function () use ($internalOrderMutation) {
+    $response = $this->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'dress',
+                'budgetMin' => 18000,
+                'budgetMax' => 20000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeNull();
+});

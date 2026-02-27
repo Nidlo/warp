@@ -1,16 +1,71 @@
 type OrderType {
     id: ID!
-    clientId: ID! @rename(attribute: "client_id")
+    clientId: ID @rename(attribute: "client_id")
     designerId: ID! @rename(attribute: "designer_id")
+    clientPhone: String @rename(attribute: "client_phone")
+    clientName: String @rename(attribute: "client_name")
+    isInternal: Boolean! @rename(attribute: "is_internal")
     measurementId: ID @rename(attribute: "measurement_id")
     blueprint: JSON!
     status: String! @rename(attribute: "status_value")
     budgetMin: Int! @rename(attribute: "budget_min")
     budgetMax: Int! @rename(attribute: "budget_max")
+    counterPrice: Int @rename(attribute: "counter_price")
+    counterMessage: String @rename(attribute: "counter_message")
+    declineReason: String @rename(attribute: "decline_reason")
+    confirmedPrice: Int @rename(attribute: "confirmed_price")
     deadline: DateTime!
+    deadlineStart: DateTime @rename(attribute: "deadline_start")
     isRush: Boolean! @rename(attribute: "is_rush")
     notes: String
+    deliveredAt: DateTime @rename(attribute: "delivered_at")
+    cancelledAt: DateTime @rename(attribute: "cancelled_at")
+    cancelReason: String @rename(attribute: "cancel_reason")
     createdAt: DateTime! @rename(attribute: "created_at")
+    clientDisplayName: String @rename(attribute: "client_display_name")
+    hasLinkedClient: Boolean! @rename(attribute: "has_linked_client")
+    client: User @belongsTo(relation: "client")
+    designer: User! @belongsTo(relation: "designer")
+    measurement: MeasurementType @belongsTo
+    updates: [OrderUpdateType!]! @hasMany
+    materials: [OrderMaterialType!]! @hasMany
+    conversation: ConversationType @hasOne
+}
+
+type OrderUpdateType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    fromStatus: String! @rename(attribute: "from_status_value")
+    toStatus: String! @rename(attribute: "to_status_value")
+    notes: String
+    photos: [String!]
+    updatedBy: User! @belongsTo(relation: "updatedBy")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+type OrderMaterialType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    name: String!
+    unitCost: Int! @rename(attribute: "unit_cost")
+    quantity: Int!
+    totalCost: Int! @rename(attribute: "total_cost")
+    isPurchased: Boolean! @rename(attribute: "is_purchased")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+type ProfitSummary {
+    totalMaterialCost: Int!
+    confirmedPrice: Int!
+    profit: Int!
+    marginPercent: Float!
+    materialCount: Int!
+    purchasedCount: Int!
+}
+
+type OrderConnection {
+    data: [OrderType!]!
+    paginatorInfo: PaginatorInfo!
 }
 
 input CreateOrderInput {
@@ -21,4 +76,71 @@ input CreateOrderInput {
     budgetMax: Int!
     deadline: String!
     notes: String
+}
+
+input RespondToOrderInput {
+    orderId: ID!
+    action: String!
+    counterPrice: Int
+    counterMessage: String
+    declineReason: String
+}
+
+input UpdateOrderStatusInput {
+    orderId: ID!
+    status: String!
+    notes: String
+    photos: [Upload!]
+}
+
+input AddMaterialInput {
+    orderId: ID!
+    name: String!
+    unitCost: Int!
+    quantity: Int = 1
+}
+
+type ClientSearchResult {
+    id: ID!
+    fullName: String @rename(attribute: "full_name")
+    phone: String
+    avatarUrl: String @rename(attribute: "avatar_url")
+    city: String
+}
+
+input CreateInternalOrderInput {
+    garmentType: String!
+    clientId: ID
+    clientPhone: String
+    clientName: String
+    budgetMin: Int!
+    budgetMax: Int!
+    deadline: String!
+    deadlineStart: String
+    notes: String
+    fabricTypes: [String!]
+    additionalDetails: [String!]
+    description: String
+    referenceImages: [String!]
+    measurementId: ID
+    blueprint: JSON
+}
+
+input UpdateOrderInput {
+    orderId: ID!
+    garmentType: String
+    budgetMin: Int
+    budgetMax: Int
+    confirmedPrice: Int
+    deadline: String
+    deadlineStart: String
+    notes: String
+    description: String
+    referenceImages: [String!]
+    fabricTypes: [String!]
+    additionalDetails: [String!]
+    measurementId: ID
+    clientId: ID
+    clientName: String
+    clientPhone: String
 }

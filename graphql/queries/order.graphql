@@ -1,0 +1,31 @@
+extend type Query {
+    "Get authenticated user's orders with optional status filter and pagination."
+    myOrders(status: String, first: Int = 20, page: Int = 1): OrderConnection!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyOrders")
+
+    "Get a single order by ID (must be a participant)."
+    order(id: ID!): OrderType
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\OrderDetail")
+
+    "Get the timeline of status updates for an order."
+    orderTimeline(orderId: ID!): [OrderUpdateType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\OrderTimeline")
+
+    "Get profit summary for a designer's order."
+    orderProfitSummary(orderId: ID!): ProfitSummary!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\OrderProfitSummary")
+
+    "Search users by name or phone (for designers creating internal orders)."
+    searchClients(query: String!, first: Int = 10): [ClientSearchResult!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\SearchClients")
+
+    "Get a linked client's measurement profiles (authorized via order relationship)."
+    clientMeasurements(clientId: ID!): [MeasurementType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\ClientMeasurements")
+}

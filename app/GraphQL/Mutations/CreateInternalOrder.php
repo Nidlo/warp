@@ -1,0 +1,133 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\GraphQL\Mutations;
+
+use App\Enums\OrderStatus;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\Auth\AuthService;
+use App\Services\Order\OrderNotificationService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final readonly class CreateInternalOrder
+{
+    public function __construct(
+        private OrderNotificationService $notifications,
+    ) {}
+
+    /**
+     * @param  array{input: array{garmentType: string, clientId?: string, clientPhone?: string, clientName?: string, budgetMin: int, budgetMax: int, deadline: string, deadlineStart?: string, notes?: string, fabricTypes?: string[], additionalDetails?: string[], description?: string, referenceImages?: string[], measurementId?: string, blueprint?: array}}  $args
+     */
+    public function __invoke(mixed $root, array $args): Order
+    {
+        $input = $args['input'];
+        /** @var User $user */
+        $user = Auth::user();
+
+        if (! $user->isDesigner()) {
+            throw ValidationException::withMessages([
+                'authorization' => ['Only designers can create internal orders.'],
+            ]);
+        }
+
+        // Resolve client: by explicit ID, by phone lookup, or external
+        $clientPhone = null;
+        $clientId = null;
+
+        if (! empty($input['clientId'])) {
+            $existingUser = User::find($input['clientId']);
+            if ($existingUser) {
+                $clientId = $existingUser->id;
+                $clientPhone = $existingUser->phone;
+            }
+        }
+
+        if (! $clientId && ! empty($input['clientPhone'])) {
+            $clientPhone = AuthService::normalizePhone($input['clientPhone']);
+
+            $existingUser = User::where('phone', $clientPhone)->first();
+            if ($existingUser) {
+                $clientId = $existingUser->id;
+            }
+        }
+
+        // Build blueprint from garment type + optional extra fields
+        $blueprint = array_merge(
+            ['garment_type' => $input['garmentType']],
+            $input['blueprint'] ?? [],
+        );
+
+        if (! empty($input['fabricTypes'])) {
+            $blueprint['fabric_types'] = $input['fabricTypes'];
+        }
+
+        if (! empty($input['additionalDetails'])) {
+            $blueprint['additional_details'] = $input['additionalDetails'];
+        }
+
+        if (! empty($input['description'])) {
+            $blueprint['description'] = $input['description'];
+        }
+
+        if (! empty($input['referenceImages'])) {
+            $blueprint['reference_images'] = $input['referenceImages'];
+        }
+
+        $deadline = Carbon::parse($input['deadline']);
+        $rushThreshold = config('blueprint.validation.rush_threshold_days', 7);
+        $isRush = now()->diffInDays($deadline) < $rushThreshold;
+
+        $budgetMin = $input['budgetMin'];
+        $budgetMax = $input['budgetMax'];
+
+        if ($budgetMin > $budgetMax) {
+            throw ValidationException::withMessages([
+                'budgetMin' => ['Budget minimum cannot exceed budget maximum.'],
+            ]);
+        }
+
+        $deadlineStart = ! empty($input['deadlineStart'])
+            ? Carbon::parse($input['deadlineStart'])
+            : null;
+
+        $measurementId = $input['measurementId'] ?? null;
+
+        return DB::transaction(function () use ($user, $clientId, $clientPhone, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId) {
+            $order = Order::create([
+                'client_id' => $clientId,
+                'designer_id' => $user->id,
+                'measurement_id' => $measurementId,
+                'client_phone' => $clientPhone,
+                'client_name' => $input['clientName'] ?? null,
+                'is_internal' => true,
+                'blueprint' => $blueprint,
+                'status' => OrderStatus::Confirmed->value,
+                'confirmed_price' => $budgetMax,
+                'budget_min' => $budgetMin,
+                'budget_max' => $budgetMax,
+                'deadline' => $deadline,
+                'deadline_start' => $deadlineStart,
+                'is_rush' => $isRush,
+                'notes' => $input['notes'] ?? null,
+            ]);
+
+            // Create initial audit trail entry
+            $order->updates()->create([
+                'from_status' => OrderStatus::Pending,
+                'to_status' => OrderStatus::Confirmed,
+                'notes' => 'Internal order created by designer.',
+                'updated_by' => $user->id,
+            ]);
+
+            // Send SMS notification if client phone is set
+            $this->notifications->notifyOrderCreated($order);
+
+            return $order;
+        });
+    }
+}

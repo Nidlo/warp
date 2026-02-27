@@ -1,0 +1,16 @@
+extend type Query {
+    "Get all conversations for the authenticated user, sorted by most recent message."
+    myConversations: [ConversationType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyConversations")
+
+    "Get paginated messages for a conversation (cursor-based, newest first)."
+    conversationMessages(conversationId: ID!, before: String, first: Int = 50): MessagePage!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\ConversationMessages")
+
+    "Get total unread message count across all conversations."
+    unreadMessagesCount: Int!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\UnreadMessagesCount")
+}

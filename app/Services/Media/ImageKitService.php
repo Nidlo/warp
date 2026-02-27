@@ -19,7 +19,7 @@ class ImageKitService
     ];
 
     public function __construct(
-        private readonly ImageKit $imageKit,
+        private readonly ?ImageKit $imageKit,
     ) {}
 
     /**
@@ -31,6 +31,12 @@ class ImageKitService
      */
     public function upload(UploadedFile $file, string $folder, array $options = []): array
     {
+        if ($this->imageKit === null) {
+            throw ValidationException::withMessages([
+                'file' => ['Image upload service is not configured.'],
+            ]);
+        }
+
         $this->validate($file);
 
         $fileName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)
@@ -60,6 +66,10 @@ class ImageKitService
      */
     public function delete(string $fileId): bool
     {
+        if ($this->imageKit === null) {
+            return false;
+        }
+
         $result = $this->imageKit->deleteFile($fileId);
 
         return ($result->err ?? null) === null;

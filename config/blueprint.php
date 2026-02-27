@@ -16,7 +16,7 @@ return [
     */
 
     'measurement_fields' => [
-        'upper_body' => ['shoulder', 'bust', 'underbust', 'waist', 'neck', 'arm_length', 'bicep', 'wrist'],
+        'upper_body' => ['shoulder', 'bust', 'underbust', 'waist', 'neck', 'arm_length', 'bicep', 'wrist', 'back_length'],
         'lower_body' => ['hips', 'thigh', 'inseam', 'outseam', 'knee', 'ankle'],
         'vertical' => ['full_height', 'shoulder_to_waist', 'waist_to_knee', 'waist_to_floor'],
     ],

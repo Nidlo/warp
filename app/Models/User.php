@@ -125,6 +125,21 @@ class User extends Authenticatable
         return $this->hasMany(Organization::class, 'owner_id');
     }
 
+    public function designerConversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class, 'designer_id');
+    }
+
+    public function clientConversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class, 'client_id');
+    }
+
+    public function sentMessages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
+    }
+
     // ── Helpers ────────────────────────────────────────────────
 
     public function isDesigner(): bool

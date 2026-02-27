@@ -16,11 +16,16 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ImageKitService::class, function ($app): ImageKitService {
-            $imageKit = new ImageKit(
-                publicKey: config('imagekit.public_key'),
-                privateKey: config('imagekit.private_key'),
-                urlEndPoint: config('imagekit.url_endpoint'),
-            );
+            $publicKey = config('imagekit.public_key');
+            $privateKey = config('imagekit.private_key');
+            $urlEndpoint = config('imagekit.url_endpoint');
+
+            if (empty($publicKey) || empty($privateKey)) {
+                // Return service with null SDK — uploads will fail gracefully in dev
+                return new ImageKitService(null);
+            }
+
+            $imageKit = new ImageKit($publicKey, $privateKey, $urlEndpoint);
 
             return new ImageKitService($imageKit);
         });

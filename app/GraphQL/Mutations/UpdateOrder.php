@@ -1,0 +1,192 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\GraphQL\Mutations;
+
+use App\Enums\OrderStatus;
+use App\Models\Order;
+use App\Models\OrderUpdate;
+use App\Models\User;
+use App\Services\Order\OrderNotificationService;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+
+final readonly class UpdateOrder
+{
+    public function __construct(
+        private OrderNotificationService $notifications,
+    ) {}
+
+    /**
+     * @param  array{input: array<string, mixed>}  $args
+     */
+    public function __invoke(mixed $root, array $args): Order
+    {
+        $input = $args['input'];
+
+        /** @var User $user */
+        $user = Auth::user();
+        $order = Order::findOrFail($input['orderId']);
+
+        // Authorization: must be a participant
+        $isDesigner = $order->designer_id === $user->id;
+        $isClient = $order->client_id !== null && $order->client_id === $user->id;
+
+        if (! $isDesigner && ! $isClient) {
+            throw ValidationException::withMessages([
+                'orderId' => ['You are not authorized to edit this order.'],
+            ]);
+        }
+
+        // Cannot edit terminal statuses
+        $terminalStatuses = [OrderStatus::Delivered, OrderStatus::Cancelled, OrderStatus::Declined];
+        if (in_array($order->status, $terminalStatuses, true)) {
+            throw ValidationException::withMessages([
+                'orderId' => ['Cannot edit an order that is ' . $order->status->value . '.'],
+            ]);
+        }
+
+        // Client can only edit notes
+        if ($isClient && ! $isDesigner) {
+            $allowedForClient = ['orderId', 'notes'];
+            $extraFields = array_diff(array_keys($input), $allowedForClient);
+            if (count($extraFields) > 0) {
+                throw ValidationException::withMessages([
+                    'orderId' => ['As a client, you can only edit notes on this order.'],
+                ]);
+            }
+        }
+
+        $changes = [];
+
+        // Blueprint fields
+        $blueprint = $order->blueprint ?? [];
+
+        if (array_key_exists('garmentType', $input)) {
+            $old = $blueprint['garment_type'] ?? null;
+            $blueprint['garment_type'] = $input['garmentType'];
+            if ($old !== $input['garmentType']) {
+                $changes[] = "Garment type changed to {$input['garmentType']}";
+            }
+        }
+
+        if (array_key_exists('description', $input)) {
+            $blueprint['description'] = $input['description'];
+            $changes[] = 'Description updated';
+        }
+
+        if (array_key_exists('referenceImages', $input)) {
+            $blueprint['reference_images'] = $input['referenceImages'];
+            $changes[] = 'Reference images updated';
+        }
+
+        if (array_key_exists('fabricTypes', $input)) {
+            $blueprint['fabric_types'] = $input['fabricTypes'];
+            $changes[] = 'Fabric types updated';
+        }
+
+        if (array_key_exists('additionalDetails', $input)) {
+            $blueprint['additional_details'] = $input['additionalDetails'];
+            $changes[] = 'Additional details updated';
+        }
+
+        $order->blueprint = $blueprint;
+
+        // Budget fields
+        if (array_key_exists('budgetMin', $input)) {
+            $order->budget_min = $input['budgetMin'];
+            $changes[] = 'Budget updated';
+        }
+
+        if (array_key_exists('budgetMax', $input)) {
+            $order->budget_max = $input['budgetMax'];
+            if (! in_array('Budget updated', $changes, true)) {
+                $changes[] = 'Budget updated';
+            }
+        }
+
+        if (array_key_exists('confirmedPrice', $input)) {
+            $order->confirmed_price = $input['confirmedPrice'];
+            $changes[] = 'Confirmed price updated';
+        }
+
+        // Deadline fields
+        if (array_key_exists('deadline', $input)) {
+            $oldDeadline = $order->deadline?->toDateString();
+            $order->deadline = Carbon::parse($input['deadline']);
+            $newDeadline = $order->deadline->toDateString();
+            if ($oldDeadline !== $newDeadline) {
+                $changes[] = "Deadline changed from {$oldDeadline} to {$newDeadline}";
+            }
+        }
+
+        if (array_key_exists('deadlineStart', $input)) {
+            $order->deadline_start = $input['deadlineStart'] !== null
+                ? Carbon::parse($input['deadlineStart'])
+                : null;
+            $changes[] = 'Estimated start date updated';
+        }
+
+        // Notes
+        if (array_key_exists('notes', $input)) {
+            $order->notes = $input['notes'];
+            $changes[] = 'Notes updated';
+        }
+
+        // Measurement
+        if (array_key_exists('measurementId', $input)) {
+            $order->measurement_id = $input['measurementId'];
+            $changes[] = 'Measurement profile updated';
+        }
+
+        // Client linking
+        if (array_key_exists('clientId', $input)) {
+            $order->client_id = $input['clientId'];
+            $changes[] = 'Client linked';
+        }
+
+        if (array_key_exists('clientName', $input)) {
+            $order->client_name = $input['clientName'];
+            $changes[] = 'Client name updated';
+        }
+
+        if (array_key_exists('clientPhone', $input)) {
+            $order->client_phone = $input['clientPhone'];
+
+            // Auto-link if phone matches an existing user
+            if ($order->client_id === null && $input['clientPhone'] !== null) {
+                $matchedUser = User::where('phone', $input['clientPhone'])->first();
+                if ($matchedUser !== null) {
+                    $order->client_id = $matchedUser->id;
+                    $changes[] = 'Client auto-linked by phone number';
+                }
+            }
+
+            if (! in_array('Client auto-linked by phone number', $changes, true)) {
+                $changes[] = 'Client phone updated';
+            }
+        }
+
+        if (empty($changes)) {
+            return $order;
+        }
+
+        $order->save();
+
+        // Create audit trail
+        OrderUpdate::create([
+            'order_id' => $order->id,
+            'updated_by' => $user->id,
+            'from_status' => $order->status->value,
+            'to_status' => $order->status->value,
+            'notes' => implode('. ', $changes) . '.',
+        ]);
+
+        // Notify the other party
+        $this->notifications->notifyOrderEdited($order, $changes, $user);
+
+        return $order->fresh();
+    }
+}

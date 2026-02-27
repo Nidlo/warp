@@ -1,0 +1,16 @@
+extend type Mutation {
+    "Send a message in an order conversation. Provide conversationId or orderId (auto-creates conversation)."
+    sendMessage(input: SendMessageInput!): MessageType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SendMessage")
+
+    "Mark all unread messages in a conversation as read."
+    markMessagesRead(conversationId: ID!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\MarkMessagesRead")
+
+    "Get or create a conversation for an order. Returns existing conversation or creates a new one."
+    startConversation(orderId: ID!): ConversationType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\StartConversation")
+}

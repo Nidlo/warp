@@ -28,8 +28,8 @@ return [
          * make sure to return spec-compliant responses in case an error is thrown.
          */
         'middleware' => [
-            // Global IP-based rate limit: 60 requests per minute.
-            \Illuminate\Routing\Middleware\ThrottleRequests::class . ':60,1',
+            // Global IP-based rate limit: 120 requests per minute.
+            \Illuminate\Routing\Middleware\ThrottleRequests::class . ':120,1',
 
             // Ensures the request is not vulnerable to cross-site request forgery.
             // Nuwave\Lighthouse\Http\Middleware\EnsureXHR::class,

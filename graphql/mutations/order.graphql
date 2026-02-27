@@ -13,4 +13,54 @@ extend type Mutation {
     uploadReferenceImage(file: Upload!): UploadedImage!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\UploadReferenceImage")
+
+    "Designer creates an internal order for a walk-in client."
+    createInternalOrder(input: CreateInternalOrderInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateInternalOrder")
+
+    "Designer responds to a pending order: accept, counter, or decline."
+    respondToOrder(input: RespondToOrderInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RespondToOrder")
+
+    "Client confirms a counter-offered order."
+    confirmOrder(orderId: ID!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ConfirmOrder")
+
+    "Designer advances order through production stages."
+    updateOrderStatus(input: UpdateOrderStatusInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateOrderStatus")
+
+    "Cancel an order."
+    cancelOrder(orderId: ID!, reason: String): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CancelOrder")
+
+    "Client confirms delivery of a ready order."
+    confirmDelivery(orderId: ID!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ConfirmDelivery")
+
+    "Designer adds a material to the order cost book."
+    addMaterial(input: AddMaterialInput!): OrderMaterialType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AddMaterial")
+
+    "Toggle purchased status of a material."
+    togglePurchased(materialId: ID!): OrderMaterialType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\TogglePurchased")
+
+    "Remove a material from the order cost book."
+    removeMaterial(materialId: ID!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RemoveMaterial")
+
+    "Update an existing order (designer edits any field, client edits notes only)."
+    updateOrder(input: UpdateOrderInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateOrder")
 }

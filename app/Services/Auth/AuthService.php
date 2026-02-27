@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Models\Order;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class AuthService
 {
@@ -16,7 +18,7 @@ class AuthService
      */
     public function findOrCreateByPhone(string $phone): array
     {
-        $phone = $this->normalizePhone($phone);
+        $phone = self::normalizePhone($phone);
 
         $user = User::where('phone', $phone)->first();
 
@@ -27,16 +29,26 @@ class AuthService
                 'last_active_at' => now(),
             ]);
 
+            // Link any internal orders created with this phone number
+            $this->linkOrdersByPhone($user);
+
             return ['user' => $user, 'is_new' => false];
         }
 
-        $user = DB::transaction(fn () => User::create([
-            'phone' => $phone,
-            'country_code' => self::detectCountryFromPhone($phone),
-            'phone_verified_at' => now(),
-            'is_verified' => true,
-            'last_active_at' => now(),
-        ]));
+        $user = DB::transaction(function () use ($phone) {
+            $newUser = User::create([
+                'phone' => $phone,
+                'country_code' => self::detectCountryFromPhone($phone),
+                'phone_verified_at' => now(),
+                'is_verified' => true,
+                'last_active_at' => now(),
+            ]);
+
+            // Link any internal orders created with this phone number
+            $this->linkOrdersByPhone($newUser);
+
+            return $newUser;
+        });
 
         return ['user' => $user, 'is_new' => true];
     }
@@ -163,7 +175,31 @@ class AuthService
         return 'GH';
     }
 
-    private function normalizePhone(string $phone): string
+    /**
+     * Link any unlinked internal orders that match this user's phone number.
+     */
+    public function linkOrdersByPhone(User $user): int
+    {
+        if (! $user->phone) {
+            return 0;
+        }
+
+        $count = Order::whereNull('client_id')
+            ->where('client_phone', $user->phone)
+            ->update(['client_id' => $user->id]);
+
+        if ($count > 0) {
+            Log::info('Linked internal orders to user on signup', [
+                'user_id' => $user->id,
+                'phone' => substr($user->phone, 0, -4) . '****',
+                'orders_linked' => $count,
+            ]);
+        }
+
+        return $count;
+    }
+
+    public static function normalizePhone(string $phone): string
     {
         $phone = preg_replace('/[\s\-()]/', '', $phone) ?? $phone;
 

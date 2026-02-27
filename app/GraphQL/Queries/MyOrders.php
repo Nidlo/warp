@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\GraphQL\Queries;
+
+use App\Enums\OrderStatus;
+use App\Models\Order;
+
+final readonly class MyOrders
+{
+    /**
+     * @param  array{status?: string, first?: int, page?: int}  $args
+     */
+    public function __invoke(mixed $root, array $args): array
+    {
+        $user = auth()->user();
+        $first = $args['first'] ?? 20;
+        $page = $args['page'] ?? 1;
+
+        $query = Order::where(function ($q) use ($user) {
+            $q->where('client_id', $user->id)
+                ->orWhere('designer_id', $user->id);
+        })
+            ->with(['client', 'designer'])
+            ->orderByDesc('created_at');
+
+        if (! empty($args['status'])) {
+            $status = OrderStatus::tryFrom($args['status']);
+            if ($status) {
+                $query->where('status', $status);
+            }
+        }
+
+        $paginated = $query->paginate(perPage: $first, page: $page);
+
+        $lastItem = $paginated->lastItem();
+
+        return [
+            'data' => $paginated->items(),
+            'paginatorInfo' => [
+                'count' => $paginated->count(),
+                'hasMorePages' => $paginated->hasMorePages(),
+                'endCursor' => $lastItem !== null ? (string) $lastItem : null,
+            ],
+        ];
+    }
+}

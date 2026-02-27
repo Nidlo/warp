@@ -1,0 +1,37 @@
+type ConversationType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    designerId: ID! @rename(attribute: "designer_id")
+    clientId: ID! @rename(attribute: "client_id")
+    lastMessageAt: DateTime @rename(attribute: "last_message_at")
+    order: OrderType! @belongsTo
+    designer: User! @belongsTo(relation: "designer")
+    client: User! @belongsTo(relation: "client")
+    latestMessage: MessageType @hasOne
+    unreadCount: Int! @field(resolver: "App\\GraphQL\\Types\\ConversationUnreadCount")
+}
+
+type MessageType {
+    id: ID!
+    conversationId: ID! @rename(attribute: "conversation_id")
+    senderId: ID! @rename(attribute: "sender_id")
+    body: String
+    mediaUrl: String @rename(attribute: "media_url")
+    mediaType: String @rename(attribute: "media_type")
+    readAt: DateTime @rename(attribute: "read_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    sender: User! @belongsTo(relation: "sender")
+}
+
+type MessagePage {
+    data: [MessageType!]!
+    hasMore: Boolean!
+    nextCursor: String
+}
+
+input SendMessageInput {
+    conversationId: ID
+    orderId: ID
+    body: String
+    mediaUrl: String
+}
