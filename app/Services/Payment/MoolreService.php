@@ -16,7 +16,6 @@ class MoolreService implements PaymentGateway
         private readonly string $secretKey,
         private readonly string $accountNumber,
         private readonly string $baseUrl,
-        private readonly array $channels,
     ) {}
 
     public function provider(): PaymentProvider
@@ -27,18 +26,12 @@ class MoolreService implements PaymentGateway
     /**
      * Initialize a payment.
      *
-     * For MoMo: sends USSD prompt directly via /open/transact/payment.
-     * For Card: generates a payment link via /embed/link.
-     *
-     * Handles OTP flow: if TP14, returns requiresOtp=true with sessionId.
-     * When called again with OTP+sessionId, verifies and initiates payment.
+     * Always uses the Moolre Payment Link (hosted checkout page).
+     * The customer selects MoMo or Card on Moolre's page, handling
+     * OTP, USSD prompts, and PIN entry on their end.
      */
     public function initializePayment(PaymentInitiationData $data): GatewayResponse
     {
-        if ($data->method->isMomo()) {
-            return $this->initiateMomoPayment($data);
-        }
-
         return $this->generatePaymentLink($data);
     }
 
@@ -221,129 +214,8 @@ class MoolreService implements PaymentGateway
     // ── Private Methods ─────────────────────────────────────────
 
     /**
-     * Direct MoMo payment via POST /open/transact/payment.
-     * Handles OTP flow (TP14 → OTP required, TP17 → OTP verified).
-     */
-    private function initiateMomoPayment(PaymentInitiationData $data): GatewayResponse
-    {
-        try {
-            $channel = $this->channels[$data->method->value] ?? '13';
-            $amountGhs = $this->pesewasToGhs($data->amountInPesewas);
-
-            $payload = [
-                'type' => 1,
-                'channel' => $channel,
-                'currency' => $data->currency,
-                'amount' => $amountGhs,
-                'payer' => $this->formatPhone($data->phone ?? ''),
-                'externalref' => $data->reference,
-                'accountnumber' => $this->accountNumber,
-                'reference' => $data->description ?: 'StitchHub Payment',
-                'sessionid' => $data->sessionId ?? '',
-                'otpcode' => $data->otp ?? '',
-            ];
-
-            $response = Http::withHeaders($this->publicHeaders())
-                ->timeout(30)
-                ->post("{$this->baseUrl}/open/transact/payment", $payload);
-
-            $body = $response->json();
-            $code = $body['code'] ?? '';
-
-            // OTP required (first-time payer)
-            if ($code === 'TP14') {
-                return new GatewayResponse(
-                    success: true,
-                    message: 'OTP verification required. Check your phone.',
-                    provider: PaymentProvider::Moolre,
-                    requiresOtp: true,
-                    sessionId: $body['data'] ?? null,
-                    data: $body,
-                );
-            }
-
-            // OTP verified — Moolre internally proceeds to send USSD prompt
-            if ($code === 'TP17') {
-                return new GatewayResponse(
-                    success: true,
-                    message: 'OTP verified. Payment prompt sent to phone.',
-                    provider: PaymentProvider::Moolre,
-                    providerReference: is_string($body['data'] ?? null) ? $body['data'] : null,
-                    providerStatus: 'pending',
-                    data: $body,
-                );
-            }
-
-            // Payment prompt sent successfully (pending approval)
-            if ($code === 'TR099') {
-                return new GatewayResponse(
-                    success: true,
-                    message: 'Payment prompt sent. Approve on your phone.',
-                    provider: PaymentProvider::Moolre,
-                    providerReference: is_string($body['data'] ?? null) ? $body['data'] : null,
-                    providerStatus: 'pending',
-                    data: $body,
-                );
-            }
-
-            // Duplicate external reference
-            if ($code === 'TP13') {
-                return GatewayResponse::failed(
-                    PaymentProvider::Moolre,
-                    'Duplicate payment reference. Please try again.',
-                    $body,
-                );
-            }
-
-            // Invalid OTP
-            if ($code === 'TP15') {
-                return GatewayResponse::failed(
-                    PaymentProvider::Moolre,
-                    'Invalid OTP code. Please try again.',
-                    $body,
-                );
-            }
-
-            // Any other non-success response
-            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
-                Log::warning('Moolre initiateMomoPayment failed', [
-                    'reference' => $data->reference,
-                    'code' => $code,
-                    'response' => $body,
-                ]);
-
-                return GatewayResponse::failed(
-                    PaymentProvider::Moolre,
-                    $body['message'] ?? 'Payment initiation failed.',
-                    $body ?? [],
-                );
-            }
-
-            // Generic success
-            return new GatewayResponse(
-                success: true,
-                message: $body['message'] ?? 'Payment initiated.',
-                provider: PaymentProvider::Moolre,
-                providerReference: is_string($body['data'] ?? null) ? $body['data'] : null,
-                providerStatus: 'pending',
-                data: $body,
-            );
-        } catch (\Throwable $e) {
-            Log::error('Moolre initiateMomoPayment exception', [
-                'reference' => $data->reference,
-                'error' => $e->getMessage(),
-            ]);
-
-            return GatewayResponse::failed(
-                PaymentProvider::Moolre,
-                'Payment service unavailable. Please try again.',
-            );
-        }
-    }
-
-    /**
      * Generate a hosted payment link via POST /embed/link.
-     * Used for card payments and as a universal fallback.
+     * Moolre's hosted page handles MoMo, Card, OTP, and PIN entry.
      */
     private function generatePaymentLink(PaymentInitiationData $data): GatewayResponse
     {
@@ -416,18 +288,25 @@ class MoolreService implements PaymentGateway
     }
 
     /**
-     * Ensure phone is in 233XXXXXXXXX format (no leading +).
+     * Ensure phone is in local 0XXXXXXXXX format (Moolre requires no country code).
      */
     private function formatPhone(string $phone): string
     {
-        $phone = preg_replace('/[^0-9]/', '', $phone) ?? '';
+        $phone = preg_replace('/[^0-9+]/', '', $phone) ?? '';
 
-        if (str_starts_with($phone, '0') && strlen($phone) === 10) {
-            return '233' . substr($phone, 1);
+        // +233XXXXXXXXX → 0XXXXXXXXX
+        if (str_starts_with($phone, '+233')) {
+            return '0' . substr($phone, 4);
         }
 
-        if (str_starts_with($phone, '+233')) {
-            return substr($phone, 1);
+        // 233XXXXXXXXX → 0XXXXXXXXX
+        if (str_starts_with($phone, '233') && strlen($phone) === 12) {
+            return '0' . substr($phone, 3);
+        }
+
+        // Already local format
+        if (str_starts_with($phone, '0') && strlen($phone) === 10) {
+            return $phone;
         }
 
         return $phone;

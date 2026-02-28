@@ -27,7 +27,6 @@ class PaymentServiceProvider extends ServiceProvider
                 secretKey: (string) config('moolre.secret_key'),
                 accountNumber: (string) config('moolre.account_number'),
                 baseUrl: (string) config('moolre.base_url'),
-                channels: (array) config('moolre.channels', []),
             );
         });
 

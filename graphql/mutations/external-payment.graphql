@@ -1,0 +1,30 @@
+input RecordExternalPaymentInput {
+    orderId: ID!
+    "Amount in pesewas"
+    amount: Int!
+    "Payment method: cash, direct_momo, bank_transfer, other"
+    method: String!
+    "Date the payment was made (YYYY-MM-DD)"
+    paidAt: String!
+    "Optional notes about the payment"
+    notes: String
+    "Proof screenshot URLs (array of { url, fileId, thumbnailUrl })"
+    proofImages: JSON
+}
+
+extend type Mutation {
+    "Record an external/offline payment (client)"
+    recordExternalPayment(input: RecordExternalPaymentInput!): ExternalPaymentType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RecordExternalPayment")
+
+    "Confirm an external payment (designer)"
+    confirmExternalPayment(externalPaymentId: ID!): ExternalPaymentType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ConfirmExternalPayment")
+
+    "Reject an external payment (designer)"
+    rejectExternalPayment(externalPaymentId: ID!, reason: String): ExternalPaymentType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RejectExternalPayment")
+}

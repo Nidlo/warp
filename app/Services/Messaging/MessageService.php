@@ -11,6 +11,7 @@ use App\Models\Message;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 final readonly class MessageService
@@ -49,7 +50,7 @@ final readonly class MessageService
             ]);
         }
 
-        return DB::transaction(function () use ($conversation, $sender, $body, $mediaUrl) {
+        $message = DB::transaction(function () use ($conversation, $sender, $body, $mediaUrl) {
             $message = Message::create([
                 'conversation_id' => $conversation->id,
                 'sender_id' => $sender->id,
@@ -60,12 +61,20 @@ final readonly class MessageService
 
             $conversation->update(['last_message_at' => $message->created_at]);
 
-            $recipientId = $conversation->recipientId($sender->id);
-
-            event(new MessageSent($message, $recipientId));
-
-            return $message->load('sender');
+            return $message;
         });
+
+        try {
+            $recipientId = $conversation->recipientId($sender->id);
+            event(new MessageSent($message, $recipientId));
+        } catch (\Throwable $e) {
+            Log::warning('Failed to broadcast MessageSent event', [
+                'message_id' => $message->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $message->load('sender');
     }
 
     public function markAsRead(User $user, Conversation $conversation): int
@@ -82,11 +91,18 @@ final readonly class MessageService
             ->update(['read_at' => now()]);
 
         if ($count > 0) {
-            event(new MessagesRead(
-                conversationId: $conversation->id,
-                readBy: $user->id,
-                readAt: now()->toISOString(),
-            ));
+            try {
+                event(new MessagesRead(
+                    conversationId: $conversation->id,
+                    readBy: $user->id,
+                    readAt: now()->toISOString(),
+                ));
+            } catch (\Throwable $e) {
+                Log::warning('Failed to broadcast MessagesRead event', [
+                    'conversation_id' => $conversation->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
         }
 
         return $count;

@@ -1,0 +1,19 @@
+type ExternalPaymentType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    recordedBy: ID! @rename(attribute: "recorded_by")
+    confirmedBy: ID @rename(attribute: "confirmed_by")
+    amount: Int!
+    method: String! @rename(attribute: "method_value")
+    methodLabel: String! @rename(attribute: "method_label")
+    status: String! @rename(attribute: "status_value")
+    statusLabel: String! @rename(attribute: "status_label")
+    paidAt: String! @rename(attribute: "paid_at")
+    notes: String
+    rejectionReason: String @rename(attribute: "rejection_reason")
+    proofImages: JSON @rename(attribute: "proof_images")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    order: OrderType! @belongsTo
+    recorder: User! @belongsTo(relation: "recorder")
+    confirmer: User @belongsTo(relation: "confirmer")
+}

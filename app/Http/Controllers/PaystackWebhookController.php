@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Services\Payment\PaymentService;
+use App\Services\Payment\PayoutService;
 use App\Services\Payment\PaystackService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,7 @@ class PaystackWebhookController extends Controller
     public function __construct(
         private readonly PaystackService $paystack,
         private readonly PaymentService $paymentService,
+        private readonly PayoutService $payoutService,
     ) {}
 
     public function __invoke(Request $request): JsonResponse
@@ -48,6 +50,8 @@ class PaystackWebhookController extends Controller
                 'charge.success' => $this->paymentService->handlePaymentSuccess($reference, $data),
                 'charge.failed' => $this->paymentService->handlePaymentFailed($reference, $data),
                 'refund.processed' => $this->paymentService->handleRefundProcessed($reference, $data),
+                'transfer.success' => $this->payoutService->markPayoutSuccess($reference, $data),
+                'transfer.failed', 'transfer.reversed' => $this->payoutService->markPayoutFailed($reference, $data),
                 default => Log::info('Paystack webhook: unhandled event', ['event' => $event]),
             };
         } catch (\Throwable $e) {

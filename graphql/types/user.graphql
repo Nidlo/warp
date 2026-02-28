@@ -22,6 +22,7 @@ type User {
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     designerProfile: DesignerProfile @hasOne
+    hasVerifiedWalletAccount: Boolean! @method(name: "hasVerifiedWalletAccount")
 }
 
 type DesignerProfile {
@@ -43,4 +44,5 @@ type DesignerProfile {
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
+    reviews: [ReviewType!]! @hasMany(relation: "reviews")
 }

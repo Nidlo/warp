@@ -7,7 +7,7 @@ type PayoutType {
     platformFee: Int! @rename(attribute: "platform_fee")
     feeRate: Int! @rename(attribute: "fee_rate")
     netAmount: Int! @rename(attribute: "net_amount")
-    provider: String! @rename(attribute: "provider_value")
+    provider: String @rename(attribute: "provider_value")
     status: String! @rename(attribute: "status_value")
     reference: String!
     providerReference: String @rename(attribute: "provider_reference")

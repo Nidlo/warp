@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
@@ -129,6 +130,16 @@ class Order extends Model
         return $this->hasMany(Payout::class);
     }
 
+    public function externalPayments(): HasMany
+    {
+        return $this->hasMany(ExternalPayment::class);
+    }
+
+    public function review(): HasOne
+    {
+        return $this->hasOne(Review::class);
+    }
+
     // ── Payment Computed Attributes ─────────────────────────────
 
     protected function paymentSummary(): Attribute
@@ -138,25 +149,81 @@ class Order extends Model
                 return null;
             }
 
+            $confirmedPrice = (int) $this->confirmed_price;
+
+            // Phase targets (static 50/50 split)
+            $depositAmount = (int) ceil($confirmedPrice / 2);
+            $balanceAmount = $confirmedPrice - $depositAmount;
+
+            // ── Gateway payments ────────────────────────────────────
             $payments = $this->relationLoaded('payments')
                 ? $this->payments
                 : $this->payments()->get();
 
-            $hasDeposit = $payments->contains(
-                fn (Payment $p) => $p->type === PaymentType::Deposit && $p->status === PaymentStatus::Success
-            );
-            $hasBalance = $payments->contains(
-                fn (Payment $p) => $p->type === PaymentType::Balance && $p->status === PaymentStatus::Success
-            );
+            $depositPayments = $payments->filter(fn (Payment $p) => $p->type === PaymentType::Deposit);
+            $balancePayments = $payments->filter(fn (Payment $p) => $p->type === PaymentType::Balance);
 
-            $depositAmount = (int) ceil($this->confirmed_price / 2);
-            $balanceAmount = $this->confirmed_price - $depositAmount;
+            $gatewayDepositPaid = (int) $depositPayments
+                ->filter(fn (Payment $p) => $p->status === PaymentStatus::Success)
+                ->sum('amount');
+            $gatewayBalancePaid = (int) $balancePayments
+                ->filter(fn (Payment $p) => $p->status === PaymentStatus::Success)
+                ->sum('amount');
+            $totalPaidGateway = $gatewayDepositPaid + $gatewayBalancePaid;
+
+            // ── External (offline) payments ─────────────────────────
+            $externalPayments = $this->relationLoaded('externalPayments')
+                ? $this->externalPayments
+                : $this->externalPayments()->get();
+
+            $totalPaidExternal = (int) $externalPayments
+                ->filter(fn (ExternalPayment $ep) => $ep->status === ExternalPaymentStatus::Confirmed)
+                ->sum('amount');
+
+            // External payments are untyped — apply to balance first, overflow to deposit
+            $balanceDeficit = max(0, $balanceAmount - $gatewayBalancePaid);
+            $externalAppliedToBalance = min($totalPaidExternal, $balanceDeficit);
+            $externalAppliedToDeposit = $totalPaidExternal - $externalAppliedToBalance;
+
+            // ── Amounts owed per phase ──────────────────────────────
+            $depositOwed = max(0, $depositAmount - $gatewayDepositPaid - $externalAppliedToDeposit);
+            $balanceOwed = max(0, $balanceAmount - $gatewayBalancePaid - $externalAppliedToBalance);
+
+            $totalPaid = $totalPaidGateway + $totalPaidExternal;
+            $amountRemaining = max(0, $confirmedPrice - $totalPaid);
+            $isFullyPaid = $totalPaid >= $confirmedPrice;
+
+            // ── Phase statuses ──────────────────────────────────────
+            $staleThreshold = now()->subMinutes(10);
+
+            if ($depositOwed <= 0) {
+                $depositStatus = PaymentStatus::Success->value;
+            } elseif ($depositPayments->contains(fn (Payment $p) => $p->status === PaymentStatus::Pending && $p->created_at->gt($staleThreshold))) {
+                $depositStatus = PaymentStatus::Pending->value;
+            } else {
+                $depositStatus = null;
+            }
+
+            if ($balanceOwed <= 0) {
+                $balanceStatus = PaymentStatus::Success->value;
+            } elseif ($balancePayments->contains(fn (Payment $p) => $p->status === PaymentStatus::Pending && $p->created_at->gt($staleThreshold))) {
+                $balanceStatus = PaymentStatus::Pending->value;
+            } else {
+                $balanceStatus = null;
+            }
 
             return [
-                'deposit_status' => $hasDeposit ? 'paid' : 'pending',
-                'balance_status' => $hasBalance ? 'paid' : ($hasDeposit ? 'pending' : null),
+                'deposit_status' => $depositStatus,
+                'balance_status' => $balanceStatus,
                 'deposit_amount' => $depositAmount,
                 'balance_amount' => $balanceAmount,
+                'total_paid_gateway' => $totalPaidGateway,
+                'total_paid_external' => $totalPaidExternal,
+                'total_paid' => $totalPaid,
+                'amount_remaining' => $amountRemaining,
+                'deposit_owed' => $depositOwed,
+                'balance_owed' => $balanceOwed,
+                'is_fully_paid' => $isFullyPaid,
             ];
         });
     }

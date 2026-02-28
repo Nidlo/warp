@@ -43,18 +43,29 @@ class PaymentService
             return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId);
         }
 
+        $this->expireStalePendingPayments($order, $type);
+
         $this->validatePaymentInitiation($order, $payer, $type);
 
+        $summary = $order->payment_summary;
+
         $amount = match ($type) {
-            PaymentType::Deposit => $this->calculateDeposit($order->confirmed_price),
-            PaymentType::Balance => $this->calculateBalance($order->confirmed_price),
+            PaymentType::Deposit => $summary['deposit_owed'],
+            PaymentType::Balance => $summary['balance_owed'],
             default => throw ValidationException::withMessages([
                 'type' => ['Invalid payment type for initiation.'],
             ]),
         };
 
+        if ($amount <= 0) {
+            throw ValidationException::withMessages([
+                'payment' => [ucfirst($type->value) . ' has already been fully paid.'],
+            ]);
+        }
+
         $reference = $this->generateReference($order->id);
-        $email = $payer->email ?? "{$payer->phone}@stitchhub.placeholder";
+        $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
+        $email = $payer->email ?? "{$phone}@customers.stitchhub.com";
 
         $initiationData = new PaymentInitiationData(
             reference: $reference,
@@ -150,7 +161,8 @@ class PaymentService
             ]);
         }
 
-        $email = $payer->email ?? "{$payer->phone}@stitchhub.placeholder";
+        $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
+        $email = $payer->email ?? "{$phone}@customers.stitchhub.com";
 
         $initiationData = new PaymentInitiationData(
             reference: $payment->reference,
@@ -300,7 +312,7 @@ class PaymentService
                 ]),
             ]);
 
-            PaymentStatusChanged::dispatch($payment->refresh());
+            $this->dispatchPaymentStatusChanged($payment->refresh());
         } else {
             Log::error('Refund failed', [
                 'payment_id' => $payment->id,
@@ -330,7 +342,7 @@ class PaymentService
             'metadata' => array_merge($payment->metadata ?? [], ['refund_data' => $data]),
         ]);
 
-        PaymentStatusChanged::dispatch($payment->refresh());
+        $this->dispatchPaymentStatusChanged($payment->refresh());
 
         return $payment->refresh();
     }
@@ -367,13 +379,10 @@ class PaymentService
             ]);
         }
 
-        if ($type === PaymentType::Deposit) {
-            $existingDeposit = $order->payments()
-                ->where('type', PaymentType::Deposit)
-                ->where('status', PaymentStatus::Success)
-                ->exists();
+        $summary = $order->payment_summary;
 
-            if ($existingDeposit) {
+        if ($type === PaymentType::Deposit) {
+            if ($summary && $summary['deposit_owed'] <= 0) {
                 throw ValidationException::withMessages([
                     'payment' => ['Deposit has already been paid for this order.'],
                 ]);
@@ -381,23 +390,13 @@ class PaymentService
         }
 
         if ($type === PaymentType::Balance) {
-            $depositPaid = $order->payments()
-                ->where('type', PaymentType::Deposit)
-                ->where('status', PaymentStatus::Success)
-                ->exists();
-
-            if (! $depositPaid) {
+            if ($summary && $summary['deposit_owed'] > 0) {
                 throw ValidationException::withMessages([
                     'payment' => ['Deposit must be paid before balance payment.'],
                 ]);
             }
 
-            $existingBalance = $order->payments()
-                ->where('type', PaymentType::Balance)
-                ->where('status', PaymentStatus::Success)
-                ->exists();
-
-            if ($existingBalance) {
+            if ($summary && $summary['balance_owed'] <= 0) {
                 throw ValidationException::withMessages([
                     'payment' => ['Balance has already been paid for this order.'],
                 ]);
@@ -422,7 +421,7 @@ class PaymentService
             ]);
         });
 
-        PaymentStatusChanged::dispatch($payment->refresh());
+        $this->dispatchPaymentStatusChanged($payment->refresh());
 
         return $payment->refresh();
     }
@@ -437,9 +436,38 @@ class PaymentService
             ]),
         ]);
 
-        PaymentStatusChanged::dispatch($payment->refresh());
+        $this->dispatchPaymentStatusChanged($payment->refresh());
 
         return $payment->refresh();
+    }
+
+    /**
+     * Mark stale pending payments as expired/failed so they don't block new attempts.
+     * Payments older than 10 minutes are considered stale.
+     */
+    private function expireStalePendingPayments(Order $order, PaymentType $type): void
+    {
+        $order->payments()
+            ->where('type', $type)
+            ->where('status', PaymentStatus::Pending)
+            ->where('created_at', '<', now()->subMinutes(10))
+            ->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'expired',
+            ]);
+    }
+
+    private function dispatchPaymentStatusChanged(Payment $payment): void
+    {
+        try {
+            PaymentStatusChanged::dispatch($payment);
+        } catch (\Throwable $e) {
+            Log::warning('Failed to broadcast PaymentStatusChanged event', [
+                'payment_id' => $payment->id,
+                'status' => $payment->status->value,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function generateReference(string $orderId): string

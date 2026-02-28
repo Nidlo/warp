@@ -1,0 +1,6 @@
+extend type Mutation {
+    "Retry a failed payout (designer only)."
+    requestPayout(payoutId: ID!): PayoutType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RequestPayout")
+}

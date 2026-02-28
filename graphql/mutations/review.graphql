@@ -1,0 +1,11 @@
+extend type Mutation {
+    "Client submits a review after order delivery."
+    submitReview(input: SubmitReviewInput!): ReviewType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SubmitReview")
+
+    "Designer responds to a review (one response, immutable)."
+    respondToReview(reviewId: ID!, response: String!): ReviewType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RespondToReview")
+}

@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ExternalPaymentMethod;
+use App\Enums\ExternalPaymentStatus;
+use App\Models\ExternalPayment;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\Payment\ExternalPaymentService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->service = new ExternalPaymentService();
+});
+
+it('records an external payment', function () {
+    $client = User::factory()->create();
+    $designer = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 15000,
+        method: ExternalPaymentMethod::Cash,
+        paidAt: '2026-02-28',
+        notes: 'Paid cash at shop',
+    );
+
+    expect($payment)
+        ->order_id->toBe($order->id)
+        ->recorded_by->toBe($client->id)
+        ->amount->toBe(15000)
+        ->method->toBe(ExternalPaymentMethod::Cash)
+        ->status->toBe(ExternalPaymentStatus::Pending)
+        ->notes->toBe('Paid cash at shop');
+});
+
+it('prevents non-client from recording payment', function () {
+    $client = User::factory()->create();
+    $designer = User::factory()->create();
+    $stranger = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $this->service->recordPayment(
+        order: $order,
+        recorder: $stranger,
+        amountInPesewas: 15000,
+        method: ExternalPaymentMethod::Cash,
+        paidAt: '2026-02-28',
+    );
+})->throws(ValidationException::class);
+
+it('prevents recording zero amount', function () {
+    $client = User::factory()->create();
+    $order = Order::factory()->create(['client_id' => $client->id]);
+
+    $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 0,
+        method: ExternalPaymentMethod::Cash,
+        paidAt: '2026-02-28',
+    );
+})->throws(ValidationException::class);
+
+it('allows designer to confirm external payment', function () {
+    $client = User::factory()->create();
+    $designer = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = ExternalPayment::factory()->create([
+        'order_id' => $order->id,
+        'recorded_by' => $client->id,
+    ]);
+
+    $result = $this->service->confirmPayment($payment, $designer);
+
+    expect($result->status)->toBe(ExternalPaymentStatus::Confirmed)
+        ->and($result->confirmed_by)->toBe($designer->id);
+});
+
+it('allows designer to reject external payment', function () {
+    $client = User::factory()->create();
+    $designer = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = ExternalPayment::factory()->create([
+        'order_id' => $order->id,
+        'recorded_by' => $client->id,
+    ]);
+
+    $result = $this->service->rejectPayment($payment, $designer, 'Never received this');
+
+    expect($result->status)->toBe(ExternalPaymentStatus::Rejected)
+        ->and($result->confirmed_by)->toBe($designer->id)
+        ->and($result->rejection_reason)->toBe('Never received this');
+});
+
+it('prevents confirming already confirmed payment', function () {
+    $designer = User::factory()->create();
+    $order = Order::factory()->create(['designer_id' => $designer->id]);
+
+    $payment = ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+    ]);
+
+    $this->service->confirmPayment($payment, $designer);
+})->throws(ValidationException::class);
+
+it('prevents non-designer from confirming payment', function () {
+    $client = User::factory()->create();
+    $designer = User::factory()->create();
+    $stranger = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = ExternalPayment::factory()->create([
+        'order_id' => $order->id,
+        'recorded_by' => $client->id,
+    ]);
+
+    $this->service->confirmPayment($payment, $stranger);
+})->throws(ValidationException::class);
+
+it('records external payment with proof images', function () {
+    $client = User::factory()->create();
+    $order = Order::factory()->create(['client_id' => $client->id]);
+
+    $proofImages = [
+        ['url' => 'https://ik.imagekit.io/snad/proof1.jpg', 'fileId' => 'abc123'],
+        ['url' => 'https://ik.imagekit.io/snad/proof2.jpg', 'fileId' => 'def456'],
+    ];
+
+    $payment = $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 25000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: '2026-02-28',
+        notes: 'Sent via MoMo directly',
+        proofImages: $proofImages,
+    );
+
+    expect($payment->proof_images)->toHaveCount(2)
+        ->and($payment->proof_images[0]['url'])->toBe('https://ik.imagekit.io/snad/proof1.jpg');
+});

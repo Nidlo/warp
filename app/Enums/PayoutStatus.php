@@ -10,4 +10,5 @@ enum PayoutStatus: string
     case Processing = 'processing';
     case Success = 'success';
     case Failed = 'failed';
+    case WalletPending = 'wallet_pending';
 }

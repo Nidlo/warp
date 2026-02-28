@@ -1,0 +1,37 @@
+"A review left by a client for a delivered order."
+type ReviewType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    reviewerId: ID! @rename(attribute: "reviewer_id")
+    designerId: ID! @rename(attribute: "designer_id")
+    rating: Int!
+    comment: String
+    photos: JSON
+    designerResponse: String @rename(attribute: "designer_response")
+    designerRespondedAt: DateTime @rename(attribute: "designer_responded_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    reviewer: User! @belongsTo(relation: "reviewer")
+    order: OrderType! @belongsTo
+}
+
+"Rating breakdown for a designer: count per star level."
+type RatingBreakdown {
+    five: Int!
+    four: Int!
+    three: Int!
+    two: Int!
+    one: Int!
+}
+
+"Paginated list of reviews."
+type ReviewConnection {
+    data: [ReviewType!]!
+    paginatorInfo: PaginatorInfo!
+}
+
+input SubmitReviewInput {
+    orderId: ID!
+    rating: Int!
+    comment: String
+    photos: [Upload!]
+}

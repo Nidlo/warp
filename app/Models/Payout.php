@@ -94,4 +94,9 @@ class Payout extends Model
     {
         return $this->status === PayoutStatus::Failed;
     }
+
+    public function isWalletPending(): bool
+    {
+        return $this->status === PayoutStatus::WalletPending;
+    }
 }

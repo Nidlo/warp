@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Wallet;
+
+use App\Enums\MomoNetwork;
+use App\Enums\WalletType;
+use App\Models\User;
+use App\Models\WalletAccount;
+use App\Services\Payment\PayoutService;
+use App\Services\Payment\PaystackService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+
+class WalletService
+{
+    public function __construct(
+        private readonly PaystackService $paystack,
+        private readonly PayoutService $payoutService,
+    ) {}
+
+    /**
+     * Resolve a MoMo account name via Paystack's Bank Resolve API.
+     *
+     * @return array{account_name: string, account_number: string}
+     *
+     * @throws ValidationException
+     */
+    public function resolveMomoAccount(string $phone, MomoNetwork $network): array
+    {
+        $response = $this->paystack->resolveAccount(
+            accountNumber: $phone,
+            bankCode: $network->paystackBankCode(),
+        );
+
+        if (! $response->success) {
+            throw ValidationException::withMessages([
+                'phone' => $response->message,
+            ]);
+        }
+
+        return [
+            'account_name' => $response->data['account_name'] ?? '',
+            'account_number' => $response->data['account_number'] ?? $phone,
+        ];
+    }
+
+    /**
+     * Add a new wallet account (MoMo payout destination) for a user.
+     * Does NOT verify — call verifyWallet() separately after designer confirmation.
+     */
+    public function addWallet(
+        User $user,
+        WalletType $type,
+        string $accountNumber,
+        string $accountName,
+        MomoNetwork $network,
+    ): WalletAccount {
+        // Check for duplicate
+        $exists = $user->walletAccounts()
+            ->where('account_number', $accountNumber)
+            ->where('type', $type)
+            ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'account_number' => 'This account has already been added.',
+            ]);
+        }
+
+        return $user->walletAccounts()->create([
+            'type' => $type,
+            'account_number' => $accountNumber,
+            'account_name' => $accountName,
+            'bank_code' => $network->paystackBankCode(),
+            'network' => $network,
+            'is_primary' => false,
+            'is_verified' => false,
+        ]);
+    }
+
+    /**
+     * Mark a wallet account as verified (designer confirmed the resolved name).
+     * If the user has no other primary wallet, this becomes primary.
+     */
+    public function verifyWallet(WalletAccount $wallet): WalletAccount
+    {
+        return DB::transaction(function () use ($wallet): WalletAccount {
+            $wallet->update([
+                'is_verified' => true,
+                'verified_at' => now(),
+            ]);
+
+            // Auto-set as primary if user has no verified primary
+            $hasPrimary = $wallet->user->walletAccounts()
+                ->where('id', '!=', $wallet->id)
+                ->where('is_primary', true)
+                ->where('is_verified', true)
+                ->exists();
+
+            if (! $hasPrimary) {
+                $wallet->update(['is_primary' => true]);
+            }
+
+            $wallet->refresh();
+
+            // Process any wallet_pending payouts now that designer has a verified account
+            $this->triggerPendingPayouts($wallet->user);
+
+            return $wallet;
+        });
+    }
+
+    /**
+     * Add and immediately verify a wallet account.
+     * Used when designer confirms the resolved account name in a single step.
+     */
+    public function addAndVerifyWallet(
+        User $user,
+        WalletType $type,
+        string $accountNumber,
+        string $accountName,
+        MomoNetwork $network,
+    ): WalletAccount {
+        $wallet = $this->addWallet($user, $type, $accountNumber, $accountName, $network);
+
+        return $this->verifyWallet($wallet);
+    }
+
+    /**
+     * Set a wallet account as the user's primary payout destination.
+     * Must be verified.
+     */
+    public function setPrimary(WalletAccount $wallet): WalletAccount
+    {
+        if (! $wallet->is_verified) {
+            throw ValidationException::withMessages([
+                'wallet' => 'Only verified wallets can be set as primary.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($wallet): WalletAccount {
+            // Unset current primary
+            $wallet->user->walletAccounts()
+                ->where('id', '!=', $wallet->id)
+                ->where('is_primary', true)
+                ->update(['is_primary' => false]);
+
+            $wallet->update(['is_primary' => true]);
+            $wallet->refresh();
+
+            return $wallet;
+        });
+    }
+
+    /**
+     * Remove a wallet account.
+     * Cannot remove if it's the only verified wallet and there are pending payouts.
+     */
+    public function removeWallet(WalletAccount $wallet): void
+    {
+        // Check if this is the only verified wallet
+        $verifiedCount = $wallet->user->walletAccounts()
+            ->where('is_verified', true)
+            ->count();
+
+        if ($verifiedCount <= 1 && $wallet->is_verified) {
+            // Check for pending/wallet_pending payouts
+            $hasPendingPayouts = $wallet->user->designerOrders()
+                ->whereHas('payouts', fn ($q) => $q->whereIn('status', ['pending', 'processing', 'wallet_pending']))
+                ->exists();
+
+            if ($hasPendingPayouts) {
+                throw ValidationException::withMessages([
+                    'wallet' => 'Cannot remove your only verified wallet while you have pending payouts.',
+                ]);
+            }
+        }
+
+        $wasPrimary = $wallet->is_primary;
+        $user = $wallet->user;
+
+        $wallet->delete();
+
+        // If deleted wallet was primary, promote another verified wallet
+        if ($wasPrimary) {
+            $nextWallet = $user->walletAccounts()
+                ->where('is_verified', true)
+                ->first();
+
+            if ($nextWallet) {
+                $nextWallet->update(['is_primary' => true]);
+            }
+        }
+
+        Log::info('Wallet account removed', [
+            'user_id' => $user->id,
+            'wallet_type' => $wallet->type->value,
+            'account_number' => $wallet->account_number,
+        ]);
+    }
+
+    /**
+     * Trigger processing of any wallet_pending payouts for this user.
+     * Dispatched asynchronously to avoid blocking the wallet verification flow.
+     */
+    private function triggerPendingPayouts(User $user): void
+    {
+        try {
+            $this->payoutService->processWalletPendingPayouts($user->id);
+        } catch (\Throwable $e) {
+            Log::error('Failed to process wallet_pending payouts after verification', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+}

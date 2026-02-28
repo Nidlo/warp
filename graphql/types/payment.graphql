@@ -31,6 +31,22 @@ type PaymentInitiation {
 type PaymentSummary {
     depositStatus: String @rename(attribute: "deposit_status")
     balanceStatus: String @rename(attribute: "balance_status")
+    "Phase target: 50% of confirmed price"
     depositAmount: Int @rename(attribute: "deposit_amount")
+    "Phase target: remaining 50% of confirmed price"
     balanceAmount: Int @rename(attribute: "balance_amount")
+    "Total paid via gateway (successful Payment records) in pesewas"
+    totalPaidGateway: Int! @rename(attribute: "total_paid_gateway")
+    "Total paid via confirmed external/offline payments in pesewas"
+    totalPaidExternal: Int! @rename(attribute: "total_paid_external")
+    "Total paid (gateway + external) in pesewas"
+    totalPaid: Int! @rename(attribute: "total_paid")
+    "Amount still owed in pesewas"
+    amountRemaining: Int! @rename(attribute: "amount_remaining")
+    "Actual amount owed for deposit phase in pesewas"
+    depositOwed: Int! @rename(attribute: "deposit_owed")
+    "Actual amount owed for balance phase in pesewas"
+    balanceOwed: Int! @rename(attribute: "balance_owed")
+    "Whether the order is fully paid"
+    isFullyPaid: Boolean! @rename(attribute: "is_fully_paid")
 }

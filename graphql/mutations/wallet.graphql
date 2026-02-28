@@ -1,0 +1,37 @@
+input ResolveMomoAccountInput {
+    "Phone number to resolve"
+    phone: String!
+    "MoMo network: mtn, telecel, at"
+    network: String!
+}
+
+input AddWalletAccountInput {
+    "Phone number"
+    accountNumber: String!
+    "Name returned from resolve (designer confirmed)"
+    accountName: String!
+    "MoMo network: mtn, telecel, at"
+    network: String!
+}
+
+extend type Mutation {
+    "Resolve a MoMo account name via Paystack"
+    resolveMomoAccount(input: ResolveMomoAccountInput!): ResolvedAccountType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ResolveMomoAccount")
+
+    "Add and verify a wallet account (designer confirmed the resolved name)"
+    addWalletAccount(input: AddWalletAccountInput!): WalletAccountType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AddWalletAccount")
+
+    "Set a wallet account as primary"
+    setWalletPrimary(walletAccountId: ID!): WalletAccountType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SetWalletPrimary")
+
+    "Remove a wallet account"
+    removeWalletAccount(walletAccountId: ID!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RemoveWalletAccount")
+}

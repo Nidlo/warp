@@ -1,0 +1,35 @@
+type WalletAccountType {
+    id: ID!
+    userId: ID! @rename(attribute: "user_id")
+    type: String! @rename(attribute: "type_value")
+    accountNumber: String! @rename(attribute: "account_number")
+    accountName: String! @rename(attribute: "account_name")
+    bankCode: String @rename(attribute: "bank_code")
+    network: String @rename(attribute: "network_value")
+    networkLabel: String @rename(attribute: "network_label")
+    isPrimary: Boolean! @rename(attribute: "is_primary")
+    isVerified: Boolean! @rename(attribute: "is_verified")
+    verifiedAt: DateTime @rename(attribute: "verified_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+type ResolvedAccountType {
+    accountName: String! @rename(attribute: "account_name")
+    accountNumber: String! @rename(attribute: "account_number")
+}
+
+type WalletBalanceType {
+    "Balance in pesewas"
+    balance: Int!
+}
+
+type WalletTransactionType {
+    id: ID!
+    "deposit or withdraw"
+    type: String!
+    "Amount in pesewas"
+    amount: Int!
+    confirmed: Boolean!
+    meta: JSON
+    createdAt: DateTime! @rename(attribute: "created_at")
+}

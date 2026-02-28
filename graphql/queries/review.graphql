@@ -1,0 +1,13 @@
+extend type Query {
+    "Get paginated reviews for a designer."
+    designerReviews(
+        designerId: ID!
+        first: Int = 10
+        page: Int = 1
+    ): ReviewConnection!
+        @field(resolver: "App\\GraphQL\\Queries\\DesignerReviews")
+
+    "Get the rating breakdown for a designer."
+    ratingBreakdown(designerId: ID!): RatingBreakdown!
+        @field(resolver: "App\\GraphQL\\Queries\\RatingBreakdown")
+}

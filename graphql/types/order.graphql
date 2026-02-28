@@ -31,7 +31,10 @@ type OrderType {
     materials: [OrderMaterialType!]! @hasMany
     conversation: ConversationType @hasOne
     payments: [PaymentType!]! @hasMany
+    payouts: [PayoutType!]! @hasMany
+    externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments")
     paymentSummary: PaymentSummary @rename(attribute: "payment_summary")
+    review: ReviewType @hasOne
 }
 
 type OrderUpdateType {

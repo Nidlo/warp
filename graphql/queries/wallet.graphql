@@ -1,0 +1,21 @@
+extend type Query {
+    "Get the authenticated user's wallet accounts"
+    myWalletAccounts: [WalletAccountType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyWalletAccounts")
+
+    "Get the authenticated user's virtual wallet balance (in pesewas)"
+    myWalletBalance: WalletBalanceType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyWalletBalance")
+
+    "Get the authenticated user's wallet transaction history (ledger)"
+    myWalletTransactions(
+        "Number of transactions to return"
+        first: Int = 20
+        "Offset for pagination"
+        page: Int = 1
+    ): [WalletTransactionType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyWalletTransactions")
+}

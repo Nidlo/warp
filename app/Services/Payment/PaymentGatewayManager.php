@@ -26,7 +26,7 @@ class PaymentGatewayManager
             PaymentProvider::Moolre->value => $this->moolre,
             PaymentProvider::Paystack->value => $this->paystack,
         ];
-        $this->primary = PaymentProvider::Moolre;
+        $this->primary = PaymentProvider::Paystack;
     }
 
     /**

@@ -152,6 +152,58 @@ class PaystackService implements PaymentGateway
         }
     }
 
+    /**
+     * Resolve a MoMo account via Paystack's Bank Resolve API.
+     * Returns account_name and account_number on success.
+     */
+    public function resolveAccount(string $accountNumber, string $bankCode): GatewayResponse
+    {
+        try {
+            $response = Http::withToken($this->secretKey)
+                ->timeout(15)
+                ->get("{$this->baseUrl}/bank/resolve", [
+                    'account_number' => $accountNumber,
+                    'bank_code' => $bankCode,
+                ]);
+
+            $body = $response->json();
+
+            if (! $response->successful() || ! ($body['status'] ?? false)) {
+                Log::warning('Paystack resolveAccount failed', [
+                    'account_number' => $accountNumber,
+                    'bank_code' => $bankCode,
+                    'response' => $body,
+                ]);
+
+                return GatewayResponse::failed(
+                    PaymentProvider::Paystack,
+                    $body['message'] ?? 'Could not resolve account.',
+                    $body ?? [],
+                );
+            }
+
+            $data = $body['data'] ?? [];
+
+            return new GatewayResponse(
+                success: true,
+                message: $body['message'] ?? 'Account resolved.',
+                provider: PaymentProvider::Paystack,
+                data: $data,
+            );
+        } catch (\Throwable $e) {
+            Log::error('Paystack resolveAccount exception', [
+                'account_number' => $accountNumber,
+                'bank_code' => $bankCode,
+                'error' => $e->getMessage(),
+            ]);
+
+            return GatewayResponse::failed(
+                PaymentProvider::Paystack,
+                'Account resolution service unavailable. Please try again.',
+            );
+        }
+    }
+
     // ── Paystack-specific methods ───────────────────────────────
 
     /**

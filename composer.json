@@ -7,6 +7,8 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "bavix/laravel-wallet": "^11.4",
+        "bavix/laravel-wallet-uuid": "^3.0",
         "firebase/php-jwt": "^7.0",
         "imagekit/imagekit": "^4.0",
         "kreait/laravel-firebase": "^7.0",

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Bavix\Wallet\Interfaces\Wallet;
+use Bavix\Wallet\Traits\HasWallet;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,9 +16,9 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-class User extends Authenticatable
+class User extends Authenticatable implements Wallet
 {
-    use HasApiTokens, HasFactory, HasUuids, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasUuids, HasWallet, Notifiable, SoftDeletes;
 
     protected $fillable = [
         'phone',
@@ -155,5 +157,34 @@ class User extends Authenticatable
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class, 'payer_id');
+    }
+
+    public function reviewsGiven(): HasMany
+    {
+        return $this->hasMany(Review::class, 'reviewer_id');
+    }
+
+    public function reviewsReceived(): HasMany
+    {
+        return $this->hasMany(Review::class, 'designer_id');
+    }
+
+    // ── Wallet Accounts (MoMo payout destinations) ───────────
+
+    public function walletAccounts(): HasMany
+    {
+        return $this->hasMany(WalletAccount::class);
+    }
+
+    public function primaryWalletAccount(): HasOne
+    {
+        return $this->hasOne(WalletAccount::class)
+            ->where('is_primary', true)
+            ->where('is_verified', true);
+    }
+
+    public function hasVerifiedWalletAccount(): bool
+    {
+        return $this->walletAccounts()->where('is_verified', true)->exists();
     }
 }

@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\PayoutStatus;
-use App\Models\Order;
 use App\Models\Payout;
 use App\Models\Payment;
-use App\Models\User;
+use App\Models\PlatformAccount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -20,8 +19,13 @@ class PayoutService
     ) {}
 
     /**
-     * Process an instant payout to the designer after a successful payment.
-     * Calculates fee, creates payout record, and initiates transfer.
+     * Process an instant payout after a successful payment.
+     *
+     * Ledger flow:
+     * 1. Deposit gross amount into platform wallet
+     * 2. Transfer net amount from platform → designer virtual wallet (fee stays in platform)
+     * 3. If designer has verified payout account → withdraw from virtual wallet + initiate MoMo transfer
+     * 4. If no payout account → wallet_pending status (money stays in virtual wallet)
      */
     public function processInstantPayout(Payment $payment): ?Payout
     {
@@ -69,72 +73,105 @@ class PayoutService
             return null;
         }
 
-        // Get designer's phone and determine network
-        $designerPhone = $designer->phone;
-        if ($designerPhone === null || $designerPhone === '') {
-            Log::error('Payout: designer has no phone number', ['designer_id' => $designer->id]);
-
-            return null;
-        }
-
-        $network = $this->detectNetwork($designerPhone);
-        $designerName = $designer->full_name ?? 'StitchHub Designer';
-
+        $platform = PlatformAccount::resolve();
         $reference = $this->generatePayoutReference($order->id);
 
-        // Create payout record
-        $payout = Payout::create([
-            'payment_id' => $payment->id,
-            'designer_id' => $designer->id,
-            'order_id' => $order->id,
-            'gross_amount' => $payment->amount,
-            'platform_fee' => $feeData['fee'],
-            'fee_rate' => $feeData['rate'],
-            'net_amount' => $feeData['net'],
-            'provider' => $this->gatewayManager->primary()->provider(),
-            'status' => PayoutStatus::Processing,
-            'reference' => $reference,
-            'recipient_phone' => $designerPhone,
-            'recipient_network' => $network,
-            'recipient_name' => $designerName,
-        ]);
-
-        // Initiate the transfer
-        $response = $this->gatewayManager->initiateTransfer(
-            reference: $reference,
-            amountInPesewas: $feeData['net'],
-            phone: $designerPhone,
-            network: $network,
-            name: $designerName,
-            description: "StitchHub payout for order",
-        );
-
-        if ($response->success) {
-            $payout->update([
-                'provider' => $response->provider,
-                'provider_reference' => $response->providerReference,
-                'status' => PayoutStatus::Processing,
-                'metadata' => ['transfer_response' => $response->data],
+        return DB::transaction(function () use ($payment, $order, $designer, $feeData, $platform, $reference) {
+            // ── Step 1: Deposit gross into platform wallet (ledger entry) ──
+            $platform->deposit($payment->amount, [
+                'type' => 'client_payment',
+                'payment_id' => $payment->id,
+                'order_id' => $order->id,
             ]);
-        } else {
-            Log::error('Payout transfer failed', [
-                'payout_id' => $payout->id,
+
+            // ── Step 2: Transfer net from platform → designer virtual wallet ──
+            $platform->transfer($designer, $feeData['net'], [
+                'type' => 'designer_payout',
+                'payment_id' => $payment->id,
+                'order_id' => $order->id,
+                'gross_amount' => $payment->amount,
+                'platform_fee' => $feeData['fee'],
+                'fee_rate' => $feeData['rate'],
+            ]);
+
+            // ── Step 3: Check if designer has a verified payout destination ──
+            $walletAccount = $designer->primaryWalletAccount;
+
+            if ($walletAccount !== null) {
+                return $this->initiateExternalTransfer(
+                    payment: $payment,
+                    designer: $designer,
+                    order: $order,
+                    feeData: $feeData,
+                    reference: $reference,
+                    phone: $walletAccount->account_number,
+                    network: $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number),
+                    name: $walletAccount->account_name,
+                );
+            }
+
+            // ── No payout account — money stays in virtual wallet ──
+            Log::info('Designer has no payout account, marking wallet_pending', [
+                'designer_id' => $designer->id,
+                'order_id' => $order->id,
+                'net_amount' => $feeData['net'],
+            ]);
+
+            return Payout::create([
+                'payment_id' => $payment->id,
+                'designer_id' => $designer->id,
+                'order_id' => $order->id,
+                'gross_amount' => $payment->amount,
+                'platform_fee' => $feeData['fee'],
+                'fee_rate' => $feeData['rate'],
+                'net_amount' => $feeData['net'],
+                'status' => PayoutStatus::WalletPending,
                 'reference' => $reference,
-                'provider' => $response->provider->value,
-                'error' => $response->message,
+                'metadata' => ['reason' => 'no_payout_account'],
+            ]);
+        });
+    }
+
+    /**
+     * Process all wallet_pending payouts for a designer after they add a payout account.
+     *
+     * @return array<Payout> Processed payouts
+     */
+    public function processWalletPendingPayouts(int|string $designerId): array
+    {
+        $designer = \App\Models\User::findOrFail($designerId);
+        $walletAccount = $designer->primaryWalletAccount;
+
+        if ($walletAccount === null) {
+            Log::warning('processWalletPendingPayouts: designer still has no wallet account', [
+                'designer_id' => $designerId,
             ]);
 
-            $payout->update([
-                'provider' => $response->provider,
-                'status' => PayoutStatus::Failed,
-                'metadata' => [
-                    'transfer_error' => $response->message,
-                    'transfer_data' => $response->data,
-                ],
-            ]);
+            return [];
         }
 
-        return $payout->refresh();
+        $pendingPayouts = Payout::where('designer_id', $designerId)
+            ->where('status', PayoutStatus::WalletPending)
+            ->get();
+
+        $processed = [];
+
+        foreach ($pendingPayouts as $payout) {
+            try {
+                $processed[] = $this->processWalletPendingPayout(
+                    payout: $payout,
+                    designer: $designer,
+                    walletAccount: $walletAccount,
+                );
+            } catch (\Throwable $e) {
+                Log::error('Failed to process wallet_pending payout', [
+                    'payout_id' => $payout->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $processed;
     }
 
     /**
@@ -165,6 +202,7 @@ class PayoutService
 
     /**
      * Mark a payout as failed (from webhook or status check).
+     * Reverses the virtual wallet withdrawal by depositing back.
      */
     public function markPayoutFailed(string $reference, array $data = []): ?Payout
     {
@@ -178,6 +216,23 @@ class PayoutService
 
         if ($payout->isFailed()) {
             return $payout;
+        }
+
+        // Reverse the virtual wallet withdrawal — deposit back to designer
+        try {
+            $designer = $payout->designer;
+            if ($designer !== null) {
+                $designer->deposit($payout->net_amount, [
+                    'type' => 'payout_reversal',
+                    'payout_id' => $payout->id,
+                    'reason' => 'external_transfer_failed',
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Failed to reverse wallet withdrawal on payout failure', [
+                'payout_id' => $payout->id,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         $payout->update([
@@ -197,11 +252,52 @@ class PayoutService
             return $payout;
         }
 
+        $designer = $payout->designer;
+        $walletAccount = $designer?->primaryWalletAccount;
+
+        // Use wallet account details if available, fall back to payout record
+        $phone = $walletAccount?->account_number ?? $payout->recipient_phone;
+        $network = $walletAccount?->network?->value ?? $payout->recipient_network ?? 'mtn';
+        $name = $walletAccount?->account_name ?? $payout->recipient_name ?? 'StitchHub Designer';
+
+        if ($phone === null || $phone === '') {
+            Log::error('Retry payout: no phone number available', ['payout_id' => $payout->id]);
+
+            return $payout;
+        }
+
         $newReference = $this->generatePayoutReference($payout->order_id);
+
+        // Withdraw from designer's virtual wallet for the retry
+        try {
+            $designer->withdraw($payout->net_amount, [
+                'type' => 'payout_withdrawal',
+                'payout_id' => $payout->id,
+                'retry' => true,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Retry payout: insufficient virtual wallet balance', [
+                'payout_id' => $payout->id,
+                'balance' => $designer?->balanceInt ?? 0,
+                'required' => $payout->net_amount,
+                'error' => $e->getMessage(),
+            ]);
+
+            $payout->update([
+                'metadata' => array_merge($payout->metadata ?? [], [
+                    'retry_error' => 'Insufficient wallet balance for retry.',
+                ]),
+            ]);
+
+            return $payout->refresh();
+        }
 
         $payout->update([
             'reference' => $newReference,
             'status' => PayoutStatus::Processing,
+            'recipient_phone' => $phone,
+            'recipient_network' => $network,
+            'recipient_name' => $name,
             'metadata' => array_merge($payout->metadata ?? [], [
                 'retried_at' => now()->toISOString(),
                 'previous_reference' => $payout->reference,
@@ -211,10 +307,10 @@ class PayoutService
         $response = $this->gatewayManager->initiateTransfer(
             reference: $newReference,
             amountInPesewas: $payout->net_amount,
-            phone: $payout->recipient_phone,
-            network: $payout->recipient_network ?? 'mtn',
-            name: $payout->recipient_name ?? 'StitchHub Designer',
-            description: "StitchHub payout retry",
+            phone: $phone,
+            network: $network,
+            name: $name,
+            description: 'StitchHub payout retry',
         );
 
         if ($response->success) {
@@ -226,11 +322,190 @@ class PayoutService
                 ]),
             ]);
         } else {
+            // Reverse the withdrawal since external transfer failed
+            try {
+                $designer->deposit($payout->net_amount, [
+                    'type' => 'payout_reversal',
+                    'payout_id' => $payout->id,
+                    'reason' => 'retry_transfer_failed',
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Failed to reverse wallet withdrawal on retry failure', [
+                    'payout_id' => $payout->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
             $payout->update([
                 'provider' => $response->provider,
                 'status' => PayoutStatus::Failed,
                 'metadata' => array_merge($payout->metadata ?? [], [
                     'retry_error' => $response->message,
+                ]),
+            ]);
+        }
+
+        return $payout->refresh();
+    }
+
+    // ── Private helpers ──────────────────────────────────────────
+
+    /**
+     * Initiate the external MoMo transfer and create the payout record.
+     * Withdraws from designer's virtual wallet first; reverses on failure.
+     */
+    private function initiateExternalTransfer(
+        Payment $payment,
+        \App\Models\User $designer,
+        \App\Models\Order $order,
+        array $feeData,
+        string $reference,
+        string $phone,
+        string $network,
+        string $name,
+    ): Payout {
+        // Withdraw from designer's virtual wallet (money leaving the system)
+        $designer->withdraw($feeData['net'], [
+            'type' => 'payout_withdrawal',
+            'payment_id' => $payment->id,
+            'order_id' => $order->id,
+        ]);
+
+        $payout = Payout::create([
+            'payment_id' => $payment->id,
+            'designer_id' => $designer->id,
+            'order_id' => $order->id,
+            'gross_amount' => $payment->amount,
+            'platform_fee' => $feeData['fee'],
+            'fee_rate' => $feeData['rate'],
+            'net_amount' => $feeData['net'],
+            'provider' => $this->gatewayManager->primary()->provider(),
+            'status' => PayoutStatus::Processing,
+            'reference' => $reference,
+            'recipient_phone' => $phone,
+            'recipient_network' => $network,
+            'recipient_name' => $name,
+        ]);
+
+        // Initiate the external transfer
+        $response = $this->gatewayManager->initiateTransfer(
+            reference: $reference,
+            amountInPesewas: $feeData['net'],
+            phone: $phone,
+            network: $network,
+            name: $name,
+            description: 'StitchHub payout for order',
+        );
+
+        if ($response->success) {
+            $payout->update([
+                'provider' => $response->provider,
+                'provider_reference' => $response->providerReference,
+                'metadata' => ['transfer_response' => $response->data],
+            ]);
+        } else {
+            Log::error('Payout transfer failed', [
+                'payout_id' => $payout->id,
+                'reference' => $reference,
+                'provider' => $response->provider->value,
+                'error' => $response->message,
+            ]);
+
+            // Reverse the withdrawal — money goes back to designer's virtual wallet
+            try {
+                $designer->deposit($feeData['net'], [
+                    'type' => 'payout_reversal',
+                    'payout_id' => $payout->id,
+                    'reason' => 'transfer_failed',
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Failed to reverse wallet withdrawal', [
+                    'payout_id' => $payout->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            $payout->update([
+                'provider' => $response->provider,
+                'status' => PayoutStatus::Failed,
+                'metadata' => [
+                    'transfer_error' => $response->message,
+                    'transfer_data' => $response->data,
+                ],
+            ]);
+        }
+
+        return $payout->refresh();
+    }
+
+    /**
+     * Process a single wallet_pending payout.
+     */
+    private function processWalletPendingPayout(
+        Payout $payout,
+        \App\Models\User $designer,
+        \App\Models\WalletAccount $walletAccount,
+    ): Payout {
+        $newReference = $this->generatePayoutReference($payout->order_id);
+
+        // Withdraw from designer's virtual wallet
+        $designer->withdraw($payout->net_amount, [
+            'type' => 'payout_withdrawal',
+            'payout_id' => $payout->id,
+            'triggered_by' => 'wallet_account_added',
+        ]);
+
+        $network = $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number);
+
+        $payout->update([
+            'reference' => $newReference,
+            'status' => PayoutStatus::Processing,
+            'recipient_phone' => $walletAccount->account_number,
+            'recipient_network' => $network,
+            'recipient_name' => $walletAccount->account_name,
+            'metadata' => array_merge($payout->metadata ?? [], [
+                'wallet_account_id' => $walletAccount->id,
+                'processed_at' => now()->toISOString(),
+            ]),
+        ]);
+
+        $response = $this->gatewayManager->initiateTransfer(
+            reference: $newReference,
+            amountInPesewas: $payout->net_amount,
+            phone: $walletAccount->account_number,
+            network: $network,
+            name: $walletAccount->account_name,
+            description: 'StitchHub payout (wallet account added)',
+        );
+
+        if ($response->success) {
+            $payout->update([
+                'provider' => $response->provider,
+                'provider_reference' => $response->providerReference,
+                'metadata' => array_merge($payout->metadata ?? [], [
+                    'transfer_response' => $response->data,
+                ]),
+            ]);
+        } else {
+            // Reverse the withdrawal
+            try {
+                $designer->deposit($payout->net_amount, [
+                    'type' => 'payout_reversal',
+                    'payout_id' => $payout->id,
+                    'reason' => 'wallet_pending_transfer_failed',
+                ]);
+            } catch (\Throwable $e) {
+                Log::error('Failed to reverse wallet withdrawal for pending payout', [
+                    'payout_id' => $payout->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            $payout->update([
+                'provider' => $response->provider,
+                'status' => PayoutStatus::Failed,
+                'metadata' => array_merge($payout->metadata ?? [], [
+                    'transfer_error' => $response->message,
                 ]),
             ]);
         }
@@ -244,7 +519,6 @@ class PayoutService
      */
     private function detectNetwork(string $phone): string
     {
-        // Normalize to local format
         $local = $phone;
         if (str_starts_with($phone, '+233')) {
             $local = '0' . substr($phone, 4);
@@ -258,7 +532,7 @@ class PayoutService
             in_array($prefix, ['024', '054', '055', '059'], true) => 'mtn',
             in_array($prefix, ['020', '050'], true) => 'vodafone',
             in_array($prefix, ['026', '056', '027', '057'], true) => 'airteltigo',
-            default => 'mtn', // safe default
+            default => 'mtn',
         };
     }
 
