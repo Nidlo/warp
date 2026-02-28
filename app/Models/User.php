@@ -151,4 +151,9 @@ class User extends Authenticatable
     {
         return true; // Every user can browse and order
     }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'payer_id');
+    }
 }

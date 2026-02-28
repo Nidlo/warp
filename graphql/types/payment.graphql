@@ -1,0 +1,36 @@
+type PaymentType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    payerId: ID! @rename(attribute: "payer_id")
+    amount: Int!
+    currency: String!
+    type: String! @rename(attribute: "type_value")
+    method: String! @rename(attribute: "method_value")
+    status: String! @rename(attribute: "status_value")
+    reference: String!
+    provider: String! @rename(attribute: "provider_value")
+    providerReference: String @rename(attribute: "provider_reference")
+    providerStatus: String @rename(attribute: "provider_status")
+    paidAt: DateTime @rename(attribute: "paid_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    order: OrderType! @belongsTo
+    payer: User! @belongsTo
+    payout: PayoutType @hasOne
+}
+
+type PaymentInitiation {
+    payment: PaymentType!
+    authorizationUrl: String
+    isMomo: Boolean!
+    "True if OTP verification is required (Moolre first-time payer)"
+    requiresOtp: Boolean!
+    "Session ID for OTP verification (pass back with OTP code)"
+    sessionId: String
+}
+
+type PaymentSummary {
+    depositStatus: String @rename(attribute: "deposit_status")
+    balanceStatus: String @rename(attribute: "balance_status")
+    depositAmount: Int @rename(attribute: "deposit_amount")
+    balanceAmount: Int @rename(attribute: "balance_amount")
+}

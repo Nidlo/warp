@@ -30,6 +30,8 @@ type OrderType {
     updates: [OrderUpdateType!]! @hasMany
     materials: [OrderMaterialType!]! @hasMany
     conversation: ConversationType @hasOne
+    payments: [PaymentType!]! @hasMany
+    paymentSummary: PaymentSummary @rename(attribute: "payment_summary")
 }
 
 type OrderUpdateType {

@@ -123,8 +123,16 @@ it('allows designer to decline a pending order', function () {
 
 it('allows designer to advance through production stages sequentially', function () {
     $designer = User::factory()->designer()->create();
-    $order = createPendingOrder(designer: $designer);
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
     $order->update(['status' => 'confirmed', 'confirmed_price' => 50000]);
+
+    // Deposit must be paid before production can start
+    \App\Models\Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
 
     $stages = ['fabric_ready', 'cutting', 'sewing', 'finishing', 'ready'];
     foreach ($stages as $stage) {
@@ -305,7 +313,8 @@ it('prevents non-participant from cancelling order', function () {
 
 it('creates order update records on each transition', function () {
     $designer = User::factory()->designer()->create();
-    $order = createPendingOrder(designer: $designer);
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
 
     // Accept
     $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
@@ -317,6 +326,13 @@ it('creates order update records on each transition', function () {
         'variables' => [
             'input' => ['orderId' => $order->id, 'action' => 'accept'],
         ],
+    ]);
+
+    // Deposit must be paid before advancing to fabric_ready
+    \App\Models\Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
     ]);
 
     // Advance to fabric_ready

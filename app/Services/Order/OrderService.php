@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\PaymentType;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Media\ImageKitService;
+use App\Services\Payment\PaymentService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class OrderService
@@ -40,6 +44,7 @@ class OrderService
     public function __construct(
         private readonly ImageKitService $imageKit,
         private readonly OrderNotificationService $notifications,
+        private readonly PaymentService $paymentService,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -67,6 +72,20 @@ class OrderService
             throw ValidationException::withMessages([
                 'status' => ["Cannot transition from '{$from->value}' to '{$to->value}'."],
             ]);
+        }
+
+        // Payment gate: deposit must be paid before production starts
+        if ($from === OrderStatus::Confirmed && $to === OrderStatus::FabricReady) {
+            $depositPaid = $order->payments()
+                ->where('type', PaymentType::Deposit)
+                ->where('status', PaymentStatus::Success)
+                ->exists();
+
+            if (! $depositPaid) {
+                throw ValidationException::withMessages([
+                    'payment' => ['Deposit must be paid before starting production.'],
+                ]);
+            }
         }
 
         $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos) {
@@ -193,7 +212,9 @@ class OrderService
             ]);
         }
 
-        return DB::transaction(function () use ($order, $actor, $reason) {
+        $previousStatus = $order->status;
+
+        $order = DB::transaction(function () use ($order, $actor, $reason) {
             $order->update([
                 'cancelled_at' => now(),
                 'cancelled_by' => $actor->id,
@@ -202,6 +223,28 @@ class OrderService
 
             return $this->transition($order, OrderStatus::Cancelled, $actor, $reason);
         });
+
+        // Auto-refund deposit if cancelled before cutting stage
+        if (in_array($previousStatus, [OrderStatus::Confirmed, OrderStatus::FabricReady], true)) {
+            $depositPayment = $order->payments()
+                ->where('type', PaymentType::Deposit)
+                ->where('status', PaymentStatus::Success)
+                ->first();
+
+            if ($depositPayment) {
+                try {
+                    $this->paymentService->initiateRefund($depositPayment);
+                } catch (\Throwable $e) {
+                    Log::error('Auto-refund failed on order cancellation', [
+                        'order_id' => $order->id,
+                        'payment_id' => $depositPayment->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
+
+        return $order;
     }
 
     /**

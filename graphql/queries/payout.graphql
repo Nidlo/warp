@@ -1,0 +1,21 @@
+extend type Query {
+    "Get payouts for a specific order"
+    orderPayouts(orderId: ID!): [PayoutType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\OrderPayouts")
+
+    "Get all payouts for the authenticated designer"
+    myPayouts(
+        "Filter by status: pending, processing, success, failed"
+        status: String
+        first: Int = 20
+        page: Int = 1
+    ): PayoutPaginator!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyPayouts")
+}
+
+type PayoutPaginator {
+    data: [PayoutType!]!
+    paginatorInfo: PaginatorInfo!
+}

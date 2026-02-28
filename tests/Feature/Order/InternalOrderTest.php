@@ -167,6 +167,13 @@ it('allows designer to advance internal order through production stages', functi
         'confirmed_price' => 40000,
     ]);
 
+    // Deposit must be paid before production (designer pays on internal orders)
+    \App\Models\Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $designer->id,
+        'amount' => 20000,
+    ]);
+
     $stages = ['fabric_ready', 'cutting', 'sewing', 'finishing', 'ready'];
 
     foreach ($stages as $stage) {

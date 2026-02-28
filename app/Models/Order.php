@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\PaymentType;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -115,5 +117,47 @@ class Order extends Model
     public function conversation(): HasOne
     {
         return $this->hasOne(Conversation::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    public function payouts(): HasMany
+    {
+        return $this->hasMany(Payout::class);
+    }
+
+    // ── Payment Computed Attributes ─────────────────────────────
+
+    protected function paymentSummary(): Attribute
+    {
+        return Attribute::get(function (): ?array {
+            if ($this->confirmed_price === null) {
+                return null;
+            }
+
+            $payments = $this->relationLoaded('payments')
+                ? $this->payments
+                : $this->payments()->get();
+
+            $hasDeposit = $payments->contains(
+                fn (Payment $p) => $p->type === PaymentType::Deposit && $p->status === PaymentStatus::Success
+            );
+            $hasBalance = $payments->contains(
+                fn (Payment $p) => $p->type === PaymentType::Balance && $p->status === PaymentStatus::Success
+            );
+
+            $depositAmount = (int) ceil($this->confirmed_price / 2);
+            $balanceAmount = $this->confirmed_price - $depositAmount;
+
+            return [
+                'deposit_status' => $hasDeposit ? 'paid' : 'pending',
+                'balance_status' => $hasBalance ? 'paid' : ($hasDeposit ? 'pending' : null),
+                'deposit_amount' => $depositAmount,
+                'balance_amount' => $balanceAmount,
+            ];
+        });
     }
 }

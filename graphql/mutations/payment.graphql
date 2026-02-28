@@ -1,0 +1,22 @@
+input InitiatePaymentInput {
+    orderId: ID!
+    "Payment type: deposit or balance"
+    type: String!
+    "Payment method: card, momo_mtn, momo_vodafone, momo_airteltigo"
+    method: String!
+    "URL to redirect after card/payment-link payment"
+    callbackUrl: String!
+    "Phone number for MoMo payments"
+    phone: String
+    "OTP code for Moolre first-time payer verification"
+    otp: String
+    "Session ID from OTP requirement response"
+    sessionId: String
+}
+
+extend type Mutation {
+    "Initiate a payment (deposit or balance) for an order."
+    initiatePayment(input: InitiatePaymentInput!): PaymentInitiation!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\InitiatePayment")
+}

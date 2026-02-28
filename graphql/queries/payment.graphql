@@ -1,0 +1,11 @@
+extend type Query {
+    "Check the status of a payment by reference (used for polling MoMo)."
+    paymentStatus(reference: String!): PaymentType
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\PaymentStatus")
+
+    "Get all payments for an order."
+    orderPayments(orderId: ID!): [PaymentType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\OrderPayments")
+}
