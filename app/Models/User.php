@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\NotificationType;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -42,6 +43,10 @@ class User extends Authenticatable implements Wallet
         'onboarded_at',
         'last_active_at',
         'deactivated_at',
+        'fcm_token',
+        'notification_preferences',
+        'quiet_hours_start',
+        'quiet_hours_end',
     ];
 
     protected $hidden = [
@@ -49,6 +54,7 @@ class User extends Authenticatable implements Wallet
         'remember_token',
         'google_id',
         'apple_id',
+        'fcm_token',
     ];
 
     protected function casts(): array
@@ -63,6 +69,7 @@ class User extends Authenticatable implements Wallet
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'password' => 'hashed',
+            'notification_preferences' => 'array',
         ];
     }
 
@@ -186,5 +193,48 @@ class User extends Authenticatable implements Wallet
     public function hasVerifiedWalletAccount(): bool
     {
         return $this->walletAccounts()->where('is_verified', true)->exists();
+    }
+
+    // ── Notifications ──────────────────────────────────────────
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(Notification::class);
+    }
+
+    public function unreadNotificationsCount(): int
+    {
+        return $this->notifications()->whereNull('read_at')->count();
+    }
+
+    public function isInQuietHours(): bool
+    {
+        if ($this->quiet_hours_start === null || $this->quiet_hours_end === null) {
+            return false;
+        }
+
+        $now = now()->format('H:i');
+        $start = $this->quiet_hours_start;
+        $end = $this->quiet_hours_end;
+
+        // Handle overnight window (e.g., 22:00 → 07:00)
+        if ($start > $end) {
+            return $now >= $start || $now < $end;
+        }
+
+        return $now >= $start && $now < $end;
+    }
+
+    public function wantsChannel(NotificationType $type, string $channel): bool
+    {
+        $prefs = $this->notification_preferences ?? [];
+        $typeKey = $type->value;
+
+        if (isset($prefs[$typeKey][$channel])) {
+            return (bool) $prefs[$typeKey][$channel];
+        }
+
+        // Fall back to type defaults
+        return in_array($channel, $type->defaultChannels(), true);
     }
 }

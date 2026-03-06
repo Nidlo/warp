@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Services\Media\ImageKitService;
+use App\Services\Notification\FcmService;
 use Illuminate\Support\ServiceProvider;
 use ImageKit\ImageKit;
+use Kreait\Firebase\Contract\Messaging;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -15,7 +17,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->singleton(ImageKitService::class, function ($app): ImageKitService {
+        $this->app->singleton(FcmService::class, function (): FcmService {
+            try {
+                $messaging = app(Messaging::class);
+            } catch (\Throwable) {
+                // Firebase not configured — FcmService will gracefully skip sends
+                $messaging = null;
+            }
+
+            return new FcmService($messaging);
+        });
+
+        $this->app->singleton(ImageKitService::class, function (): ImageKitService {
             $publicKey = config('imagekit.public_key');
             $privateKey = config('imagekit.private_key');
             $urlEndpoint = config('imagekit.url_endpoint');

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Order;
 
+use App\Enums\NotificationType;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Notification\NotificationService;
 use App\Services\Sms\SmsService;
 use Illuminate\Support\Facades\Log;
 
@@ -14,44 +16,75 @@ class OrderNotificationService
 {
     public function __construct(
         private readonly SmsService $sms,
+        private readonly NotificationService $notifications,
     ) {}
 
     /**
      * Notify the client (via SMS) that their order has been created.
+     * Also creates an in-app notification for the designer.
      */
     public function notifyOrderCreated(Order $order): void
     {
-        if (! $this->shouldNotify($order)) {
-            return;
-        }
-
         $garmentType = $order->blueprint['garment_type'] ?? 'garment';
         $designerName = $order->designer?->full_name ?? 'your designer';
 
-        $message = "StitchHub: Your order for {$garmentType} has been created by {$designerName}. You'll receive updates as it progresses.";
+        // SMS to client (existing behavior)
+        if ($this->shouldNotify($order)) {
+            $message = "StitchHub: Your order for {$garmentType} has been created by {$designerName}. You'll receive updates as it progresses.";
+            $this->send($order, $message);
+        }
 
-        $this->send($order, $message);
+        // In-app + push notification for the designer
+        $order->loadMissing('designer');
+        if ($order->designer !== null) {
+            $clientName = $order->client_name ?? 'A client';
+            $this->notifications->send(
+                user: $order->designer,
+                type: NotificationType::OrderCreated,
+                title: 'New Order',
+                body: "{$clientName} placed an order for {$garmentType}",
+                data: ['order_id' => $order->id],
+                actionUrl: "/orders/{$order->id}",
+            );
+        }
     }
 
     /**
      * Notify the client when the order reaches key milestones.
+     * Creates in-app notification for the client.
      */
     public function notifyStatusUpdate(Order $order, OrderStatus $newStatus): void
     {
-        if (! $this->shouldNotify($order)) {
-            return;
+        // SMS to client (existing behavior)
+        if ($this->shouldNotify($order)) {
+            $message = match ($newStatus) {
+                OrderStatus::FabricReady => 'StitchHub: Great news! The fabric for your order is ready. Production is starting soon.',
+                OrderStatus::Ready => "StitchHub: Your order is ready for pickup! Contact your designer to arrange collection.",
+                OrderStatus::Delivered => 'StitchHub: Your order has been delivered. Thank you for choosing StitchHub!',
+                OrderStatus::Cancelled => 'StitchHub: Your order has been cancelled. Contact your designer for more details.',
+                default => null,
+            };
+
+            if ($message !== null) {
+                $this->send($order, $message);
+            }
         }
 
-        $message = match ($newStatus) {
-            OrderStatus::FabricReady => 'StitchHub: Great news! The fabric for your order is ready. Production is starting soon.',
-            OrderStatus::Ready => "StitchHub: Your order is ready for pickup! Contact your designer to arrange collection.",
-            OrderStatus::Delivered => 'StitchHub: Your order has been delivered. Thank you for choosing StitchHub!',
-            OrderStatus::Cancelled => 'StitchHub: Your order has been cancelled. Contact your designer for more details.',
-            default => null,
-        };
-
-        if ($message !== null) {
-            $this->send($order, $message);
+        // In-app + push notification for the client
+        $order->loadMissing('client');
+        if ($order->client !== null) {
+            $statusLabel = ucwords(str_replace('_', ' ', $newStatus->value));
+            $this->notifications->send(
+                user: $order->client,
+                type: NotificationType::OrderStatusChanged,
+                title: 'Order Update',
+                body: "Your order #{$order->reference} is now: {$statusLabel}",
+                data: [
+                    'order_id' => $order->id,
+                    'status' => $newStatus->value,
+                ],
+                actionUrl: "/orders/{$order->id}",
+            );
         }
     }
 

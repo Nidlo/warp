@@ -1,0 +1,49 @@
+type NotificationType {
+    id: ID!
+    type: String! @rename(attribute: "type_value")
+    typeLabel: String! @rename(attribute: "type_label")
+    typeIcon: String! @rename(attribute: "type_icon")
+    title: String!
+    body: String!
+    data: JSON
+    actionUrl: String @rename(attribute: "action_url")
+    readAt: DateTime @rename(attribute: "read_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+type NotificationConnection {
+    data: [NotificationType!]!
+    paginatorInfo: PaginatorInfo!
+}
+
+type NotificationChannels {
+    push: Boolean!
+    sms: Boolean!
+}
+
+type NotificationCategoryPreferences {
+    orderCreated: NotificationChannels!
+    orderStatusChanged: NotificationChannels!
+    messageReceived: NotificationChannels!
+    paymentReceived: NotificationChannels!
+    paymentConfirmed: NotificationChannels!
+    reviewReceived: NotificationChannels!
+    payoutProcessed: NotificationChannels!
+    externalPaymentRecorded: NotificationChannels!
+}
+
+input NotificationChannelsInput {
+    push: Boolean!
+    sms: Boolean!
+}
+
+input NotificationPreferencesInput {
+    orderCreated: NotificationChannelsInput
+    orderStatusChanged: NotificationChannelsInput
+    messageReceived: NotificationChannelsInput
+    paymentReceived: NotificationChannelsInput
+    paymentConfirmed: NotificationChannelsInput
+    reviewReceived: NotificationChannelsInput
+    payoutProcessed: NotificationChannelsInput
+    externalPaymentRecorded: NotificationChannelsInput
+}

@@ -1,0 +1,16 @@
+extend type Query {
+    "Get the authenticated user's notifications (paginated, newest first)."
+    myNotifications(first: Int = 20, page: Int = 1): NotificationConnection!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyNotifications")
+
+    "Get the count of unread notifications for the authenticated user."
+    unreadNotificationsCount: Int!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\UnreadNotificationsCount")
+
+    "Get the authenticated user's notification preferences (merged with defaults)."
+    myNotificationPreferences: NotificationCategoryPreferences!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyNotificationPreferences")
+}

@@ -1,0 +1,26 @@
+extend type Mutation {
+    "Register or update the user's FCM push notification token."
+    registerFcmToken(token: String!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RegisterFcmToken")
+
+    "Mark a single notification as read."
+    markNotificationRead(id: ID!): NotificationType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\MarkNotificationRead")
+
+    "Mark all unread notifications as read."
+    markAllNotificationsRead: Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\MarkAllNotificationsRead")
+
+    "Update per-category notification channel preferences."
+    updateNotificationPreferences(input: NotificationPreferencesInput!): NotificationCategoryPreferences!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateNotificationPreferences")
+
+    "Set or clear quiet hours (pass null to disable)."
+    updateQuietHours(start: String, end: String): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateQuietHours")
+}
