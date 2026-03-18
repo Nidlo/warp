@@ -1,0 +1,99 @@
+# =============================================================================
+# StitchHub Backend — CD Pipeline (Deploy to Server)
+# =============================================================================
+# Deploys to staging on push to staging branch.
+# Deploys to production on push to main branch.
+#
+# Prerequisites:
+#   1. Server provisioned via: make deploy-staging / make deploy-production
+#   2. GitHub Secrets configured (see below)
+#   3. SSH key added to server's authorized_keys
+#
+# Required GitHub Secrets:
+#   STAGING_HOST          — Staging server IP/hostname
+#   STAGING_USER          — SSH user (e.g., deploy)
+#   STAGING_SSH_KEY       — Private SSH key for staging
+#   STAGING_BACKEND_PATH  — Backend path on staging (e.g., /var/www/stitchhub/backend)
+#
+#   PRODUCTION_HOST          — Production server IP/hostname
+#   PRODUCTION_USER          — SSH user (e.g., deploy)
+#   PRODUCTION_SSH_KEY       — Private SSH key for production
+#   PRODUCTION_BACKEND_PATH  — Backend path on production
+# =============================================================================
+
+name: Deploy
+
+on:
+  push:
+    branches: [main, staging]
+
+# Prevent concurrent deploys to the same environment
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Run tests first — don't deploy broken code
+  # ---------------------------------------------------------------------------
+  test:
+    name: Pre-deploy Tests
+    uses: ./.github/workflows/ci.yml
+
+  # ---------------------------------------------------------------------------
+  # Deploy to Staging
+  # ---------------------------------------------------------------------------
+  deploy-staging:
+    name: Deploy to Staging
+    needs: test
+    if: github.ref == 'refs/heads/staging'
+    runs-on: ubuntu-latest
+    environment: staging
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.STAGING_HOST }}
+          username: ${{ secrets.STAGING_USER }}
+          key: ${{ secrets.STAGING_SSH_KEY }}
+          script: |
+            cd ${{ secrets.STAGING_BACKEND_PATH }}
+            make deploy
+
+      - name: Notify success
+        if: success()
+        run: echo "✅ Deployed to staging successfully"
+
+      - name: Notify failure
+        if: failure()
+        run: echo "❌ Staging deployment failed"
+
+  # ---------------------------------------------------------------------------
+  # Deploy to Production
+  # ---------------------------------------------------------------------------
+  deploy-production:
+    name: Deploy to Production
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.PRODUCTION_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          script: |
+            cd ${{ secrets.PRODUCTION_BACKEND_PATH }}
+            make deploy
+
+      - name: Notify success
+        if: success()
+        run: echo "✅ Deployed to production successfully"
+
+      - name: Notify failure
+        if: failure()
+        run: echo "❌ Production deployment failed"

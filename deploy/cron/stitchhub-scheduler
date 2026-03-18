@@ -1,0 +1,9 @@
+# =============================================================================
+# StitchHub — Laravel Scheduler (Cron Job)
+# =============================================================================
+# Install: sudo crontab -u www-data -e   (then paste the line below)
+# Or copy: sudo cp this-file /etc/cron.d/stitchhub-scheduler
+# Verify:  sudo crontab -u www-data -l
+# =============================================================================
+
+* * * * * www-data cd /var/www/stitchhub/backend && php artisan schedule:run >> /dev/null 2>&1

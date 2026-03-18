@@ -1,0 +1,287 @@
+# =============================================================================
+# StitchHub Backend — Makefile
+# =============================================================================
+# Self-contained build/deploy/test interface for the Laravel backend.
+# Works standalone — no dependency on the root monorepo Makefile.
+#
+# Usage:
+#   make setup        — First-time local setup
+#   make dev          — Start all dev services (serve + queue + reverb)
+#   make test         — Run all tests
+#   make deploy       — Deploy update to server (pull + migrate + restart)
+#   make deploy-setup — First-time server provisioning
+#   make help         — Show all commands
+# =============================================================================
+
+.DEFAULT_GOAL := help
+SHELL := /bin/bash
+
+# Paths
+DEPLOY_DIR   := ./deploy
+PHP_VERSION  := 8.4
+APP_DIR      := /var/www/stitchhub/backend
+APP_USER     := www-data
+
+# =============================================================================
+# SETUP — First-Time Local Installation
+# =============================================================================
+
+.PHONY: setup setup-fresh install env
+
+setup: install env migrate seed ## Full local setup (install + migrate + seed)
+	@echo ""
+	@echo "  Backend setup complete!"
+	@echo "  Run 'make dev' to start development services."
+	@echo ""
+
+setup-fresh: install env ## Fresh setup — drops all tables and re-migrates (DESTRUCTIVE)
+	php artisan migrate:fresh --seed
+	php artisan migrate:fresh --seed --env=testing
+	@echo "Fresh setup complete"
+
+install: ## Install PHP dependencies
+	composer install --no-interaction --prefer-dist
+
+env: ## Create .env from example if missing
+	@if [ ! -f .env ]; then \
+		cp .env.example .env; \
+		php artisan key:generate; \
+		echo ".env created — update credentials"; \
+	else \
+		echo ".env already exists"; \
+	fi
+	@if [ ! -f .env.testing ]; then \
+		cp .env.example .env.testing; \
+		echo ".env.testing created — update credentials"; \
+	fi
+
+# =============================================================================
+# LOCAL DEVELOPMENT
+# =============================================================================
+
+.PHONY: dev serve queue websocket stop
+
+dev: ## Start all dev services (serve + queue + reverb in background)
+	@echo "Starting backend dev services..."
+	@mkdir -p .pids .logs
+	@# Queue worker
+	@if [ -f .pids/queue.pid ] && kill -0 $$(cat .pids/queue.pid) 2>/dev/null; then \
+		echo "  Queue worker already running (PID $$(cat .pids/queue.pid))"; \
+	else \
+		php artisan queue:listen redis --tries=3 --timeout=90 >> .logs/queue.log 2>&1 & echo $$! > .pids/queue.pid; \
+		echo "  Queue worker started (PID $$(cat .pids/queue.pid))"; \
+	fi
+	@# Reverb WebSocket
+	@if [ -f .pids/reverb.pid ] && kill -0 $$(cat .pids/reverb.pid) 2>/dev/null; then \
+		echo "  Reverb already running (PID $$(cat .pids/reverb.pid))"; \
+	else \
+		php artisan reverb:start --port=8080 >> .logs/reverb.log 2>&1 & echo $$! > .pids/reverb.pid; \
+		echo "  Reverb started (PID $$(cat .pids/reverb.pid))"; \
+	fi
+	@echo ""
+	@echo "  API served by Valet at https://backend.stitchhub.test"
+	@echo "  Queue worker + Reverb running in background"
+	@echo "  Logs: tail -f .logs/*.log"
+	@echo "  Stop: make stop"
+
+serve: ## Start PHP dev server (foreground, port 8000)
+	php artisan serve --port=8000
+
+queue: ## Run queue worker (foreground)
+	php artisan queue:listen redis --tries=3 --timeout=90
+
+websocket: ## Run Reverb WebSocket server (foreground, port 8080)
+	php artisan reverb:start --port=8080
+
+stop: ## Stop background dev services (queue + reverb)
+	@if [ -f .pids/queue.pid ]; then \
+		kill $$(cat .pids/queue.pid) 2>/dev/null && echo "Queue worker stopped" || echo "Queue worker not running"; \
+		rm -f .pids/queue.pid; \
+	fi
+	@if [ -f .pids/reverb.pid ]; then \
+		kill $$(cat .pids/reverb.pid) 2>/dev/null && echo "Reverb stopped" || echo "Reverb not running"; \
+		rm -f .pids/reverb.pid; \
+	fi
+
+# =============================================================================
+# TESTING
+# =============================================================================
+
+.PHONY: test test-pest test-unit test-feature lint pint phpstan format
+
+test: ## Run all tests (Pest, --env=testing)
+	php artisan test --env=testing
+
+test-pest: ## Run tests via Pest directly
+	./vendor/bin/pest --env=testing
+
+test-unit: ## Run unit tests only
+	php artisan test --env=testing --testsuite=Unit
+
+test-feature: ## Run feature tests only
+	php artisan test --env=testing --testsuite=Feature
+
+lint: pint phpstan ## Run all linters (Pint + Larastan)
+
+pint: ## Run Laravel Pint (code formatting)
+	./vendor/bin/pint
+
+phpstan: ## Run Larastan (static analysis)
+	./vendor/bin/phpstan analyse
+
+format: pint ## Format code (alias for pint)
+
+# =============================================================================
+# DATABASE
+# =============================================================================
+
+.PHONY: migrate migrate-fresh migrate-test migrate-make seed db-reset
+
+migrate: ## Run database migrations
+	php artisan migrate
+
+migrate-fresh: ## Fresh migration — drops all tables (DESTRUCTIVE)
+	php artisan migrate:fresh --seed
+
+migrate-test: ## Run testing database migrations
+	php artisan migrate --env=testing
+
+migrate-make: ## Create a new migration (usage: make migrate-make NAME=create_orders_table)
+	php artisan make:migration $(NAME)
+
+seed: ## Run database seeders
+	php artisan db:seed
+
+db-reset: ## Reset dev + test databases (DESTRUCTIVE)
+	php artisan migrate:fresh --seed
+	php artisan migrate:fresh --seed --env=testing
+	@echo "Both databases reset"
+
+# =============================================================================
+# CACHE & OPTIMIZE
+# =============================================================================
+
+.PHONY: cache-clear cache optimize
+
+cache-clear: ## Clear all caches (config, route, view, GraphQL)
+	php artisan config:clear
+	php artisan route:clear
+	php artisan view:clear
+	php artisan lighthouse:clear-cache 2>/dev/null || true
+	php artisan cache:clear
+	@echo "All caches cleared"
+
+cache: ## Cache config, routes, views for production
+	php artisan config:cache
+	php artisan route:cache
+	php artisan view:cache
+	@echo "All caches built"
+
+optimize: cache ## Optimize for production (cache all)
+	php artisan event:cache 2>/dev/null || true
+	@echo "Backend optimized"
+
+# =============================================================================
+# SERVER DEPLOYMENT — Self-contained (no root monorepo needed)
+# =============================================================================
+
+.PHONY: deploy deploy-setup deploy-staging deploy-production server-status server-logs
+
+deploy: ## Deploy code update to server (pull + migrate + restart)
+	@echo ""
+	@echo "  Deploying update..."
+	@echo ""
+	git pull origin main
+	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
+	php artisan migrate --force
+	php artisan config:cache
+	php artisan route:cache
+	php artisan view:cache
+	php artisan lighthouse:clear-cache 2>/dev/null || true
+	php artisan event:cache 2>/dev/null || true
+	php artisan queue:restart
+	sudo supervisorctl restart stitchhub-reverb
+	@echo ""
+	@echo "  Deployment complete!"
+	@echo "  Verify: sudo supervisorctl status"
+	@echo ""
+
+deploy-setup: ## First-time server provisioning (interactive — picks staging or production)
+	@bash $(DEPLOY_DIR)/setup-server.sh
+
+deploy-staging: ## First-time staging server setup
+	@bash $(DEPLOY_DIR)/setup-server.sh --staging
+
+deploy-production: ## First-time production server setup
+	@bash $(DEPLOY_DIR)/setup-server.sh --production
+
+deploy-configs: ## Install/update Nginx + Supervisor + Cron configs on server
+	@echo "Installing server configs..."
+	sudo cp $(DEPLOY_DIR)/nginx/stitchhub-backend.conf /etc/nginx/sites-available/stitchhub-backend
+	sudo ln -sf /etc/nginx/sites-available/stitchhub-backend /etc/nginx/sites-enabled/stitchhub-backend
+	sudo cp $(DEPLOY_DIR)/supervisor/stitchhub-queue.conf /etc/supervisor/conf.d/
+	sudo cp $(DEPLOY_DIR)/supervisor/stitchhub-reverb.conf /etc/supervisor/conf.d/
+	sudo supervisorctl reread
+	sudo supervisorctl update
+	@echo ""
+	@echo "Configs installed. Next:"
+	@echo "  1. Update domain in /etc/nginx/sites-available/stitchhub-backend"
+	@echo "  2. sudo nginx -t && sudo systemctl reload nginx"
+	@echo "  3. Set up cron: sudo crontab -u www-data -e"
+	@echo "     Add: * * * * * cd $(APP_DIR) && php artisan schedule:run >> /dev/null 2>&1"
+
+server-status: ## Check server services status
+	@echo "=== Supervisor ==="
+	@sudo supervisorctl status 2>/dev/null || echo "Supervisor not available"
+	@echo ""
+	@echo "=== Systemd Services ==="
+	@sudo systemctl is-active --quiet nginx && echo "Nginx: active" || echo "Nginx: inactive"
+	@sudo systemctl is-active --quiet php$(PHP_VERSION)-fpm && echo "PHP-FPM: active" || echo "PHP-FPM: inactive"
+	@sudo systemctl is-active --quiet postgresql && echo "PostgreSQL: active" || echo "PostgreSQL: inactive"
+	@sudo systemctl is-active --quiet redis-server && echo "Redis: active" || echo "Redis: inactive"
+	@echo ""
+	@echo "=== Cron ==="
+	@sudo crontab -u $(APP_USER) -l 2>/dev/null | grep -c "schedule:run" | xargs -I{} echo "Scheduler cron entries: {}"
+
+server-logs: ## Tail server logs (supervisor + nginx)
+	@echo "Tailing all logs (Ctrl+C to stop)..."
+	@sudo tail -f /var/log/supervisor/stitchhub-*.log /var/log/nginx/stitchhub-*.log
+
+# =============================================================================
+# UTILITIES
+# =============================================================================
+
+.PHONY: tinker routes clear key storage-link
+
+tinker: ## Open Laravel Tinker REPL
+	php artisan tinker
+
+routes: ## List all registered routes
+	php artisan route:list
+
+clear: cache-clear ## Alias for cache-clear
+
+key: ## Generate application key
+	php artisan key:generate
+
+storage-link: ## Create storage symlink
+	php artisan storage:link
+
+# =============================================================================
+# HELP
+# =============================================================================
+
+.PHONY: help
+
+help: ## Show this help message
+	@echo ""
+	@echo "  StitchHub Backend — Commands"
+	@echo "  ════════════════════════════════════════════════════════════"
+	@echo ""
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo ""
+	@echo "  Environments:"
+	@echo "    Local   → make dev (Valet serves API, queue + reverb in background)"
+	@echo "    Server  → make deploy (pull + migrate + restart workers)"
+	@echo "    CI/CD   → .github/workflows/ (auto test + deploy)"
+	@echo ""
