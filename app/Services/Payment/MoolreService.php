@@ -296,12 +296,12 @@ class MoolreService implements PaymentGateway
 
         // +233XXXXXXXXX → 0XXXXXXXXX
         if (str_starts_with($phone, '+233')) {
-            return '0' . substr($phone, 4);
+            return '0'.substr($phone, 4);
         }
 
         // 233XXXXXXXXX → 0XXXXXXXXX
         if (str_starts_with($phone, '233') && strlen($phone) === 12) {
-            return '0' . substr($phone, 3);
+            return '0'.substr($phone, 3);
         }
 
         // Already local format

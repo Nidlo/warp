@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\NotificationType;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;

@@ -24,7 +24,7 @@ class PortfolioService
 
         if (count($images) >= self::MAX_PORTFOLIO_IMAGES) {
             throw ValidationException::withMessages([
-                'portfolio_images' => ['Portfolio cannot exceed ' . self::MAX_PORTFOLIO_IMAGES . ' images.'],
+                'portfolio_images' => ['Portfolio cannot exceed '.self::MAX_PORTFOLIO_IMAGES.' images.'],
             ]);
         }
 
@@ -83,7 +83,7 @@ class PortfolioService
 
         if (count($order) !== count($images)) {
             throw ValidationException::withMessages([
-                'order' => ['Order array must contain exactly ' . count($images) . ' indices.'],
+                'order' => ['Order array must contain exactly '.count($images).' indices.'],
             ]);
         }
 

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\PayoutStatus;
-use App\Models\Payout;
 use App\Models\Payment;
+use App\Models\Payout;
 use App\Models\PlatformAccount;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -521,9 +521,9 @@ class PayoutService
     {
         $local = $phone;
         if (str_starts_with($phone, '+233')) {
-            $local = '0' . substr($phone, 4);
+            $local = '0'.substr($phone, 4);
         } elseif (str_starts_with($phone, '233')) {
-            $local = '0' . substr($phone, 3);
+            $local = '0'.substr($phone, 3);
         }
 
         $prefix = substr($local, 0, 3);
@@ -540,6 +540,6 @@ class PayoutService
     {
         $shortId = substr($orderId, 0, 8);
 
-        return 'PAYOUT-' . $shortId . '-' . time();
+        return 'PAYOUT-'.$shortId.'-'.time();
     }
 }

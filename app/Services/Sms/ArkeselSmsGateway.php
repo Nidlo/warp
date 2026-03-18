@@ -25,7 +25,7 @@ class ArkeselSmsGateway implements SmsGateway
                 ]);
 
             if ($response->successful()) {
-                Log::info('Arkesel SMS sent', ['phone' => substr($phone, 0, -4) . '****']);
+                Log::info('Arkesel SMS sent', ['phone' => substr($phone, 0, -4).'****']);
 
                 return true;
             }

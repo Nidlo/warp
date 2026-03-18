@@ -132,7 +132,7 @@ class ReviewService
     /**
      * Get rating breakdown for a designer (count per star level).
      *
-     * @return array<int, int>  e.g. [5 => 12, 4 => 8, 3 => 3, 2 => 1, 1 => 0]
+     * @return array<int, int> e.g. [5 => 12, 4 => 8, 3 => 3, 2 => 1, 1 => 0]
      */
     public function getRatingBreakdown(string $designerId): array
     {

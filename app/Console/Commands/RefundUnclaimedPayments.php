@@ -38,7 +38,7 @@ class RefundUnclaimedPayments extends Command
             ->get();
 
         if ($payouts->isEmpty()) {
-            $this->info('No unclaimed payouts found older than ' . $hours . ' hours.');
+            $this->info('No unclaimed payouts found older than '.$hours.' hours.');
 
             return self::SUCCESS;
         }
@@ -71,14 +71,14 @@ class RefundUnclaimedPayments extends Command
                     $designer->withdraw($payout->net_amount, [
                         'type' => 'unclaimed_refund',
                         'payout_id' => $payout->id,
-                        'reason' => 'designer_no_payout_account_' . $hours . 'h',
+                        'reason' => 'designer_no_payout_account_'.$hours.'h',
                     ]);
                 } elseif ($designer !== null) {
                     // Force withdraw even if balance is insufficient (platform absorbs the loss)
                     $designer->forceWithdraw($payout->net_amount, [
                         'type' => 'unclaimed_refund',
                         'payout_id' => $payout->id,
-                        'reason' => 'designer_no_payout_account_' . $hours . 'h',
+                        'reason' => 'designer_no_payout_account_'.$hours.'h',
                         'forced' => true,
                     ]);
                 }
@@ -91,7 +91,7 @@ class RefundUnclaimedPayments extends Command
                         'status' => PayoutStatus::Failed,
                         'metadata' => array_merge($payout->metadata ?? [], [
                             'refunded_at' => now()->toISOString(),
-                            'refund_reason' => 'unclaimed_' . $hours . 'h',
+                            'refund_reason' => 'unclaimed_'.$hours.'h',
                         ]),
                     ]);
 

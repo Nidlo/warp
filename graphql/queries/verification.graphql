@@ -1,0 +1,6 @@
+extend type Query {
+    "Get the authenticated user's verification documents."
+    myVerificationDocuments: [VerificationDocumentType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyVerificationDocuments")
+}

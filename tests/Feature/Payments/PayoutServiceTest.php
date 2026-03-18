@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Enums\MomoNetwork;
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
@@ -43,7 +42,7 @@ beforeEach(function () {
     );
     $this->app->instance(PaymentGatewayManager::class, $this->gatewayManager);
 
-    $this->feeService = new FeeService();
+    $this->feeService = new FeeService;
     $this->payoutService = new PayoutService($this->gatewayManager, $this->feeService);
 });
 

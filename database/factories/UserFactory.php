@@ -23,7 +23,7 @@ class UserFactory extends Factory
         return [
             'first_name' => fake()->firstName(),
             'last_name' => fake()->lastName(),
-            'phone' => '+233' . fake()->unique()->numerify('2########'),
+            'phone' => '+233'.fake()->unique()->numerify('2########'),
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'phone_verified_at' => now(),

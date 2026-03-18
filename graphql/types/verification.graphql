@@ -1,0 +1,10 @@
+"A verification document uploaded by a user."
+type VerificationDocumentType {
+    id: ID!
+    type: String!
+    documentUrl: String! @rename(attribute: "document_url")
+    status: String!
+    rejectionReason: String @rename(attribute: "rejection_reason")
+    reviewedAt: DateTime @rename(attribute: "reviewed_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}

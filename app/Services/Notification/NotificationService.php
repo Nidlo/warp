@@ -101,7 +101,7 @@ class NotificationService
             $message = "StitchHub: {$title} — {$body}";
             // Truncate to SMS-friendly length
             if (mb_strlen($message) > 160) {
-                $message = mb_substr($message, 0, 157) . '...';
+                $message = mb_substr($message, 0, 157).'...';
             }
 
             $this->sms->send($user->phone, $message);

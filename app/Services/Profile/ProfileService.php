@@ -24,7 +24,13 @@ class ProfileService
             // Separate user-level fields from profile-level fields
             $userFields = [];
 
-            foreach (['first_name', 'last_name', 'other_names', 'city', 'location_lat', 'location_lng'] as $field) {
+            $userLevelFields = [
+                'first_name', 'last_name', 'other_names', 'city',
+                'address_line', 'region', 'postal_code', 'formatted_address', 'country_code',
+                'location_lat', 'location_lng',
+            ];
+
+            foreach ($userLevelFields as $field) {
                 if (array_key_exists($field, $data)) {
                     $userFields[$field] = $data[$field];
                     unset($data[$field]);

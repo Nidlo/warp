@@ -12,6 +12,46 @@ input SearchDesignersInput {
     lng: Float
 }
 
+"Input for updating basic user info (any authenticated user)."
+input UpdateMyInfoInput {
+    firstName: String
+    lastName: String
+    otherNames: String
+    email: String
+    city: String
+    addressLine: String
+    region: String
+    postalCode: String
+    formattedAddress: String
+    countryCode: String
+    locationLat: Float
+    locationLng: Float
+    referralSource: String
+}
+
+"Input for client onboarding."
+input CompleteClientOnboardingInput {
+    firstName: String!
+    lastName: String!
+    email: String
+    city: String
+    addressLine: String
+    region: String
+    postalCode: String
+    formattedAddress: String
+    countryCode: String
+    locationLat: Float
+    locationLng: Float
+    fashionInterests: [String!]
+    bodyType: String
+    budgetMin: Int
+    budgetMax: Int
+    genderPreference: String
+    styleNotes: String
+    referralSource: String
+    termsAccepted: Boolean
+}
+
 "Input for updating a designer profile."
 input UpdateProfileInput {
     firstName: String
@@ -23,8 +63,24 @@ input UpdateProfileInput {
     pricingMin: Int
     pricingMax: Int
     city: String
+    addressLine: String
+    region: String
+    postalCode: String
+    formattedAddress: String
+    countryCode: String
     locationLat: Float
     locationLng: Float
     isAcceptingOrders: Boolean
     equipment: [String!]
+    yearsOfExperience: Int
+    experienceLevel: String
+    certifications: JSON
+    training: JSON
+    education: JSON
+    workshopName: String
+    workshopAddress: String
+    workshopLat: Float
+    workshopLng: Float
+    languages: [String!]
+    socialLinks: JSON
 }

@@ -37,8 +37,8 @@ class PayoutFactory extends Factory
             'net_amount' => $net,
             'provider' => 'moolre',
             'status' => 'pending',
-            'reference' => 'PAYOUT-' . substr(fake()->uuid(), 0, 8) . '-' . time() . fake()->randomNumber(4),
-            'recipient_phone' => '+233' . fake()->numerify('#########'),
+            'reference' => 'PAYOUT-'.substr(fake()->uuid(), 0, 8).'-'.time().fake()->randomNumber(4),
+            'recipient_phone' => '+233'.fake()->numerify('#########'),
             'recipient_network' => 'mtn',
             'recipient_name' => fake()->name(),
         ];

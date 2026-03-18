@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->service = new ExternalPaymentService();
+    $this->service = new ExternalPaymentService;
 });
 
 it('records an external payment', function () {

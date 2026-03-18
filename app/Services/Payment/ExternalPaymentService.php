@@ -101,7 +101,7 @@ class ExternalPaymentService
     {
         if (! $payment->isPending()) {
             throw ValidationException::withMessages([
-                'status' => 'This payment has already been ' . $payment->status->value . '.',
+                'status' => 'This payment has already been '.$payment->status->value.'.',
             ]);
         }
 

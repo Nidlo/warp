@@ -59,7 +59,7 @@ class OrderNotificationService
         if ($this->shouldNotify($order)) {
             $message = match ($newStatus) {
                 OrderStatus::FabricReady => 'StitchHub: Great news! The fabric for your order is ready. Production is starting soon.',
-                OrderStatus::Ready => "StitchHub: Your order is ready for pickup! Contact your designer to arrange collection.",
+                OrderStatus::Ready => 'StitchHub: Your order is ready for pickup! Contact your designer to arrange collection.',
                 OrderStatus::Delivered => 'StitchHub: Your order has been delivered. Thank you for choosing StitchHub!',
                 OrderStatus::Cancelled => 'StitchHub: Your order has been cancelled. Contact your designer for more details.',
                 default => null,

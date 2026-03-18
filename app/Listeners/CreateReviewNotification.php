@@ -26,7 +26,7 @@ class CreateReviewNotification
 
         $review->loadMissing('reviewer');
         $reviewerName = $review->reviewer?->full_name ?? 'A client';
-        $stars = str_repeat('★', $review->rating) . str_repeat('☆', 5 - $review->rating);
+        $stars = str_repeat('★', $review->rating).str_repeat('☆', 5 - $review->rating);
         $preview = $review->comment
             ? mb_substr($review->comment, 0, 80)
             : 'No comment';

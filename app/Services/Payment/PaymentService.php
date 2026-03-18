@@ -59,7 +59,7 @@ class PaymentService
 
         if ($amount <= 0) {
             throw ValidationException::withMessages([
-                'payment' => [ucfirst($type->value) . ' has already been fully paid.'],
+                'payment' => [ucfirst($type->value).' has already been fully paid.'],
             ]);
         }
 
@@ -474,6 +474,6 @@ class PaymentService
     {
         $shortId = substr($orderId, 0, 8);
 
-        return 'STITCH-' . $shortId . '-' . time();
+        return 'STITCH-'.$shortId.'-'.time();
     }
 }

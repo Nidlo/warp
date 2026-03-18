@@ -26,7 +26,7 @@ class HubtelSmsGateway implements SmsGateway
                 ]);
 
             if ($response->successful()) {
-                Log::info('Hubtel SMS sent', ['phone' => substr($phone, 0, -4) . '****']);
+                Log::info('Hubtel SMS sent', ['phone' => substr($phone, 0, -4).'****']);
 
                 return true;
             }

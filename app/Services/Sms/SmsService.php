@@ -20,7 +20,7 @@ class SmsService
         }
 
         Log::warning('Primary SMS gateway failed, trying failover', [
-            'phone' => substr($phone, 0, -4) . '****',
+            'phone' => substr($phone, 0, -4).'****',
         ]);
 
         return $this->failover->send($phone, $message);

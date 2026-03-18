@@ -122,7 +122,7 @@ it('allows client to initiate deposit payment', function () {
                 'orderId' => $order->id,
                 'type' => 'deposit',
                 'method' => 'momo_mtn',
-                'callbackUrl' => 'http://localhost:3000/orders/' . $order->id . '/pay/callback',
+                'callbackUrl' => 'http://localhost:3000/orders/'.$order->id.'/pay/callback',
                 'phone' => '0241234567',
             ],
         ],

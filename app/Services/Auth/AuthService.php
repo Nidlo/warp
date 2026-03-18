@@ -11,6 +11,10 @@ use Illuminate\Support\Facades\Log;
 
 class AuthService
 {
+    public function __construct(
+        private readonly PhoneValidationService $phoneValidation,
+    ) {}
+
     /**
      * Find or create a user by phone number after OTP verification.
      *
@@ -18,7 +22,7 @@ class AuthService
      */
     public function findOrCreateByPhone(string $phone): array
     {
-        $phone = self::normalizePhone($phone);
+        $phone = PhoneValidationService::normalize($phone);
 
         $user = User::where('phone', $phone)->first();
 
@@ -29,7 +33,6 @@ class AuthService
                 'last_active_at' => now(),
             ]);
 
-            // Link any internal orders created with this phone number
             $this->linkOrdersByPhone($user);
 
             return ['user' => $user, 'is_new' => false];
@@ -38,13 +41,12 @@ class AuthService
         $user = DB::transaction(function () use ($phone) {
             $newUser = User::create([
                 'phone' => $phone,
-                'country_code' => self::detectCountryFromPhone($phone),
+                'country_code' => $this->phoneValidation->detectCountry($phone),
                 'phone_verified_at' => now(),
                 'is_verified' => true,
                 'last_active_at' => now(),
             ]);
 
-            // Link any internal orders created with this phone number
             $this->linkOrdersByPhone($newUser);
 
             return $newUser;
@@ -71,7 +73,6 @@ class AuthService
             default => throw new \InvalidArgumentException("Unsupported provider: {$provider}"),
         };
 
-        // First try to find by provider ID
         $user = User::where($providerColumn, $providerId)->first();
 
         if ($user) {
@@ -80,7 +81,6 @@ class AuthService
             return ['user' => $user, 'is_new' => false];
         }
 
-        // Try to find by email for account linking
         if ($email) {
             $user = User::where('email', $email)->first();
 
@@ -96,7 +96,6 @@ class AuthService
             }
         }
 
-        // Create new user — social login users are verified by definition
         $user = DB::transaction(fn () => User::create([
             'email' => $email,
             'first_name' => $firstName,
@@ -160,22 +159,6 @@ class AuthService
     }
 
     /**
-     * Detect country code from phone number prefix.
-     * Currently defaults to GH (Ghana). Extensible for future multi-country support
-     * via a phone_prefixes config or database table.
-     */
-    public static function detectCountryFromPhone(string $phone): string
-    {
-        // Phase 1 scope: Ghana only. Default all to GH.
-        // Future: load prefix→country mappings from config/database for worldwide support.
-        if (str_starts_with($phone, '+233')) {
-            return 'GH';
-        }
-
-        return 'GH';
-    }
-
-    /**
      * Link any unlinked internal orders that match this user's phone number.
      */
     public function linkOrdersByPhone(User $user): int
@@ -191,26 +174,11 @@ class AuthService
         if ($count > 0) {
             Log::info('Linked internal orders to user on signup', [
                 'user_id' => $user->id,
-                'phone' => substr($user->phone, 0, -4) . '****',
+                'phone' => substr($user->phone, 0, -4).'****',
                 'orders_linked' => $count,
             ]);
         }
 
         return $count;
-    }
-
-    public static function normalizePhone(string $phone): string
-    {
-        $phone = preg_replace('/[\s\-()]/', '', $phone) ?? $phone;
-
-        if (str_starts_with($phone, '0') && strlen($phone) === 10) {
-            $phone = '+233' . substr($phone, 1);
-        }
-
-        if (str_starts_with($phone, '233') && ! str_starts_with($phone, '+233')) {
-            $phone = '+' . $phone;
-        }
-
-        return $phone;
     }
 }

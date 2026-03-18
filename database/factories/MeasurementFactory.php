@@ -22,7 +22,7 @@ class MeasurementFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
-            'label' => fake()->randomElement(['My Body', 'Formal', 'Casual', 'Wedding']) . ' ' . fake()->numberBetween(1, 100),
+            'label' => fake()->randomElement(['My Body', 'Formal', 'Casual', 'Wedding']).' '.fake()->numberBetween(1, 100),
             'unit' => 'cm',
             'data' => [
                 'upper_body' => [

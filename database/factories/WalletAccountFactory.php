@@ -27,7 +27,7 @@ class WalletAccountFactory extends Factory
         return [
             'user_id' => User::factory(),
             'type' => WalletType::Momo,
-            'account_number' => '+233' . fake()->numerify('#########'),
+            'account_number' => '+233'.fake()->numerify('#########'),
             'account_name' => fake()->name(),
             'bank_code' => $network->paystackBankCode(),
             'network' => $network,

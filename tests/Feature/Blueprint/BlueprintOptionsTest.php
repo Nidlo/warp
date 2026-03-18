@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\BlueprintGarmentField;
 use App\Models\BlueprintOption;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 

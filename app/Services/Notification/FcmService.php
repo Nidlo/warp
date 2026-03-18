@@ -72,7 +72,7 @@ class FcmService
             ->update(['fcm_token' => null]);
 
         Log::info('Cleared invalid FCM token', [
-            'token_prefix' => substr($fcmToken, 0, 10) . '...',
+            'token_prefix' => substr($fcmToken, 0, 10).'...',
         ]);
     }
 }

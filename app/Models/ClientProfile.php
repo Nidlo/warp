@@ -17,7 +17,22 @@ class ClientProfile extends Model
 
     protected $fillable = [
         'user_id',
+        'fashion_interests',
+        'body_type',
+        'budget_min',
+        'budget_max',
+        'gender_preference',
+        'style_notes',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'fashion_interests' => 'array',
+            'budget_min' => 'integer',
+            'budget_max' => 'integer',
+        ];
+    }
 
     public function user(): BelongsTo
     {

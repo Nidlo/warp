@@ -16,54 +16,53 @@ final readonly class UpdateProfile
 
     /**
      * @param  array{}  $_
-     * @param  array{input: array}  $args
+     * @param  array{input: array<string, mixed>}  $args
      */
     public function __invoke(mixed $_, array $args): DesignerProfile
     {
         $user = Auth::user();
         $input = $args['input'];
 
-        // Map camelCase GraphQL input to snake_case service layer
+        $fieldMap = [
+            // User-level fields
+            'firstName' => 'first_name',
+            'lastName' => 'last_name',
+            'otherNames' => 'other_names',
+            'city' => 'city',
+            'addressLine' => 'address_line',
+            'region' => 'region',
+            'postalCode' => 'postal_code',
+            'formattedAddress' => 'formatted_address',
+            'countryCode' => 'country_code',
+            'locationLat' => 'location_lat',
+            'locationLng' => 'location_lng',
+            // Designer profile fields
+            'displayName' => 'display_name',
+            'bio' => 'bio',
+            'specializations' => 'specializations',
+            'pricingMin' => 'pricing_min',
+            'pricingMax' => 'pricing_max',
+            'isAcceptingOrders' => 'is_accepting_orders',
+            'equipment' => 'equipment',
+            'yearsOfExperience' => 'years_of_experience',
+            'experienceLevel' => 'experience_level',
+            'certifications' => 'certifications',
+            'training' => 'training',
+            'education' => 'education',
+            'workshopName' => 'workshop_name',
+            'workshopAddress' => 'workshop_address',
+            'workshopLat' => 'workshop_lat',
+            'workshopLng' => 'workshop_lng',
+            'languages' => 'languages',
+            'socialLinks' => 'social_links',
+        ];
+
         $data = [];
 
-        if (array_key_exists('firstName', $input)) {
-            $data['first_name'] = $input['firstName'];
-        }
-        if (array_key_exists('lastName', $input)) {
-            $data['last_name'] = $input['lastName'];
-        }
-        if (array_key_exists('otherNames', $input)) {
-            $data['other_names'] = $input['otherNames'];
-        }
-        if (array_key_exists('displayName', $input)) {
-            $data['display_name'] = $input['displayName'];
-        }
-        if (array_key_exists('bio', $input)) {
-            $data['bio'] = $input['bio'];
-        }
-        if (array_key_exists('specializations', $input)) {
-            $data['specializations'] = $input['specializations'];
-        }
-        if (array_key_exists('pricingMin', $input)) {
-            $data['pricing_min'] = $input['pricingMin'];
-        }
-        if (array_key_exists('pricingMax', $input)) {
-            $data['pricing_max'] = $input['pricingMax'];
-        }
-        if (array_key_exists('city', $input)) {
-            $data['city'] = $input['city'];
-        }
-        if (array_key_exists('locationLat', $input)) {
-            $data['location_lat'] = $input['locationLat'];
-        }
-        if (array_key_exists('locationLng', $input)) {
-            $data['location_lng'] = $input['locationLng'];
-        }
-        if (array_key_exists('isAcceptingOrders', $input)) {
-            $data['is_accepting_orders'] = $input['isAcceptingOrders'];
-        }
-        if (array_key_exists('equipment', $input)) {
-            $data['equipment'] = $input['equipment'];
+        foreach ($fieldMap as $gqlKey => $dbKey) {
+            if (array_key_exists($gqlKey, $input)) {
+                $data[$dbKey] = $input[$gqlKey];
+            }
         }
 
         return $this->profileService->updateProfile($user, $data);

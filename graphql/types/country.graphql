@@ -1,0 +1,30 @@
+"A country with phone validation metadata."
+type CountryType {
+    id: ID!
+    name: String!
+    iso2: String! @rename(attribute: "iso2")
+    iso3: String! @rename(attribute: "iso3")
+    phoneCode: String! @rename(attribute: "phone_code")
+    capital: String
+    currency: String
+    currencyName: String @rename(attribute: "currency_name")
+    currencySymbol: String @rename(attribute: "currency_symbol")
+    emoji: String
+    region: String
+    subregion: String
+    latitude: Float
+    longitude: Float
+    isActive: Boolean! @rename(attribute: "is_active")
+    phoneDigits: Int @rename(attribute: "phone_digits")
+    phoneStartsWithZero: Boolean! @rename(attribute: "phone_starts_with_zero")
+    phonePlaceholder: String @rename(attribute: "phone_placeholder")
+}
+
+"A fashion interest/preference category."
+type FashionInterestType {
+    id: ID!
+    name: String!
+    slug: String!
+    category: String
+    isDefault: Boolean! @rename(attribute: "is_default")
+}

@@ -3,13 +3,29 @@
 declare(strict_types=1);
 
 use App\Enums\OrderStatus;
+use App\Models\Country;
 use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Cache::forget('active_countries');
+
+    Country::create([
+        'name' => 'Ghana',
+        'iso2' => 'GH',
+        'iso3' => 'GHA',
+        'phone_code' => '233',
+        'is_active' => true,
+        'phone_digits' => 10,
+        'phone_starts_with_zero' => true,
+    ]);
+});
 
 function createDesignerUser(): User
 {

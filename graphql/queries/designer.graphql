@@ -14,4 +14,8 @@ extend type Query {
     "Get all available cities, optionally filtered by country."
     cities(countryCode: String): [CityType!]!
         @field(resolver: "App\\GraphQL\\Queries\\Cities")
+
+    "Get all designer slugs for sitemap generation (public)."
+    designerSlugs: [DesignerSlugEntry!]!
+        @field(resolver: "App\\GraphQL\\Queries\\DesignerSlugs")
 }

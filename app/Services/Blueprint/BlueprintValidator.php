@@ -15,6 +15,7 @@ class BlueprintValidator
      * Validate a full blueprint array against database records and config rules.
      *
      * @param  array<string, mixed>  $blueprint
+     *
      * @throws ValidationException
      */
     public function validate(array $blueprint): void
@@ -109,7 +110,7 @@ class BlueprintValidator
                 if (is_array($value)) {
                     foreach ($value as $detail) {
                         if (! in_array($detail, $validValues, true)) {
-                            $errors["design_details.additional_detail"] = ["Invalid additional detail: {$detail}."];
+                            $errors['design_details.additional_detail'] = ["Invalid additional detail: {$detail}."];
                         }
                     }
                 }

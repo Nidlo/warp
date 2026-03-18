@@ -10,7 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->feeService = new FeeService();
+    $this->feeService = new FeeService;
 });
 
 it('calculates fee using default rate', function () {

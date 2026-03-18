@@ -1,4 +1,14 @@
 extend type Mutation {
+    "Update basic user info (name, city, address) for any authenticated user."
+    updateMyInfo(input: UpdateMyInfoInput!): User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UpdateMyInfo")
+
+    "Complete client onboarding with profile data."
+    completeClientOnboarding(input: CompleteClientOnboardingInput!): User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CompleteClientOnboarding")
+
     "Update the authenticated designer's profile."
     updateProfile(input: UpdateProfileInput!): DesignerProfile!
         @guard
@@ -23,4 +33,8 @@ extend type Mutation {
     reorderPortfolioImages(order: [Int!]!): DesignerProfile!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ReorderPortfolioImages")
+
+    "Track a profile view (public, no auth required)."
+    trackProfileView(slug: String!): Boolean!
+        @field(resolver: "App\\GraphQL\\Mutations\\TrackProfileView")
 }

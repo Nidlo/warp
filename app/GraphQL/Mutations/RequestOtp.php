@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Services\Auth\OtpService;
+use App\Services\Auth\PhoneValidationService;
 use GraphQL\Error\Error;
 
 final readonly class RequestOtp
 {
     public function __construct(
         private OtpService $otpService,
+        private PhoneValidationService $phoneValidation,
     ) {}
 
     /**
@@ -21,18 +23,10 @@ final readonly class RequestOtp
     {
         $phone = trim($args['phone']);
 
-        if (! $this->isValidGhanaPhone($phone)) {
-            throw new Error('Please enter a valid Ghana phone number.');
+        if (! $this->phoneValidation->isValid($phone)) {
+            throw new Error('Please enter a valid phone number for an active country.');
         }
 
         return $this->otpService->requestOtp($phone);
-    }
-
-    private function isValidGhanaPhone(string $phone): bool
-    {
-        $phone = preg_replace('/[\s\-()]/', '', $phone) ?? $phone;
-
-        // +233XXXXXXXXX or 0XXXXXXXXX or 233XXXXXXXXX
-        return (bool) preg_match('/^(\+?233|0)\d{9}$/', $phone);
     }
 }

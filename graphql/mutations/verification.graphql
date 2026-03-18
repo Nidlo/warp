@@ -1,0 +1,11 @@
+extend type Mutation {
+    "Upload a verification document."
+    uploadVerificationDocument(file: Upload!, type: String!): VerificationDocumentType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\UploadVerificationDocument")
+
+    "Delete a pending verification document."
+    deleteVerificationDocument(id: ID!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\DeleteVerificationDocument")
+}

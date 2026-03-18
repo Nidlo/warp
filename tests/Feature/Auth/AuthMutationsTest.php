@@ -2,16 +2,30 @@
 
 declare(strict_types=1);
 
+use App\Models\Country;
 use App\Models\User;
 use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Redis::connection()->flushdb();
+    Cache::forget('active_countries');
+
+    // Seed Ghana as active country for phone validation
+    Country::create([
+        'name' => 'Ghana',
+        'iso2' => 'GH',
+        'iso3' => 'GHA',
+        'phone_code' => '233',
+        'is_active' => true,
+        'phone_digits' => 10,
+        'phone_starts_with_zero' => true,
+    ]);
 });
 
 it('requests an OTP via GraphQL', function () {
@@ -48,7 +62,7 @@ it('rejects invalid phone numbers', function () {
     ]);
 
     $response->assertOk();
-    expect($response->json('errors.0.message'))->toContain('valid Ghana phone number');
+    expect($response->json('errors.0.message'))->toContain('valid phone number for an active country');
 });
 
 it('verifies OTP and returns auth payload with new user', function () {

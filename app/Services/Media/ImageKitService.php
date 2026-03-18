@@ -40,8 +40,8 @@ class ImageKitService
         $this->validate($file);
 
         $fileName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)
-            . '_' . uniqid()
-            . '.' . $file->getClientOriginalExtension();
+            .'_'.uniqid()
+            .'.'.$file->getClientOriginalExtension();
 
         $result = $this->imageKit->uploadFile([
             'file' => base64_encode(file_get_contents($file->getRealPath())),
@@ -88,7 +88,7 @@ class ImageKitService
 
         $path = substr($url, strlen($endpoint));
 
-        return $endpoint . '/tr:w-' . $width . ',h-' . $width . ',c-maintain_ratio,fo-auto' . $path;
+        return $endpoint.'/tr:w-'.$width.',h-'.$width.',c-maintain_ratio,fo-auto'.$path;
     }
 
     /**

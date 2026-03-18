@@ -10,9 +10,13 @@ use Illuminate\Support\Facades\Redis;
 class OtpService
 {
     private const OTP_TTL = 300; // 5 minutes
+
     private const MAX_REQUESTS_PER_HOUR = 3;
+
     private const REQUEST_WINDOW = 3600; // 1 hour
+
     private const MAX_FAILED_ATTEMPTS = 3;
+
     private const LOCKOUT_DURATION = 900; // 15 minutes
 
     public function __construct(
@@ -140,11 +144,11 @@ class OtpService
         $phone = preg_replace('/[\s\-()]/', '', $phone) ?? $phone;
 
         if (str_starts_with($phone, '0') && strlen($phone) === 10) {
-            $phone = '+233' . substr($phone, 1);
+            $phone = '+233'.substr($phone, 1);
         }
 
         if (str_starts_with($phone, '233') && ! str_starts_with($phone, '+233')) {
-            $phone = '+' . $phone;
+            $phone = '+'.$phone;
         }
 
         return $phone;

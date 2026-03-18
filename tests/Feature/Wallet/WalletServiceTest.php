@@ -8,8 +8,6 @@ use App\Enums\WalletType;
 use App\Models\User;
 use App\Models\WalletAccount;
 use App\Services\Payment\GatewayResponse;
-use App\Services\Payment\PaymentGatewayManager;
-use App\Services\Payment\PayoutService;
 use App\Services\Payment\PaystackService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;

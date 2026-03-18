@@ -31,6 +31,10 @@ class User extends Authenticatable implements Wallet
         'avatar_url',
         'avatar_public_id',
         'city',
+        'address_line',
+        'region',
+        'postal_code',
+        'formatted_address',
         'country_code',
         'location_lat',
         'location_lng',
@@ -38,11 +42,14 @@ class User extends Authenticatable implements Wallet
         'apple_id',
         'is_verified',
         'trust_level',
+        'referral_source',
+        'referral_code',
         'phone_verified_at',
         'email_verified_at',
         'onboarded_at',
         'last_active_at',
         'deactivated_at',
+        'terms_accepted_at',
         'fcm_token',
         'notification_preferences',
         'quiet_hours_start',
@@ -68,6 +75,7 @@ class User extends Authenticatable implements Wallet
             'onboarded_at' => 'datetime',
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
             'notification_preferences' => 'array',
         ];
@@ -147,6 +155,11 @@ class User extends Authenticatable implements Wallet
     public function sentMessages(): HasMany
     {
         return $this->hasMany(Message::class, 'sender_id');
+    }
+
+    public function verificationDocuments(): HasMany
+    {
+        return $this->hasMany(VerificationDocument::class);
     }
 
     // ── Helpers ────────────────────────────────────────────────

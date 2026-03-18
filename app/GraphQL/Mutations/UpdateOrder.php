@@ -44,7 +44,7 @@ final readonly class UpdateOrder
         $terminalStatuses = [OrderStatus::Delivered, OrderStatus::Cancelled, OrderStatus::Declined];
         if (in_array($order->status, $terminalStatuses, true)) {
             throw ValidationException::withMessages([
-                'orderId' => ['Cannot edit an order that is ' . $order->status->value . '.'],
+                'orderId' => ['Cannot edit an order that is '.$order->status->value.'.'],
             ]);
         }
 
@@ -181,7 +181,7 @@ final readonly class UpdateOrder
             'updated_by' => $user->id,
             'from_status' => $order->status->value,
             'to_status' => $order->status->value,
-            'notes' => implode('. ', $changes) . '.',
+            'notes' => implode('. ', $changes).'.',
         ]);
 
         // Notify the other party

@@ -7,7 +7,7 @@ namespace App\GraphQL\Mutations;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\User;
-use App\Services\Auth\AuthService;
+use App\Services\Auth\PhoneValidationService;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -48,7 +48,7 @@ final readonly class CreateInternalOrder
         }
 
         if (! $clientId && ! empty($input['clientPhone'])) {
-            $clientPhone = AuthService::normalizePhone($input['clientPhone']);
+            $clientPhone = PhoneValidationService::normalize($input['clientPhone']);
 
             $existingUser = User::where('phone', $clientPhone)->first();
             if ($existingUser) {

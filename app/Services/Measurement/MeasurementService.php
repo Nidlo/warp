@@ -111,6 +111,7 @@ class MeasurementService
      * Validate the measurement data structure against config-defined fields.
      *
      * @param  array<string, mixed>  $data
+     *
      * @throws ValidationException
      */
     private function validateData(array $data): void

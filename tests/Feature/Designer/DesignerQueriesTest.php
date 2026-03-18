@@ -2,9 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Models\City;
 use App\Models\DesignerProfile;
-use App\Models\Specialization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 

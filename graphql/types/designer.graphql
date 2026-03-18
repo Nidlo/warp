@@ -36,12 +36,18 @@ type SpecializationType {
     id: ID!
     name: String!
     slug: String!
-    isQuickFilter: Boolean!
+    isQuickFilter: Boolean! @rename(attribute: "is_quick_filter")
 }
 
 "A city."
 type CityType {
     id: ID!
     name: String!
-    countryCode: String!
+    countryCode: String! @rename(attribute: "country_code")
+}
+
+"Slug entry for sitemap generation."
+type DesignerSlugEntry {
+    slug: String!
+    updatedAt: DateTime!
 }

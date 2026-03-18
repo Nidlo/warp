@@ -47,7 +47,7 @@ class DesignerSearchService
         if ($lat !== null && $lng !== null) {
             $query->addSelect([
                 'users.*',
-                DB::raw($this->haversineExpression((float) $lat, (float) $lng) . ' AS distance'),
+                DB::raw($this->haversineExpression((float) $lat, (float) $lng).' AS distance'),
             ]);
         }
 
@@ -84,7 +84,7 @@ class DesignerSearchService
             return;
         }
 
-        $term = '%' . trim($searchQuery) . '%';
+        $term = '%'.trim($searchQuery).'%';
 
         $query->where(function (Builder $q) use ($term) {
             $q->where('first_name', 'ILIKE', $term)
@@ -202,7 +202,7 @@ class DesignerSearchService
             ),
             'newest' => $query->orderByDesc('users.created_at'),
             'distance' => $lat !== null && $lng !== null
-                ? $query->orderByRaw($this->haversineExpression($lat, $lng) . ' ASC')
+                ? $query->orderByRaw($this->haversineExpression($lat, $lng).' ASC')
                 : $query->orderByDesc('users.created_at'),
             default => $this->applyRecommendedSort($query, $lat, $lng), // 'recommended'
         };
@@ -228,10 +228,10 @@ class DesignerSearchService
                 ) DESC
             ");
         } else {
-            $query->orderByRaw("
+            $query->orderByRaw('
                 (SELECT rating_avg * 20 + profile_completeness * 0.5
                  FROM designer_profiles WHERE designer_profiles.user_id = users.id LIMIT 1) DESC
-            ");
+            ');
         }
     }
 

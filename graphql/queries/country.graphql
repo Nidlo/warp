@@ -1,0 +1,9 @@
+extend type Query {
+    "Get countries (active only by default)."
+    countries(activeOnly: Boolean = true): [CountryType!]!
+        @field(resolver: "App\\GraphQL\\Queries\\Countries")
+
+    "Get fashion interests, optionally filtered by category."
+    fashionInterests(category: String): [FashionInterestType!]!
+        @field(resolver: "App\\GraphQL\\Queries\\FashionInterests")
+}

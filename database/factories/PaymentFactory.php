@@ -29,7 +29,7 @@ class PaymentFactory extends Factory
             'type' => 'deposit',
             'method' => 'momo_mtn',
             'status' => 'pending',
-            'reference' => 'STITCH-' . substr(fake()->uuid(), 0, 8) . '-' . time() . fake()->randomNumber(4),
+            'reference' => 'STITCH-'.substr(fake()->uuid(), 0, 8).'-'.time().fake()->randomNumber(4),
             'provider' => 'moolre',
         ];
     }

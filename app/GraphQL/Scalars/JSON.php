@@ -39,7 +39,7 @@ class JSON extends ScalarType
         $decoded = json_decode($value, true);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
-            throw new Error('Cannot represent value as JSON: ' . $value);
+            throw new Error('Cannot represent value as JSON: '.$value);
         }
 
         return $decoded;

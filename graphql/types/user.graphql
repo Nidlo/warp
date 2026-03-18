@@ -42,6 +42,8 @@ type DesignerProfile {
     responseTimeAvg: Int @rename(attribute: "response_time_avg")
     isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
+    profileViewsCount: Int! @rename(attribute: "profile_views_count")
+    profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     reviews: [ReviewType!]! @hasMany(relation: "reviews")

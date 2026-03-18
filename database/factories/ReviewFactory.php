@@ -45,7 +45,7 @@ class ReviewFactory extends Factory
         $photos = array_map(fn (int $i) => [
             'url' => "https://ik.imagekit.io/snad/stitchhub/reviews/photo_{$i}.jpg",
             'thumbnail_url' => "https://ik.imagekit.io/snad/stitchhub/reviews/photo_{$i}_thumb.jpg",
-            'public_id' => 'review_photo_' . fake()->uuid(),
+            'public_id' => 'review_photo_'.fake()->uuid(),
         ], range(1, $count));
 
         return $this->state(fn () => ['photos' => $photos]);

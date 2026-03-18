@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Events\MessageSent;
 use App\Models\Conversation;
 use App\Models\DesignerProfile;
-use App\Models\Message;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
