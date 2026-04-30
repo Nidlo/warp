@@ -58,9 +58,9 @@ return [
         'private_key' => env('APPLE_PRIVATE_KEY'),
     ],
 
-    'ai_measurements' => [
-        'url' => env('AI_MEASUREMENTS_URL', 'http://localhost:8001'),
-        'timeout' => (int) env('AI_MEASUREMENTS_TIMEOUT', 30),
+    'fitscan' => [
+        'url' => env('FITSCAN_URL', 'http://localhost:8008'),
+        'timeout' => (int) env('FITSCAN_TIMEOUT', 30),
     ],
 
 ];

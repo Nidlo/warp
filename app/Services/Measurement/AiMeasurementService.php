@@ -37,8 +37,8 @@ class AiMeasurementService
         ?UploadedFile $sideImage = null,
         ?float $heightCm = null,
     ): array {
-        $url = config('services.ai_measurements.url');
-        $timeout = (int) config('services.ai_measurements.timeout', 30);
+        $url = config('services.fitscan.url');
+        $timeout = (int) config('services.fitscan.timeout', 30);
 
         try {
             $request = Http::timeout($timeout)
