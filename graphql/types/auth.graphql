@@ -4,7 +4,8 @@ type OtpResponse {
 }
 
 type AuthPayload {
-    token: String!
+    "Bearer token for backward compatibility. Prefer cookie-based session auth."
+    token: String
     user: User!
     isNew: Boolean!
 }

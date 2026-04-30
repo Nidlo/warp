@@ -6,8 +6,10 @@ namespace App\Services\Auth;
 
 use App\Models\Order;
 use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Session;
 
 class AuthService
 {
@@ -143,7 +145,26 @@ class AuthService
     }
 
     /**
+     * Start a Sanctum session for the user (cookie-based SPA auth).
+     * Also issues a token for backward compatibility during transition.
+     *
+     * @return string|null The plaintext token (null if session-only).
+     */
+    public function loginSession(User $user): ?string
+    {
+        // Start session-based auth (sets httpOnly cookie)
+        Auth::login($user);
+        Session::regenerate();
+
+        // Also issue a token for backward compatibility with clients
+        // still using Bearer auth during the transition period.
+        return $user->createToken('session')->plainTextToken;
+    }
+
+    /**
      * Issue a Sanctum token for the user.
+     *
+     * @deprecated Use loginSession() for SPA auth. Kept for backward compat.
      */
     public function issueToken(User $user, string $deviceName = 'default'): string
     {
@@ -151,11 +172,15 @@ class AuthService
     }
 
     /**
-     * Revoke all tokens for the user (logout from all devices).
+     * Revoke all tokens and invalidate the session (logout from all devices).
      */
     public function revokeAllTokens(User $user): void
     {
         $user->tokens()->delete();
+
+        // Invalidate the current session
+        Session::invalidate();
+        Session::regenerateToken();
     }
 
     /**

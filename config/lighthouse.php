@@ -30,11 +30,13 @@ return [
          * make sure to return spec-compliant responses in case an error is thrown.
          */
         'middleware' => [
+            // Sanctum SPA authentication: detects requests from stateful domains
+            // and pipes them through session/cookie/CSRF middleware. Requests from
+            // non-stateful domains fall through to Bearer token auth as before.
+            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+
             // Global IP-based rate limit: 120 requests per minute.
             \Illuminate\Routing\Middleware\ThrottleRequests::class.':120,1',
-
-            // Ensures the request is not vulnerable to cross-site request forgery.
-            // Nuwave\Lighthouse\Http\Middleware\EnsureXHR::class,
 
             // Always set the `Accept: application/json` header.
             Nuwave\Lighthouse\Http\Middleware\AcceptJson::class,

@@ -35,7 +35,7 @@ final readonly class VerifyOtp
         }
 
         $authResult = $this->authService->findOrCreateByPhone($phone);
-        $token = $this->authService->issueToken($authResult['user']);
+        $token = $this->authService->loginSession($authResult['user']);
 
         return [
             'token' => $token,

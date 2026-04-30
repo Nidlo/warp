@@ -38,7 +38,7 @@ final readonly class SocialLogin
             lastName: $socialUser['last_name'],
         );
 
-        $authToken = $this->authService->issueToken($authResult['user']);
+        $authToken = $this->authService->loginSession($authResult['user']);
 
         return [
             'token' => $authToken,
