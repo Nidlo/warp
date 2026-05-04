@@ -522,7 +522,7 @@ These are open items from `audits/backend/99_FINDINGS.md` that don't slot cleanl
 
 ## QA roadmap-gap addendum (audit gap, 2026-05-04)
 
-Sourced from [audits/qa-roadmap-gaps-2026-05-04.md](../audits/qa-roadmap-gaps-2026-05-04.md). New ⬜ entries identified during QA CSV generation that warrant roadmap tracking.
+Sourced from [audits/qa-roadmap-gaps-2026-05-04.md](audits/qa-roadmap-gaps-2026-05-04.md). New ⬜ entries identified during QA CSV generation that warrant roadmap tracking.
 
 - [ ] **BE-NIDLO-PAY-15** — Idempotency-key validation on `initiatePayment` mutation. Reads `Idempotency-Key` header, returns existing payment row if seen within TTL. Closes BE-H4 race window from server side. Pairs with `FE-NIDLO-PAY-18`. _(audit gap, 2026-05-04 — QA-GAP-A-09)_
 - [ ] **BE-NIDLO-AUTH-10** — User-initiated "logout all sessions" mutation. Admin can already do this via Filament (`AD-NIDLO-USER-04`); user-side equivalent missing. Cross-cutting §5 documents the gap. _(audit gap, 2026-05-04 — QA-GAP-A-10)_
