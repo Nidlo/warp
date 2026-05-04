@@ -16,6 +16,7 @@ enum NotificationType: string
     case ExternalPaymentRecorded = 'external_payment_recorded';
     case VerificationApproved = 'verification_approved';
     case VerificationRejected = 'verification_rejected';
+    case WalletSetupRequired = 'wallet_setup_required';
 
     /**
      * Default channels for this notification type.
@@ -45,6 +46,7 @@ enum NotificationType: string
             self::ExternalPaymentRecorded => 'Offline Payment Recorded',
             self::VerificationApproved => 'Verification Approved',
             self::VerificationRejected => 'Verification Update',
+            self::WalletSetupRequired => 'Wallet Setup Required',
         };
     }
 
@@ -59,6 +61,7 @@ enum NotificationType: string
             self::ExternalPaymentRecorded => 'banknote',
             self::VerificationApproved => 'shield-check',
             self::VerificationRejected => 'shield-alert',
+            self::WalletSetupRequired => 'wallet',
         };
     }
 }
