@@ -175,3 +175,43 @@ it('updates quiet hours', function () {
     expect($updated->quiet_hours_start)->toBe('22:00:00')
         ->and($updated->quiet_hours_end)->toBe('07:00:00');
 });
+
+it('exposes quiet hours on myNotificationPreferences', function () {
+    $user = User::factory()->client()->create([
+        'quiet_hours_start' => '22:00',
+        'quiet_hours_end' => '07:00',
+    ]);
+
+    $response = authenticatedGraphQL($user, '
+        query {
+            myNotificationPreferences {
+                quietHoursStart
+                quietHoursEnd
+            }
+        }
+    ');
+
+    $response->assertOk()
+        ->assertJsonPath('data.myNotificationPreferences.quietHoursStart', '22:00')
+        ->assertJsonPath('data.myNotificationPreferences.quietHoursEnd', '07:00');
+});
+
+it('returns null quiet hours when no window is set', function () {
+    $user = User::factory()->client()->create([
+        'quiet_hours_start' => null,
+        'quiet_hours_end' => null,
+    ]);
+
+    $response = authenticatedGraphQL($user, '
+        query {
+            myNotificationPreferences {
+                quietHoursStart
+                quietHoursEnd
+            }
+        }
+    ');
+
+    $response->assertOk()
+        ->assertJsonPath('data.myNotificationPreferences.quietHoursStart', null)
+        ->assertJsonPath('data.myNotificationPreferences.quietHoursEnd', null);
+});

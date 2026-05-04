@@ -16,8 +16,8 @@ final readonly class VerifyOtp
     ) {}
 
     /**
-     * @param  array{}  $args
-     * @return array{token: string, user: \App\Models\User, isNew: bool}
+     * @param  array{phone: string, code: string, invitationToken?: ?string}  $args
+     * @return array{token: ?string, user: \App\Models\User, isNew: bool}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -34,7 +34,10 @@ final readonly class VerifyOtp
             throw new Error($result['message']);
         }
 
-        $authResult = $this->authService->findOrCreateByPhone($phone);
+        $invitationToken = isset($args['invitationToken']) ? trim((string) $args['invitationToken']) : null;
+        $invitationToken = $invitationToken === '' ? null : $invitationToken;
+
+        $authResult = $this->authService->findOrCreateByPhone($phone, $invitationToken);
         $token = $this->authService->loginSession($authResult['user']);
 
         return [

@@ -7,6 +7,7 @@ namespace App\Services\Measurement;
 use App\Models\Measurement;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class MeasurementService
@@ -42,40 +43,82 @@ class MeasurementService
     /**
      * Update an existing measurement profile.
      *
+     * Partial-update semantics: only the keys actually present in the input
+     * are written. We use `array_key_exists` (not `isset` + `array_filter`)
+     * so explicit nulls aren't silently dropped — that distinction matters
+     * for any future nullable column. (BE-NIDLO-MEAS-04 / BE-H9)
+     *
      * @param  array<string, mixed>  $attributes
      */
     public function update(Measurement $measurement, array $attributes): Measurement
     {
-        if (isset($attributes['data'])) {
-            $this->validateData($attributes['data']);
+        $allowed = ['label', 'unit', 'data'];
+        $changes = array_intersect_key($attributes, array_flip($allowed));
+
+        // `data` and `label` map to NOT NULL columns — refuse explicit-null
+        // writes outright rather than letting the DB throw a 500.
+        foreach (['label', 'data'] as $required) {
+            if (array_key_exists($required, $changes) && $changes[$required] === null) {
+                throw ValidationException::withMessages([
+                    $required => ["The {$required} field cannot be set to null."],
+                ]);
+            }
         }
 
-        $measurement->update(array_filter($attributes, fn ($v) => $v !== null));
+        // Re-validate `data` whenever it's part of the patch (even partial).
+        if (array_key_exists('data', $changes)) {
+            $this->validateData($changes['data']);
+        }
+
+        if ($changes === []) {
+            return $measurement;
+        }
+
+        $measurement->update($changes);
         $measurement->refresh();
 
         return $measurement;
     }
 
     /**
-     * Soft-delete a measurement. Reassign default if needed.
+     * Soft-delete a measurement and purge the body-data PII.
+     *
+     * Right-to-be-forgotten path: body measurements ARE personal data. The
+     * row stays so any orders that reference it via `measurement_id` keep
+     * their FK link intact (orders use `nullOnDelete` so a hard-delete is
+     * also safe, but soft-delete here preserves the audit trail of "a
+     * measurement was attached" without exposing the actual numbers).
+     * Wipe `data` to an empty object and `label` to a tombstone string
+     * before soft-deleting — an admin reading the row directly sees no
+     * PII. (BE-NIDLO-MEAS-07)
      */
     public function delete(Measurement $measurement): bool
     {
-        $wasDefault = $measurement->is_default;
-        $userId = $measurement->user_id;
+        // Wrap PII-wipe → soft-delete → reassign-default in a transaction
+        // so a mid-flight failure can't leave the row in a half-purged
+        // state (data wiped but row still active, or default-flag stranded
+        // on the dying row). (B-LV-02)
+        return DB::transaction(function () use ($measurement): bool {
+            $wasDefault = $measurement->is_default;
+            $userId = $measurement->user_id;
 
-        $measurement->delete();
+            $measurement->update([
+                'data' => [],
+                'label' => '[deleted]',
+            ]);
+            $measurement->delete();
 
-        // Reassign default to the most recent profile if the deleted one was default
-        if ($wasDefault) {
-            $next = Measurement::where('user_id', $userId)
-                ->latest()
-                ->first();
+            // Reassign default to the most recent profile if the deleted one was default
+            if ($wasDefault) {
+                $next = Measurement::where('user_id', $userId)
+                    ->latest()
+                    ->first();
 
-            $next?->update(['is_default' => true]);
-        }
+                $next?->update(['is_default' => true]);
+            }
 
-        return true;
+            return true;
+        });
     }
 
     /**
@@ -83,15 +126,19 @@ class MeasurementService
      */
     public function setDefault(Measurement $measurement): Measurement
     {
-        // Unset all defaults for this user
-        Measurement::where('user_id', $measurement->user_id)
-            ->where('is_default', true)
-            ->update(['is_default' => false]);
+        // Wrap unset-all + set-one in a transaction. If the second update
+        // fails after the first succeeds, the user would lose ALL defaults
+        // — silently. (B-LV-02)
+        return DB::transaction(function () use ($measurement): Measurement {
+            Measurement::where('user_id', $measurement->user_id)
+                ->where('is_default', true)
+                ->update(['is_default' => false]);
 
-        $measurement->update(['is_default' => true]);
-        $measurement->refresh();
+            $measurement->update(['is_default' => true]);
+            $measurement->refresh();
 
-        return $measurement;
+            return $measurement;
+        });
     }
 
     /**

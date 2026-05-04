@@ -16,8 +16,8 @@ final readonly class SocialLogin
     ) {}
 
     /**
-     * @param  array{}  $args
-     * @return array{token: string, user: \App\Models\User, isNew: bool}
+     * @param  array{provider: string, token: string, invitationToken?: ?string}  $args
+     * @return array{token: ?string, user: \App\Models\User, isNew: bool}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -30,12 +30,16 @@ final readonly class SocialLogin
 
         $socialUser = $this->socialAuthService->verify($provider, $token);
 
+        $invitationToken = isset($args['invitationToken']) ? trim((string) $args['invitationToken']) : null;
+        $invitationToken = $invitationToken === '' ? null : $invitationToken;
+
         $authResult = $this->authService->findOrCreateBySocialProvider(
             provider: $provider,
             providerId: $socialUser['id'],
             email: $socialUser['email'],
             firstName: $socialUser['first_name'],
             lastName: $socialUser['last_name'],
+            invitationToken: $invitationToken,
         );
 
         $authToken = $this->authService->loginSession($authResult['user']);

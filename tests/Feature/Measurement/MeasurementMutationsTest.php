@@ -190,6 +190,89 @@ it('rejects update from non-owner', function () {
     expect($response->json('errors'))->not->toBeNull();
 });
 
+it('partial-updates only the keys that were sent (BE-MEAS-04)', function () {
+    $user = User::factory()->client()->create();
+    $measurement = Measurement::factory()->create([
+        'user_id' => $user->id,
+        'label' => 'Original',
+        'unit' => 'cm',
+    ]);
+    $originalData = $measurement->data;
+
+    // Update only `unit` — `label` and `data` must survive untouched.
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($id: ID!, $input: UpdateMeasurementInput!) {
+                updateMeasurement(id: $id, input: $input) {
+                    id label unit data
+                }
+            }
+        ',
+        'variables' => [
+            'id' => $measurement->id,
+            'input' => ['unit' => 'inches'],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.updateMeasurement.unit'))->toBe('inches');
+    expect($response->json('data.updateMeasurement.label'))->toBe('Original');
+    expect($response->json('data.updateMeasurement.data'))->toEqual($originalData);
+});
+
+it('refuses an explicit null on a not-null column (BE-MEAS-04 / BE-H9)', function () {
+    // The legacy `array_filter` silently dropped null patches, masking what
+    // would otherwise be a 500 from the NOT-NULL constraint. We now reject
+    // the input cleanly with a friendly validation error.
+    $user = User::factory()->client()->create();
+    $measurement = Measurement::factory()->create(['user_id' => $user->id]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($id: ID!, $input: UpdateMeasurementInput!) {
+                updateMeasurement(id: $id, input: $input) { id label }
+            }
+        ',
+        'variables' => [
+            'id' => $measurement->id,
+            'input' => ['label' => null],
+        ],
+    ]);
+
+    $response->assertOk();
+    $errors = $response->json('errors');
+    expect($errors)->not->toBeEmpty();
+    expect(collect($errors)->pluck('message')->first())
+        ->toContain('cannot be set to null');
+
+    // The original label is unchanged.
+    expect($measurement->fresh()->label)->toBe($measurement->label);
+});
+
+it('re-validates `data` when the patch includes it', function () {
+    $user = User::factory()->client()->create();
+    $measurement = Measurement::factory()->create(['user_id' => $user->id]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($id: ID!, $input: UpdateMeasurementInput!) {
+                updateMeasurement(id: $id, input: $input) { id }
+            }
+        ',
+        'variables' => [
+            'id' => $measurement->id,
+            'input' => [
+                // Invalid: top-level keys must match the section taxonomy.
+                'data' => ['not_a_real_section' => ['shoulder' => 45.0]],
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+});
+
 // --- DeleteMeasurement ---
 
 it('soft-deletes a measurement and reassigns default', function () {
@@ -217,6 +300,35 @@ it('soft-deletes a measurement and reassigns default', function () {
     // m2 should now be default
     $m2->refresh();
     expect($m2->is_default)->toBeTrue();
+});
+
+it('purges body-data PII on delete (right-to-be-forgotten — BE-MEAS-07)', function () {
+    $user = User::factory()->client()->create();
+    $original = [
+        'upper_body' => ['shoulder' => 45.2, 'bust' => 96.5, 'waist' => 82.3],
+        'lower_body' => ['hips' => 98.7, 'thigh' => 55.4],
+    ];
+    $m = Measurement::factory()->create([
+        'user_id' => $user->id,
+        'label' => 'My Body',
+        'data' => $original,
+    ]);
+
+    $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($id: ID!) { deleteMeasurement(id: $id) }',
+        'variables' => ['id' => $m->id],
+    ])->assertOk();
+
+    // The row still exists in `withTrashed()` (soft-delete keeps it for FK
+    // integrity with orders.measurement_id), BUT the PII has been wiped:
+    //   - `data` is now an empty array — none of the original numbers survive
+    //   - `label` is replaced with `[deleted]` so admin row dumps don't
+    //     leak a name like "Wedding Day Dress 2026" either.
+    $trashed = Measurement::withTrashed()->find($m->id);
+    expect($trashed)->not->toBeNull();
+    expect($trashed->data)->toBe([]);
+    expect($trashed->label)->toBe('[deleted]');
+    expect($trashed->deleted_at)->not->toBeNull();
 });
 
 // --- SetDefaultMeasurement ---

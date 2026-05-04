@@ -16,12 +16,23 @@ class City extends Model
         'name',
         'country_code',
         'is_default',
+        'is_pending',
     ];
 
     protected function casts(): array
     {
         return [
             'is_default' => 'boolean',
+            'is_pending' => 'boolean',
         ];
+    }
+
+    /**
+     * Visible-everywhere scope: hide pending values from default lookups
+     * until an admin approves them. (BE-NIDLO-LOOKUP-08)
+     */
+    public function scopeApproved(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('is_pending', false);
     }
 }

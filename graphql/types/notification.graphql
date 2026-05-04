@@ -30,6 +30,10 @@ type NotificationCategoryPreferences {
     reviewReceived: NotificationChannels!
     payoutProcessed: NotificationChannels!
     externalPaymentRecorded: NotificationChannels!
+    "Quiet-hours start in 24h HH:MM (UTC). Null when no window is set."
+    quietHoursStart: String
+    "Quiet-hours end in 24h HH:MM (UTC). Null when no window is set."
+    quietHoursEnd: String
 }
 
 input NotificationChannelsInput {

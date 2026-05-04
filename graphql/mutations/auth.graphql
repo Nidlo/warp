@@ -4,13 +4,13 @@ extend type Mutation {
         @throttle(maxAttempts: 5, decayMinutes: 60)
         @field(resolver: "App\\GraphQL\\Mutations\\RequestOtp")
 
-    "Verify the OTP code and authenticate the user."
-    verifyOtp(phone: String!, code: String!): AuthPayload!
+    "Verify the OTP code and authenticate the user. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21)."
+    verifyOtp(phone: String!, code: String!, invitationToken: String): AuthPayload!
         @throttle(maxAttempts: 10, decayMinutes: 15)
         @field(resolver: "App\\GraphQL\\Mutations\\VerifyOtp")
 
-    "Authenticate via Google or Apple social provider."
-    socialLogin(provider: String!, token: String!): AuthPayload!
+    "Authenticate via Google or Apple social provider. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21)."
+    socialLogin(provider: String!, token: String!, invitationToken: String): AuthPayload!
         @throttle(maxAttempts: 10, decayMinutes: 60)
         @field(resolver: "App\\GraphQL\\Mutations\\SocialLogin")
 
@@ -28,4 +28,14 @@ extend type Mutation {
     logout: Boolean!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\Logout")
+
+    "Sign out of every device — revoke ALL Sanctum tokens AND delete every session row for this user. The current session is invalidated last."
+    signOutAllDevices: Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SignOutAllDevices")
+
+    "Re-accept the current canonical T&C version. Used when an authenticated user is sitting on stale `terms_accepted_version` and a re-accept dialog is shown — separate from onboarding so existing users don't get bounced through the wizard again."
+    acceptUpdatedTerms: User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AcceptUpdatedTerms")
 }

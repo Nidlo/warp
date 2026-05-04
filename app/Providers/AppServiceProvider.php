@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Models\User;
 use App\Services\Media\ImageKitService;
 use App\Services\Notification\FcmService;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use ImageKit\ImageKit;
 use Kreait\Firebase\Contract\Messaging;
@@ -49,6 +51,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // super-admin bypasses all permission checks
+        Gate::before(function (User $user, string $ability): ?bool {
+            return $user->hasRole('super-admin') ? true : null;
+        });
     }
 }

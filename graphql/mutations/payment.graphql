@@ -12,6 +12,8 @@ input InitiatePaymentInput {
     otp: String
     "Session ID from OTP requirement response"
     sessionId: String
+    "Client-generated UUID per tap. Prevents duplicate Payment rows on network retries."
+    idempotencyKey: String
 }
 
 extend type Mutation {

@@ -8,6 +8,7 @@ use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderUpdate;
 use App\Models\User;
+use App\Services\Auth\PhoneValidationService;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -153,11 +154,17 @@ final readonly class UpdateOrder
         }
 
         if (array_key_exists('clientPhone', $input)) {
-            $order->client_phone = $input['clientPhone'];
+            // Normalize-on-write so a designer who types `0241234567` and a
+            // self-signup who registers `+233241234567` end up with matching
+            // rows for the auto-link path. (BE-NIDLO-ORDER-08 / BE-M13)
+            $normalizedPhone = $input['clientPhone'] !== null
+                ? PhoneValidationService::normalize($input['clientPhone'])
+                : null;
+            $order->client_phone = $normalizedPhone;
 
             // Auto-link if phone matches an existing user
-            if ($order->client_id === null && $input['clientPhone'] !== null) {
-                $matchedUser = User::where('phone', $input['clientPhone'])->first();
+            if ($order->client_id === null && $normalizedPhone !== null) {
+                $matchedUser = User::where('phone', $normalizedPhone)->first();
                 if ($matchedUser !== null) {
                     $order->client_id = $matchedUser->id;
                     $changes[] = 'Client auto-linked by phone number';

@@ -7,7 +7,9 @@ namespace App\GraphQL\Mutations;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentType;
 use App\Models\Order;
+use App\Models\User;
 use App\Services\Payment\PaymentService;
+use Illuminate\Support\Facades\Auth;
 
 final readonly class InitiatePayment
 {
@@ -16,14 +18,14 @@ final readonly class InitiatePayment
     ) {}
 
     /**
-     * @param  array{input: array{orderId: string, type: string, method: string, callbackUrl: string, phone?: string, otp?: string, sessionId?: string}}  $args
+     * @param  array{input: array{orderId: string, type: string, method: string, callbackUrl: string, phone?: string, otp?: string, sessionId?: string, idempotencyKey?: string}}  $args
      * @return array{payment: \App\Models\Payment, authorizationUrl: string|null, isMomo: bool, requiresOtp: bool, sessionId: string|null}
      */
-    public function __invoke(mixed $root, array $args): array
+    public function __invoke(mixed $_, array $args): array
     {
         $input = $args['input'];
-        /** @var \App\Models\User $payer */
-        $payer = auth()->user();
+        /** @var User $payer */
+        $payer = Auth::user();
         $order = Order::findOrFail($input['orderId']);
 
         $payment = $this->paymentService->initiatePayment(
@@ -35,6 +37,7 @@ final readonly class InitiatePayment
             phone: $input['phone'] ?? null,
             otp: $input['otp'] ?? null,
             sessionId: $input['sessionId'] ?? null,
+            idempotencyKey: $input['idempotencyKey'] ?? null,
         );
 
         $requiresOtp = ($payment->metadata['requires_otp'] ?? false) === true;

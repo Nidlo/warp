@@ -37,10 +37,24 @@ class PaymentService
         ?string $phone = null,
         ?string $otp = null,
         ?string $sessionId = null,
+        ?string $idempotencyKey = null,
     ): Payment {
         // If resuming OTP verification, find existing payment and verify OTP
         if ($otp !== null && $sessionId !== null) {
             return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId);
+        }
+
+        // Idempotency: if the client retries the exact same tap, return the existing pending payment
+        // rather than creating a duplicate. The key is a client-generated UUID per button press.
+        if ($idempotencyKey !== null) {
+            $existing = Payment::where('order_id', $order->id)
+                ->where('type', $type)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+
+            if ($existing !== null) {
+                return $existing;
+            }
         }
 
         $this->expireStalePendingPayments($order, $type);
@@ -65,7 +79,7 @@ class PaymentService
 
         $reference = $this->generateReference($order->id);
         $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
-        $email = $payer->email ?? "{$phone}@customers.stitchhub.com";
+        $email = $payer->email ?? "{$phone}@".config('app.fallback_customer_email_domain');
 
         $initiationData = new PaymentInitiationData(
             reference: $reference,
@@ -75,7 +89,7 @@ class PaymentService
             callbackUrl: $callbackUrl,
             email: $email,
             phone: $phone,
-            description: "StitchHub {$type->value} for order",
+            description: "Nidlo {$type->value} for order",
             metadata: [
                 'order_id' => $order->id,
                 'payment_type' => $type->value,
@@ -96,6 +110,7 @@ class PaymentService
             'method' => $method,
             'status' => PaymentStatus::Pending,
             'reference' => $reference,
+            'idempotency_key' => $idempotencyKey,
             'provider' => $response->provider,
         ]);
 
@@ -162,7 +177,7 @@ class PaymentService
         }
 
         $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
-        $email = $payer->email ?? "{$phone}@customers.stitchhub.com";
+        $email = $payer->email ?? "{$phone}@".config('app.fallback_customer_email_domain');
 
         $initiationData = new PaymentInitiationData(
             reference: $payment->reference,
@@ -174,7 +189,7 @@ class PaymentService
             phone: $phone,
             otp: $otp,
             sessionId: $sessionId,
-            description: 'StitchHub payment OTP verification',
+            description: 'Nidlo payment OTP verification',
             metadata: [
                 'order_id' => $order->id,
                 'payment_type' => $payment->type->value,
@@ -198,14 +213,17 @@ class PaymentService
             ]);
         }
 
+        $merged = array_merge($payment->metadata ?? [], [
+            'otp_verified' => true,
+            'authorization_url' => $response->authorizationUrl,
+        ]);
+        unset($merged['requires_otp']);
+
         $payment->update([
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
-            'session_id' => null, // Clear session after successful OTP
-            'metadata' => array_merge($payment->metadata ?? [], [
-                'otp_verified' => true,
-                'authorization_url' => $response->authorizationUrl,
-            ]),
+            'session_id' => null,
+            'metadata' => $merged,
         ]);
 
         return $payment->refresh();
@@ -245,7 +263,12 @@ class PaymentService
 
     /**
      * Process a successful payment (from webhook or poll).
-     * Idempotent: if already success, returns early.
+     *
+     * Idempotent on the provider event_id, and rejects out-of-order
+     * transitions (e.g. a stale `success` arriving after a `failed` was
+     * already applied). Both Paystack and Moolre can re-deliver, sometimes
+     * out of order — without these guards a single replay could re-credit
+     * the designer's wallet via the instant-payout listener.
      */
     public function handlePaymentSuccess(string $reference, array $data): ?Payment
     {
@@ -257,7 +280,21 @@ class PaymentService
             return null;
         }
 
+        if ($this->isReplayOfAppliedEvent($payment, $data)) {
+            return $payment;
+        }
+
         if ($payment->isSuccess()) {
+            return $this->recordAppliedEvent($payment, $data);
+        }
+
+        if (! $this->canTransition($payment->status, PaymentStatus::Success)) {
+            Log::warning('Webhook: rejected out-of-order success transition', [
+                'reference' => $reference,
+                'current_status' => $payment->status->value,
+                'event_id' => $this->extractProviderEventId($data),
+            ]);
+
             return $payment;
         }
 
@@ -266,6 +303,8 @@ class PaymentService
 
     /**
      * Process a failed payment (from webhook).
+     *
+     * Same status-machine + event-id guards as handlePaymentSuccess.
      */
     public function handlePaymentFailed(string $reference, array $data): ?Payment
     {
@@ -277,7 +316,21 @@ class PaymentService
             return null;
         }
 
+        if ($this->isReplayOfAppliedEvent($payment, $data)) {
+            return $payment;
+        }
+
         if ($payment->isFailed()) {
+            return $this->recordAppliedEvent($payment, $data);
+        }
+
+        if (! $this->canTransition($payment->status, PaymentStatus::Failed)) {
+            Log::warning('Webhook: rejected out-of-order failed transition', [
+                'reference' => $reference,
+                'current_status' => $payment->status->value,
+                'event_id' => $this->extractProviderEventId($data),
+            ]);
+
             return $payment;
         }
 
@@ -307,6 +360,7 @@ class PaymentService
         if ($response->success) {
             $payment->update([
                 'status' => PaymentStatus::Refunded,
+                'refunded_at' => now(),
                 'metadata' => array_merge($payment->metadata ?? [], [
                     'refund' => $response->data,
                 ]),
@@ -339,6 +393,8 @@ class PaymentService
 
         $payment->update([
             'status' => PaymentStatus::Refunded,
+            // Don't overwrite if a prior `initiateRefund` already stamped one.
+            'refunded_at' => $payment->refunded_at ?? now(),
             'metadata' => array_merge($payment->metadata ?? [], ['refund_data' => $data]),
         ]);
 
@@ -411,7 +467,7 @@ class PaymentService
                 'status' => PaymentStatus::Success,
                 'provider_status' => $data['status'] ?? ($data['txstatus'] ?? 'success'),
                 'paid_at' => now(),
-                'metadata' => array_merge($payment->metadata ?? [], [
+                'metadata' => $this->mergeMetadata($payment, $data, [
                     'gateway_response' => $data['gateway_response'] ?? null,
                     'channel' => $data['channel'] ?? null,
                     'ip_address' => $data['ip_address'] ?? null,
@@ -431,7 +487,7 @@ class PaymentService
         $payment->update([
             'status' => PaymentStatus::Failed,
             'provider_status' => $data['status'] ?? ($data['txstatus'] ?? 'failed'),
-            'metadata' => array_merge($payment->metadata ?? [], [
+            'metadata' => $this->mergeMetadata($payment, $data, [
                 'gateway_response' => $data['gateway_response'] ?? null,
             ]),
         ]);
@@ -439,6 +495,105 @@ class PaymentService
         $this->dispatchPaymentStatusChanged($payment->refresh());
 
         return $payment->refresh();
+    }
+
+    /**
+     * Pull the gateway-supplied event identifier from a webhook payload.
+     * Paystack: `data.id`. Moolre: `transactionid`. Falls back to nothing
+     * (legacy tests / unsigned data); legacy paths still work because the
+     * status-machine guard catches replays, just less precisely.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function extractProviderEventId(array $data): ?string
+    {
+        if (isset($data['id']) && is_string($data['id'])) {
+            return $data['id'];
+        }
+
+        if (isset($data['data']['id'])) {
+            return (string) $data['data']['id'];
+        }
+
+        if (isset($data['transactionid']) && is_string($data['transactionid'])) {
+            return $data['transactionid'];
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function isReplayOfAppliedEvent(Payment $payment, array $data): bool
+    {
+        $eventId = $this->extractProviderEventId($data);
+        if ($eventId === null) {
+            return false;
+        }
+
+        $applied = $payment->metadata['applied_event_ids'] ?? [];
+
+        return is_array($applied) && in_array($eventId, $applied, true);
+    }
+
+    /**
+     * Merge new gateway data into metadata + record the event_id for replay
+     * protection. Returns the merged array for the caller to persist.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $patch
+     * @return array<string, mixed>
+     */
+    private function mergeMetadata(Payment $payment, array $data, array $patch): array
+    {
+        $metadata = array_merge($payment->metadata ?? [], $patch);
+
+        $eventId = $this->extractProviderEventId($data);
+        if ($eventId !== null) {
+            $applied = $metadata['applied_event_ids'] ?? [];
+            if (! is_array($applied)) {
+                $applied = [];
+            }
+            if (! in_array($eventId, $applied, true)) {
+                $applied[] = $eventId;
+            }
+            $metadata['applied_event_ids'] = $applied;
+        }
+
+        return $metadata;
+    }
+
+    /**
+     * Append the event_id to applied_event_ids without changing status.
+     * Used when a duplicate/late event arrives for an already-final payment
+     * — we record that we saw it so future replays are short-circuited
+     * cheaply.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function recordAppliedEvent(Payment $payment, array $data): Payment
+    {
+        $eventId = $this->extractProviderEventId($data);
+        if ($eventId === null) {
+            return $payment;
+        }
+
+        $payment->update([
+            'metadata' => $this->mergeMetadata($payment, $data, []),
+        ]);
+
+        return $payment->refresh();
+    }
+
+    private function canTransition(PaymentStatus $from, PaymentStatus $to): bool
+    {
+        return match ([$from, $to]) {
+            [PaymentStatus::Pending, PaymentStatus::Success],
+            [PaymentStatus::Pending, PaymentStatus::Failed],
+            [PaymentStatus::Success, PaymentStatus::Refunded] => true,
+            default => false,
+        };
     }
 
     /**
@@ -473,7 +628,9 @@ class PaymentService
     private function generateReference(string $orderId): string
     {
         $shortId = substr($orderId, 0, 8);
+        $micro = str_replace('.', '', (string) microtime(true));
+        $rand = substr(md5((string) mt_rand()), 0, 4);
 
-        return 'STITCH-'.$shortId.'-'.time();
+        return 'NIDLO-'.$shortId.'-'.$micro.$rand;
     }
 }

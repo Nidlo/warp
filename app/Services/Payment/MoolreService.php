@@ -224,7 +224,7 @@ class MoolreService implements PaymentGateway
 
             $payload = [
                 'type' => 1,
-                'amount' => (string) $amountGhs,
+                'amount' => $amountGhs,
                 'email' => $data->email ?? '',
                 'externalref' => $data->reference,
                 'callback' => $data->callbackUrl,
@@ -279,12 +279,19 @@ class MoolreService implements PaymentGateway
     }
 
     /**
-     * Convert pesewas (integer) to GHS (float with 2 decimal places).
-     * Moolre expects amounts in GHS, e.g., 150.00.
+     * Convert pesewas (integer) to a Moolre-formatted GHS amount string,
+     * e.g. `15099` → `"150.99"`. Returning a string sidesteps PHP's
+     * floating-point representation entirely so the wire payload is
+     * byte-stable across requests — JSON-encoding a float of `150.0`
+     * drops the trailing zeros (`150`), and a value like `150.99` could
+     * inherit IEEE-754 rounding artifacts. (BE-M6)
      */
-    private function pesewasToGhs(int $pesewas): float
+    private function pesewasToGhs(int $pesewas): string
     {
-        return round($pesewas / 100, 2);
+        $whole = intdiv($pesewas, 100);
+        $cents = abs($pesewas % 100);
+
+        return $whole.'.'.str_pad((string) $cents, 2, '0', STR_PAD_LEFT);
     }
 
     /**

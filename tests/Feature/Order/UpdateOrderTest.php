@@ -253,6 +253,48 @@ it('auto-links client when phone matches existing user on update', function () u
         ->and($response->json('data.updateOrder.clientPhone'))->toBe('+233241234567');
 });
 
+it('normalises client_phone on update so local-format input still auto-links (BE-ORDER-08)', function () use ($updateOrderMutation) {
+    // The client signed up self-service and has the canonical international
+    // form on `users.phone`. The designer typing the bookkeeping entry uses
+    // the everyday local form (`0241234567`). Without normalize-on-write,
+    // these two never join up. (BE-M13)
+    \App\Models\Country::firstOrCreate(['iso2' => 'GH'], [
+        'name' => 'Ghana',
+        'iso3' => 'GHA',
+        'phone_code' => '233',
+        'is_active' => true,
+        'phone_digits' => 10,
+        'phone_starts_with_zero' => true,
+    ]);
+    \Illuminate\Support\Facades\Cache::forget('active_countries');
+
+    $designer = makeDesigner();
+    $client = User::factory()->client()->create(['phone' => '+233241234567']);
+    $order = Order::factory()->create([
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_id' => null,
+        'status' => 'confirmed',
+        'confirmed_price' => 30000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $updateOrderMutation,
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'clientPhone' => '0241234567', // local form
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.updateOrder.clientId'))->toBe($client->id);
+    // Stored value is the normalized international form, not the raw input.
+    expect($response->json('data.updateOrder.clientPhone'))->toBe('+233241234567');
+});
+
 it('allows designer to attach measurement', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
     $client = User::factory()->client()->create();
@@ -433,3 +475,54 @@ it('allows client to edit only notes', function () use ($updateOrderMutation) {
     expect($response->json('errors'))->not->toBeNull()
         ->and($response->json('data.updateOrder'))->toBeNull();
 });
+
+// BE-NIDLO-ORDER-09 — exhaustive client-authorization gap from 99_FINDINGS.
+// The "edit only notes" rule must hold across every mutation field a client
+// could try to slip through, not just budgetMin.
+dataset('clientForbiddenInputs', [
+    'budgetMax' => [['budgetMax' => 80000]],
+    'deadline' => [['deadline' => '2027-12-31']],
+    'deadlineStart' => [['deadlineStart' => '2027-11-01']],
+    'garmentType (blueprint)' => [['garmentType' => 'agbada']],
+    'description (blueprint)' => [['description' => 'I changed my mind']],
+    'fabricTypes (blueprint)' => [['fabricTypes' => ['silk']]],
+    'additionalDetails (blueprint)' => [['additionalDetails' => ['lining']]],
+    'referenceImages (blueprint)' => [['referenceImages' => ['https://ik.imagekit.io/snad/x.jpg']]],
+    'measurementId' => [['measurementId' => '00000000-0000-0000-0000-000000000000']],
+    'clientId' => [['clientId' => '00000000-0000-0000-0000-000000000000']],
+    'clientName' => [['clientName' => 'Hacked Name']],
+    'clientPhone' => [['clientPhone' => '+233241234999']],
+]);
+
+it('rejects every non-notes field a client tries to send (BE-ORDER-09)', function (array $forbiddenFragment) use ($updateOrderMutation) {
+    $designer = makeDesigner();
+    $client = User::factory()->client()->create();
+    $order = Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+        'status' => 'confirmed',
+        'confirmed_price' => 30000,
+        'budget_min' => 20000,
+        'budget_max' => 50000,
+    ]);
+    $beforeBudgetMin = $order->budget_min;
+    $beforeBudgetMax = $order->budget_max;
+    $beforeBlueprint = $order->blueprint;
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => $updateOrderMutation,
+        'variables' => [
+            'input' => array_merge(['orderId' => $order->id], $forbiddenFragment),
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+    expect($response->json('data.updateOrder'))->toBeNull();
+
+    // Most importantly: the order row was not mutated.
+    $fresh = $order->fresh();
+    expect($fresh->budget_min)->toBe($beforeBudgetMin);
+    expect($fresh->budget_max)->toBe($beforeBudgetMax);
+    expect($fresh->blueprint)->toEqual($beforeBlueprint);
+})->with('clientForbiddenInputs');

@@ -237,3 +237,111 @@ it('prevents double response via GraphQL', function () {
     $response->assertOk();
     expect($response->json('errors'))->not->toBeNull();
 });
+
+// ── reportReview moderation (BE-REVIEW-06 + REVIEW-07) ────────────────────
+
+it('records a report and increments report_count', function () {
+    $reporter = User::factory()->client()->create();
+    $review = Review::factory()->create();
+
+    $response = $this->actingAs($reporter, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($id: ID!, $r: String!) { reportReview(reviewId: $id, reason: $r) }',
+        'variables' => ['id' => $review->id, 'r' => 'Inappropriate language'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.reportReview'))->toBeTrue();
+
+    $review->refresh();
+    expect($review->report_count)->toBe(1);
+    expect($review->hidden_at)->toBeNull();
+    expect(\App\Models\ReviewReport::where('review_id', $review->id)->count())->toBe(1);
+});
+
+it('auto-hides the review once the report threshold is reached', function () {
+    config()->set('reviews.auto_hide_threshold', 3);
+
+    $review = Review::factory()->create();
+    $reporters = User::factory()->client()->count(3)->create();
+
+    foreach ($reporters as $reporter) {
+        $this->actingAs($reporter, 'sanctum')->postJson('/graphql', [
+            'query' => 'mutation ($id: ID!, $r: String!) { reportReview(reviewId: $id, reason: $r) }',
+            'variables' => ['id' => $review->id, 'r' => 'Spam'],
+        ])->assertOk();
+    }
+
+    $review->refresh();
+    expect($review->report_count)->toBe(3);
+    expect($review->hidden_at)->not->toBeNull();
+    expect($review->hide_reason)->toBe('auto_threshold');
+});
+
+it('does not double-count when the same user reports twice', function () {
+    $reporter = User::factory()->client()->create();
+    $review = Review::factory()->create();
+
+    $variables = ['id' => $review->id, 'r' => 'Spam'];
+    $query = 'mutation ($id: ID!, $r: String!) { reportReview(reviewId: $id, reason: $r) }';
+
+    $this->actingAs($reporter, 'sanctum')->postJson('/graphql', ['query' => $query, 'variables' => $variables])->assertOk();
+    $this->actingAs($reporter, 'sanctum')->postJson('/graphql', ['query' => $query, 'variables' => $variables])->assertOk();
+
+    $review->refresh();
+    expect($review->report_count)->toBe(1);
+    expect(\App\Models\ReviewReport::where('review_id', $review->id)->count())->toBe(1);
+});
+
+it('refuses self-report', function () {
+    $reviewer = User::factory()->client()->create();
+    $review = Review::factory()->create(['reviewer_id' => $reviewer->id]);
+
+    $response = $this->actingAs($reviewer, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($id: ID!, $r: String!) { reportReview(reviewId: $id, reason: $r) }',
+        'variables' => ['id' => $review->id, 'r' => 'Test'],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+    expect($review->fresh()->report_count)->toBe(0);
+});
+
+it('hides the review from public designer-reviews query', function () {
+    $designer = User::factory()->designer()->create();
+    $visible = Review::factory()->create(['designer_id' => $designer->id]);
+    $hidden = Review::factory()->create([
+        'designer_id' => $designer->id,
+        'hidden_at' => now(),
+        'hide_reason' => 'auto_threshold',
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($designerId: ID!) {
+                designerReviews(designerId: $designerId) {
+                    data { id }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => ['designerId' => $designer->id],
+    ]);
+
+    $response->assertOk();
+    $ids = collect($response->json('data.designerReviews.data'))->pluck('id')->all();
+    expect($ids)->toContain($visible->id);
+    expect($ids)->not->toContain($hidden->id);
+});
+
+it('rejects empty / over-long reasons', function () {
+    $reporter = User::factory()->client()->create();
+    $review = Review::factory()->create();
+
+    $send = fn (string $reason) => $this->actingAs($reporter, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($id: ID!, $r: String!) { reportReview(reviewId: $id, reason: $r) }',
+        'variables' => ['id' => $review->id, 'r' => $reason],
+    ]);
+
+    expect($send('')->json('errors'))->not->toBeEmpty();
+    expect($send(str_repeat('x', 201))->json('errors'))->not->toBeEmpty();
+});

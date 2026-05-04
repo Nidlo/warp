@@ -6,6 +6,7 @@ namespace App\GraphQL\Mutations;
 
 use App\Models\DesignerProfile;
 use App\Services\Media\ImageKitService;
+use App\Services\Media\MediaValidator;
 use App\Services\Profile\PortfolioService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -15,6 +16,7 @@ final readonly class AddPortfolioImage
     public function __construct(
         private PortfolioService $portfolioService,
         private ImageKitService $imageKitService,
+        private MediaValidator $validator,
     ) {}
 
     /**
@@ -24,6 +26,8 @@ final readonly class AddPortfolioImage
     public function __invoke(mixed $_, array $args): DesignerProfile
     {
         $user = Auth::user();
+
+        $this->validator->validateImage($args['file']);
 
         $result = $this->imageKitService->upload($args['file'], 'portfolio');
 

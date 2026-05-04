@@ -30,7 +30,12 @@ class FcmService
         }
 
         try {
-            $message = CloudMessage::withTarget('token', $fcmToken)
+            // CloudMessage SDK API: build a fresh message via `new()` and
+            // bind the device token via `toToken()`. The previous
+            // `CloudMessage::withTarget('token', $token)` form is from an
+            // older SDK and silently 500s in production. (BE-NIDLO-PUSH-07)
+            $message = CloudMessage::new()
+                ->toToken($fcmToken)
                 ->withNotification(Notification::create($title, $body))
                 ->withData(array_map(strval(...), $data));
 

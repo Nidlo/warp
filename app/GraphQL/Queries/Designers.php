@@ -29,7 +29,12 @@ final readonly class Designers
             'price_min' => $input['priceMin'] ?? null,
             'price_max' => $input['priceMax'] ?? null,
             'min_rating' => isset($input['minRating']) ? (float) $input['minRating'] : null,
-            'accepting_only' => $input['acceptingOnly'] ?? false,
+            // Default to filtering OUT paused designers — surfacing unavailable
+            // designers in search is confusing UX. Clients can opt in to
+            // showing paused designers via `acceptingOnly: false` (used by
+            // admin tooling and the "show paused too" toggle).
+            // (BE-NIDLO-SEARCH-07)
+            'accepting_only' => $input['acceptingOnly'] ?? true,
             'sort_by' => $input['sortBy'] ?? 'recommended',
             'lat' => isset($input['lat']) ? (float) $input['lat'] : null,
             'lng' => isset($input['lng']) ? (float) $input['lng'] : null,

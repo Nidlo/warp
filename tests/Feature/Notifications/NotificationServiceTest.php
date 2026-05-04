@@ -102,6 +102,36 @@ it('sends SMS when user is dormant and SMS enabled', function () {
     $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
 });
 
+it('sends SMS on OrderStatusChanged for a dormant client (BE-NOTIF-12)', function () {
+    // Key Ghana use case: client without the app open / installed should
+    // still get an SMS when their order's status changes. The dormancy
+    // gate (last_active_at > 30 min ago) is what triggers SMS — push
+    // alone won't reach a signed-out browser.
+    Event::fake();
+    $user = User::factory()->client()->create([
+        'phone' => '+233241000900',
+        'last_active_at' => now()->subDay(), // dormant
+        'notification_preferences' => null,  // defaults: push + sms enabled
+    ]);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldReceive('send')
+        ->once()
+        ->with('+233241000900', Mockery::on(fn ($msg) => str_contains($msg, 'Nidlo:')
+            && str_contains((string) $msg, 'Order Sewing')
+        ));
+
+    $fcm = Mockery::mock(FcmService::class)->shouldIgnoreMissing();
+
+    $service = new NotificationService($fcm, $sms);
+    $service->send(
+        $user,
+        NotificationType::OrderStatusChanged,
+        'Order Sewing',
+        'Your order is now being sewn.',
+    );
+});
+
 it('does not send SMS when user is active', function () {
     Event::fake();
     $user = User::factory()->client()->create([

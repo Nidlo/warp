@@ -52,8 +52,8 @@ class OtpService
 
         $code = $this->generateCode();
 
-        // Store OTP in Redis
-        Redis::setex($this->otpKey($phone), self::OTP_TTL, $code);
+        // Store hashed OTP — raw code never persisted; Redis compromise gives only hashes
+        Redis::setex($this->otpKey($phone), self::OTP_TTL, hash('sha256', $code));
 
         // Increment rate limit counter
         $this->incrementRequestCount($phone);
@@ -61,7 +61,7 @@ class OtpService
         // Send SMS
         $sent = $this->smsService->send(
             $phone,
-            "Your StitchHub verification code is: {$code}. It expires in 5 minutes."
+            "Your Nidlo verification code is: {$code}. It expires in 5 minutes."
         );
 
         if (! $sent) {
@@ -105,7 +105,7 @@ class OtpService
             ];
         }
 
-        if (! hash_equals((string) $storedCode, $code)) {
+        if (! hash_equals((string) $storedCode, hash('sha256', $code))) {
             $lockedOut = $this->incrementFailedAttempts($phone);
 
             if ($lockedOut) {
@@ -184,8 +184,17 @@ class OtpService
     private function incrementFailedAttempts(string $phone): bool
     {
         $key = $this->failedKey($phone);
-        $attempts = (int) Redis::incr($key);
-        Redis::expire($key, self::LOCKOUT_DURATION);
+
+        // Atomic INCR + conditional EXPIRE: sets TTL only on first increment so the
+        // window isn't reset by concurrent wrong-code requests (Lua runs atomically).
+        $lua = <<<'LUA'
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+LUA;
+        $attempts = (int) Redis::eval($lua, 1, $key, (string) self::LOCKOUT_DURATION);
 
         if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
             Redis::setex($this->lockoutKey($phone), self::LOCKOUT_DURATION, '1');

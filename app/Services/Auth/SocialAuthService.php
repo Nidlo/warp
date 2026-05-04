@@ -62,6 +62,13 @@ class SocialAuthService
                 }
             }
 
+            // `sub` is the canonical Google user id — refuse to mint a Nidlo
+            // account if it's missing rather than letting `null` propagate
+            // and become an empty `google_id`. (BE-NIDLO-AUTH-16)
+            if (! isset($data['sub']) || $data['sub'] === '') {
+                throw new Error('Invalid Google token payload.');
+            }
+
             // Google provides given_name/family_name; fall back to splitting name
             $firstName = $data['given_name'] ?? null;
             $lastName = $data['family_name'] ?? null;
@@ -73,7 +80,7 @@ class SocialAuthService
             }
 
             return [
-                'id' => $data['sub'],
+                'id' => (string) $data['sub'],
                 'email' => $data['email'] ?? null,
                 'first_name' => $firstName,
                 'last_name' => $lastName,

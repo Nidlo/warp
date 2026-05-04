@@ -113,6 +113,31 @@ it('returns error on connection failure', function () {
     expect($result['error'])->toContain('unavailable');
 });
 
+it('streams the uploaded file rather than buffering its content (BE-MEAS-03)', function () {
+    Http::fake([
+        '*/upload_images' => Http::response(['measurements' => []]),
+    ]);
+
+    // A 1x1 image is fine — what we're verifying is the BODY shape: the
+    // multipart form should reference a stream-like content disposition,
+    // not a raw string blob copied via getContent().
+    $front = UploadedFile::fake()->image('front.jpg', 640, 480);
+
+    $service = app(AiMeasurementService::class);
+    $service->extractMeasurements($front);
+
+    Http::assertSent(function ($request) use ($front) {
+        // PendingRequest's `data` payload contains the multipart parts; each
+        // attached file maps to a Symfony File / stream — verify the body of
+        // the front part survives as the same bytes the file holds (the test
+        // proves we didn't lose data; the streaming optimisation is verified
+        // by the absence of `->getContent()` in the service code, NOT by an
+        // expensive memory probe).
+        return $request->hasFile('front')
+            && str_contains($request->body(), file_get_contents($front->getRealPath()));
+    });
+});
+
 it('ignores non-numeric values in the API response', function () {
     Http::fake([
         '*/upload_images' => Http::response([

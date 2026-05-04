@@ -28,11 +28,14 @@ class Payment extends Model
         'method',
         'status',
         'reference',
+        'idempotency_key',
         'provider',
         'provider_reference',
         'provider_status',
         'session_id',
         'paid_at',
+        'refunded_at',
+        'refund_reason',
         'metadata',
     ];
 
@@ -48,6 +51,7 @@ class Payment extends Model
             'status' => PaymentStatus::class,
             'provider' => PaymentProvider::class,
             'paid_at' => 'datetime',
+            'refunded_at' => 'datetime',
             'metadata' => 'array',
         ];
     }

@@ -20,9 +20,12 @@ class AuthService
     /**
      * Find or create a user by phone number after OTP verification.
      *
+     * @param  string|null  $invitationToken  Curated-beta invite token consumed
+     *                                        on first signup. No-op for existing users — invites are first-tap only.
+     *                                        (BE-NIDLO-AUTH-21)
      * @return array{user: User, is_new: bool}
      */
-    public function findOrCreateByPhone(string $phone): array
+    public function findOrCreateByPhone(string $phone, ?string $invitationToken = null): array
     {
         $phone = PhoneValidationService::normalize($phone);
 
@@ -40,13 +43,16 @@ class AuthService
             return ['user' => $user, 'is_new' => false];
         }
 
-        $user = DB::transaction(function () use ($phone) {
+        $user = DB::transaction(function () use ($phone, $invitationToken) {
             $newUser = User::create([
                 'phone' => $phone,
                 'country_code' => $this->phoneValidation->detectCountry($phone),
                 'phone_verified_at' => now(),
                 'is_verified' => true,
                 'last_active_at' => now(),
+                'terms_accepted_at' => now(),
+                'terms_accepted_version' => config('legal.terms_version'),
+                'invitation_token' => $invitationToken,
             ]);
 
             $this->linkOrdersByPhone($newUser);
@@ -60,6 +66,8 @@ class AuthService
     /**
      * Find or create a user from a social provider (Google/Apple).
      *
+     * @param  string|null  $invitationToken  Curated-beta invite token consumed
+     *                                        on first signup. No-op for existing users. (BE-NIDLO-AUTH-21)
      * @return array{user: User, is_new: bool}
      */
     public function findOrCreateBySocialProvider(
@@ -68,6 +76,7 @@ class AuthService
         ?string $email,
         ?string $firstName,
         ?string $lastName,
+        ?string $invitationToken = null,
     ): array {
         $providerColumn = match ($provider) {
             'google' => 'google_id',
@@ -106,6 +115,9 @@ class AuthService
             'email_verified_at' => $email ? now() : null,
             'is_verified' => true,
             'last_active_at' => now(),
+            'terms_accepted_at' => now(),
+            'terms_accepted_version' => config('legal.terms_version'),
+            'invitation_token' => $invitationToken,
         ]));
 
         return ['user' => $user, 'is_new' => true];
@@ -134,12 +146,24 @@ class AuthService
 
     /**
      * Mark the user as onboarded (idempotent).
+     *
+     * Also re-stamps the current terms version. The frontend gates this
+     * mutation behind a T&C checkbox on the final onboarding step, so the
+     * call itself is the user's explicit acceptance of the live version
+     * (which may have changed between signup and onboarding completion).
      */
     public function completeOnboarding(User $user): User
     {
+        $fields = [
+            'terms_accepted_at' => now(),
+            'terms_accepted_version' => config('legal.terms_version'),
+        ];
+
         if ($user->onboarded_at === null) {
-            $user->update(['onboarded_at' => now()]);
+            $fields['onboarded_at'] = now();
         }
+
+        $user->update($fields);
 
         return $user->refresh();
     }
@@ -181,6 +205,33 @@ class AuthService
         // Invalidate the current session
         Session::invalidate();
         Session::regenerateToken();
+    }
+
+    /**
+     * Sign the user out of every device. Revokes all Sanctum personal access
+     * tokens AND deletes every session row owned by the user, so cookie-based
+     * SPA sessions on other devices invalidate at their next request.
+     *
+     * Returns the number of sessions deleted (excludes the current one, which
+     * is also wiped — the count is purely informational).
+     */
+    public function signOutAllDevices(User $user): int
+    {
+        $user->tokens()->delete();
+
+        // The `database` session driver stores rows keyed by `user_id`.
+        // Deleting them invalidates every browser session this user holds —
+        // including the current one, which then re-asserts via
+        // `EnsureFrontendRequestsAreStateful` and gets bounced to /auth/phone
+        // on the next request.
+        $sessionsDeleted = DB::table('sessions')
+            ->where('user_id', $user->id)
+            ->delete();
+
+        Session::invalidate();
+        Session::regenerateToken();
+
+        return $sessionsDeleted;
     }
 
     /**

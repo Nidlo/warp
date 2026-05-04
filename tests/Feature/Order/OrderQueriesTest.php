@@ -164,3 +164,98 @@ it('requires authentication for order queries', function () {
     $response->assertOk();
     expect($response->json('errors'))->not->toBeNull();
 });
+
+// ─── N+1 regression: payments + externalPayments eager loads (BE-SEARCH-08) ───
+
+/**
+ * Helper to count actual SELECT queries fired during a closure. The
+ * paymentSummary accessor on Order touches `payments` + `externalPayments`,
+ * so without eager loading every order in the response triggers two extra
+ * SELECTs. We measure that by comparing query count vs row count.
+ */
+function withQueryLog(callable $fn): array
+{
+    \DB::flushQueryLog();
+    \DB::enableQueryLog();
+    try {
+        $fn();
+
+        return \DB::getQueryLog();
+    } finally {
+        \DB::disableQueryLog();
+    }
+}
+
+it('myOrders does not N+1 on payments / externalPayments (BE-SEARCH-08)', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    // 5 orders, each with multiple payments to make sure the eager-load
+    // is collapsing to two queries no matter the count.
+    $orders = Order::factory()
+        ->count(5)
+        ->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
+    foreach ($orders as $o) {
+        \App\Models\Payment::factory()->count(2)->create([
+            'order_id' => $o->id,
+            'payer_id' => $client->id,
+        ]);
+    }
+
+    $log = withQueryLog(function () use ($client) {
+        $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+            'query' => '
+                query {
+                    myOrders {
+                        data { id paymentSummary { depositOwed balanceOwed totalPaid } }
+                    }
+                }
+            ',
+        ]);
+        $response->assertOk();
+    });
+
+    // Tally only the SELECTs against payments / external_payments — those
+    // are the relations paymentSummary depends on. With proper eager
+    // loading: exactly two queries (one per relation) regardless of how
+    // many orders are in the result set.
+    $paymentsSelects = array_filter($log, fn ($q) => str_contains($q['query'], 'from "payments"'));
+    $externalPaymentsSelects = array_filter($log, fn ($q) => str_contains($q['query'], 'from "external_payments"'));
+
+    expect(count($paymentsSelects))->toBeLessThanOrEqual(1);
+    expect(count($externalPaymentsSelects))->toBeLessThanOrEqual(1);
+});
+
+it('order(id:) does not N+1 on payments / externalPayments via paymentSummary', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
+    \App\Models\Payment::factory()->count(3)->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+    ]);
+
+    $log = withQueryLog(function () use ($client, $order) {
+        $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+            'query' => '
+                query ($id: ID!) {
+                    order(id: $id) {
+                        id paymentSummary { depositOwed balanceOwed totalPaid }
+                    }
+                }
+            ',
+            'variables' => ['id' => $order->id],
+        ]);
+        $response->assertOk();
+        $response->assertJsonMissingPath('errors');
+    });
+
+    $paymentsSelects = array_filter($log, fn ($q) => str_contains($q['query'], 'from "payments"'));
+    $externalPaymentsSelects = array_filter($log, fn ($q) => str_contains($q['query'], 'from "external_payments"'));
+
+    // Single order detail = single SELECT per relation, no fan-out.
+    expect(count($paymentsSelects))->toBeLessThanOrEqual(1);
+    expect(count($externalPaymentsSelects))->toBeLessThanOrEqual(1);
+});

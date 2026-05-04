@@ -42,15 +42,23 @@ it('normalizes Ghana phone numbers', function () {
 });
 
 it('verifies a valid OTP', function () {
+    $capturedCode = null;
+
     $smsService = Mockery::mock(SmsService::class);
-    $smsService->shouldReceive('send')->once()->andReturn(true);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
 
     $otpService = new OtpService($smsService);
     $otpService->requestOtp('+233241234567');
 
-    $code = Redis::get('otp:+233241234567');
-
-    $result = $otpService->verifyOtp('+233241234567', (string) $code);
+    $result = $otpService->verifyOtp('+233241234567', (string) $capturedCode);
 
     expect($result['success'])->toBeTrue();
     expect($result['message'])->toBe('Phone verified successfully.');

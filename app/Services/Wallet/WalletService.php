@@ -50,6 +50,11 @@ class WalletService
     /**
      * Add a new wallet account (MoMo payout destination) for a user.
      * Does NOT verify — call verifyWallet() separately after designer confirmation.
+     *
+     * The supplied $accountName is IGNORED. The authoritative holder name
+     * comes from Paystack's Bank Resolve API; relying on the client value
+     * would let a designer point payouts at any phone with a fabricated
+     * holder name, draining funds on the next instant payout.
      */
     public function addWallet(
         User $user,
@@ -70,10 +75,12 @@ class WalletService
             ]);
         }
 
+        $resolved = $this->resolveMomoAccount($accountNumber, $network);
+
         return $user->walletAccounts()->create([
             'type' => $type,
-            'account_number' => $accountNumber,
-            'account_name' => $accountName,
+            'account_number' => $resolved['account_number'],
+            'account_name' => $resolved['account_name'],
             'bank_code' => $network->paystackBankCode(),
             'network' => $network,
             'is_primary' => false,

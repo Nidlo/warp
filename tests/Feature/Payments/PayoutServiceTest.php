@@ -64,13 +64,13 @@ it('processes instant payout with ledger flow when designer has wallet account',
         'provider' => PaymentProvider::Moolre,
     ]);
 
-    // Primary gateway is Paystack
-    $this->paystackMock->shouldReceive('initiateTransfer')
+    // Primary gateway is Moolre
+    $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
         ->andReturn(new GatewayResponse(
             success: true,
             message: 'Transfer initiated.',
-            provider: PaymentProvider::Paystack,
+            provider: PaymentProvider::Moolre,
             providerReference: 'TXN123',
             providerStatus: 'pending',
         ));
@@ -174,7 +174,10 @@ it('handles failed transfer gracefully with ledger reversal', function () {
         'provider' => PaymentProvider::Moolre,
     ]);
 
-    // Primary gateway (Paystack) fails — no fallback since Paystack IS the primary
+    // Primary gateway (Moolre) fails — fallback will also be tried
+    $this->moolreMock->shouldReceive('initiateTransfer')
+        ->once()
+        ->andReturn(GatewayResponse::failed(PaymentProvider::Moolre, 'Transfer failed'));
     $this->paystackMock->shouldReceive('initiateTransfer')
         ->once()
         ->andReturn(GatewayResponse::failed(PaymentProvider::Paystack, 'Transfer failed'));
@@ -236,8 +239,8 @@ it('uses wallet account details for network detection', function () {
         'provider' => PaymentProvider::Moolre,
     ]);
 
-    // Primary gateway is Paystack
-    $this->paystackMock->shouldReceive('initiateTransfer')
+    // Primary gateway is Moolre
+    $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
         ->withArgs(function (string $ref, int $amount, string $phone, string $network, string $name) {
             return $network === 'telecel' && $phone === '+233201234567' && $name === 'Kofi Mensah';
@@ -245,7 +248,7 @@ it('uses wallet account details for network detection', function () {
         ->andReturn(new GatewayResponse(
             success: true,
             message: 'Transfer initiated.',
-            provider: PaymentProvider::Paystack,
+            provider: PaymentProvider::Moolre,
             providerStatus: 'pending',
         ));
 
@@ -268,4 +271,172 @@ it('skips payout when auto_payout is disabled', function () {
 
     expect($result)->toBeNull();
     expect(Payout::count())->toBe(0);
+});
+
+// ── retryPayout edge cases (BE-NIDLO-PAYOUT-11) ──────────────────────────
+
+it('retryPayout is a no-op when payout is not failed', function () {
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    $payout = Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'status' => PayoutStatus::Success,
+    ]);
+
+    $before = $payout->reference;
+    $result = $this->payoutService->retryPayout($payout);
+
+    expect($result->reference)->toBe($before);
+    expect($result->status)->toBe(PayoutStatus::Success);
+});
+
+it('retryPayout records retry_error when designer wallet has insufficient balance', function () {
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    $designer->deposit(0); // empty wallet
+    WalletAccount::factory()->primary()->mtn()->create([
+        'user_id' => $designer->id,
+        'account_number' => '+233241234567',
+        'account_name' => 'Kofi Mensah',
+    ]);
+
+    $payout = Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'net_amount' => 22_500,
+        'status' => PayoutStatus::Failed,
+        'recipient_phone' => '+233241234567',
+        'recipient_network' => 'mtn',
+        'recipient_name' => 'Kofi Mensah',
+    ]);
+
+    $result = $this->payoutService->retryPayout($payout);
+
+    // Status stays Failed (no successful retry); metadata records why.
+    expect($result->status)->toBe(PayoutStatus::Failed);
+    expect($result->metadata['retry_error'] ?? null)->toContain('Insufficient wallet balance');
+});
+
+it('retryPayout returns the payout unchanged when no recipient phone is available', function () {
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    // No primary wallet account, no recipient_phone on the payout row.
+    $payout = Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'status' => PayoutStatus::Failed,
+        'recipient_phone' => null,
+    ]);
+
+    $before = $payout->reference;
+    $result = $this->payoutService->retryPayout($payout);
+
+    expect($result->reference)->toBe($before);
+    expect($result->status)->toBe(PayoutStatus::Failed);
+});
+
+// ── processInstantPayout net<=0 branch (BE-NIDLO-PAYOUT-12) ──────────────
+
+it('skips payout creation when calculated net is zero or negative', function () {
+    config()->set('fees.auto_payout_enabled', true);
+
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    $client = User::factory()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => 'confirmed',
+        'confirmed_price' => 100,
+    ]);
+
+    // Amount = minimum_fee = 100 pesewas. Fee gets capped to gross →
+    // net = 0 → service returns null without writing a Payout row.
+    $payment = Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 100,
+    ]);
+
+    $result = $this->payoutService->processInstantPayout($payment);
+
+    expect($result)->toBeNull();
+    expect(Payout::where('payment_id', $payment->id)->count())->toBe(0);
+});
+
+// ── markPayoutFailed edge cases (BE-NIDLO-PAYOUT-10 / BE-M15) ──────────
+
+it('markPayoutFailed is idempotent — calling on an already-failed payout is a no-op', function () {
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    $designer->deposit(50_000); // fund so a single reversal doesn't bring us to 0
+
+    $payout = Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'net_amount' => 22_500,
+        'status' => PayoutStatus::Failed,
+    ]);
+
+    $balanceBefore = $designer->balanceInt;
+    $result = $this->payoutService->markPayoutFailed($payout->reference, ['error' => 'replay']);
+
+    expect($result->status)->toBe(PayoutStatus::Failed);
+    // Crucially: the reversal does NOT fire a second time, so the wallet
+    // balance is unchanged (otherwise we'd double-credit the designer).
+    expect($designer->fresh()->balanceInt)->toBe($balanceBefore);
+});
+
+it('markPayoutFailed returns null + logs when reference does not exist', function () {
+    \Illuminate\Support\Facades\Log::spy();
+
+    $result = $this->payoutService->markPayoutFailed('PAYOUT-doesnt-exist-99999');
+
+    expect($result)->toBeNull();
+    \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
+        ->with('Payout not found for reference', \Mockery::on(fn ($ctx) => ($ctx['reference'] ?? null) === 'PAYOUT-doesnt-exist-99999'
+        ));
+});
+
+// ── forceWithdraw audit alert (BE-NIDLO-PAYOUT-10 / BE-M15) ────────────
+
+it('logs a Sentry-routable warning when forceWithdraw absorbs platform loss', function () {
+    \Illuminate\Support\Facades\Log::spy();
+
+    $designer = User::factory()->create(['phone' => '+233241234567']);
+    // Deposit less than the payout amount so forceWithdraw triggers.
+    $designer->deposit(5_000);
+    $client = User::factory()->create();
+
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => 'confirmed',
+        'confirmed_price' => 50_000,
+    ]);
+    $payment = Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25_000,
+    ]);
+    $payout = Payout::factory()->create([
+        'payment_id' => $payment->id,
+        'designer_id' => $designer->id,
+        'order_id' => $order->id,
+        'net_amount' => 22_500,
+        // Command only processes WalletPending — that's the "designer
+        // never added a wallet" status flow that triggers forceWithdraw.
+        'status' => PayoutStatus::WalletPending,
+        'created_at' => now()->subDays(2),
+    ]);
+
+    // PaymentService dependency for the command — keep the refund call
+    // a no-op so the test focuses purely on the forceWithdraw branch.
+    $paymentService = \Mockery::mock(\App\Services\Payment\PaymentService::class);
+    $paymentService->shouldReceive('initiateRefund')->andReturnUsing(function ($p) {
+        $p->status = PaymentStatus::Refunded;
+
+        return $p;
+    });
+    $this->app->instance(\App\Services\Payment\PaymentService::class, $paymentService);
+
+    \Illuminate\Support\Facades\Artisan::call('payouts:refund-unclaimed', ['--hours' => 0]);
+
+    \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')
+        ->with('Platform-absorbed loss on forceWithdraw', \Mockery::on(fn ($ctx) => ($ctx['designer_id'] ?? null) === $designer->id
+            && ($ctx['payout_id'] ?? null) === $payout->id
+            && ($ctx['platform_loss'] ?? null) === 22_500 - 5_000
+        ));
 });

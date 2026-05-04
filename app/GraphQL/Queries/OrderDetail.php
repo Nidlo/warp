@@ -14,8 +14,18 @@ final readonly class OrderDetail
      */
     public function __invoke(mixed $root, array $args): Order
     {
-        $order = Order::with(['client', 'designer', 'updates.updatedBy', 'materials', 'measurement'])
-            ->findOrFail($args['id']);
+        $order = Order::with([
+            'client',
+            'designer',
+            'updates.updatedBy',
+            'materials',
+            'measurement',
+            // BE-C8: paymentSummary computes from these — without eager
+            // loading, it issues 2 extra SELECTs every time the field is
+            // requested.
+            'payments',
+            'externalPayments',
+        ])->findOrFail($args['id']);
 
         $user = auth()->user();
 

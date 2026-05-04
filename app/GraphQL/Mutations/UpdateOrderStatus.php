@@ -6,6 +6,7 @@ namespace App\GraphQL\Mutations;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Services\Media\MediaValidator;
 use App\Services\Order\OrderService;
 use Illuminate\Validation\ValidationException;
 
@@ -13,6 +14,7 @@ final readonly class UpdateOrderStatus
 {
     public function __construct(
         private OrderService $orderService,
+        private MediaValidator $validator,
     ) {}
 
     /**
@@ -29,6 +31,12 @@ final readonly class UpdateOrderStatus
             throw ValidationException::withMessages([
                 'status' => ["Invalid status '{$input['status']}'."],
             ]);
+        }
+
+        // Mime-sniff every status-update photo before handing them to the
+        // OrderService — same gate as standalone uploads.
+        foreach ($input['photos'] ?? [] as $i => $photo) {
+            $this->validator->validateImage($photo, "photos.{$i}");
         }
 
         return $this->orderService->updateOrderStatus(

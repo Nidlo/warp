@@ -50,6 +50,7 @@ input CompleteClientOnboardingInput {
     styleNotes: String
     referralSource: String
     termsAccepted: Boolean
+    termsVersion: String
 }
 
 "Input for updating a designer profile."

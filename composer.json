@@ -9,6 +9,7 @@
         "php": "^8.2",
         "bavix/laravel-wallet": "^11.4",
         "bavix/laravel-wallet-uuid": "^3.0",
+        "filament/filament": "^3.2",
         "firebase/php-jwt": "^7.0",
         "imagekit/imagekit": "^4.0",
         "kreait/laravel-firebase": "^7.0",
@@ -72,7 +73,8 @@
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
-            "@php artisan package:discover --ansi"
+            "@php artisan package:discover --ansi",
+            "@php artisan filament:upgrade"
         ],
         "post-update-cmd": [
             "@php artisan vendor:publish --tag=laravel-assets --ansi --force"

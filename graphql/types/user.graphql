@@ -1,7 +1,7 @@
 type User {
     id: ID!
-    phone: String
-    email: String
+    phone: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@phone")
+    email: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@email")
     firstName: String @rename(attribute: "first_name")
     lastName: String @rename(attribute: "last_name")
     otherNames: String @rename(attribute: "other_names")
@@ -9,8 +9,8 @@ type User {
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
     countryCode: String @rename(attribute: "country_code")
-    locationLat: Float @rename(attribute: "location_lat")
-    locationLng: Float @rename(attribute: "location_lng")
+    locationLat: Float @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@locationLat")
+    locationLng: Float @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@locationLng")
     isVerified: Boolean! @rename(attribute: "is_verified")
     isDesigner: Boolean! @method(name: "isDesigner")
     isOnboarded: Boolean! @rename(attribute: "is_onboarded")
@@ -19,6 +19,8 @@ type User {
     emailVerifiedAt: DateTime @rename(attribute: "email_verified_at")
     onboardedAt: DateTime @rename(attribute: "onboarded_at")
     lastActiveAt: DateTime @rename(attribute: "last_active_at")
+    termsAcceptedAt: DateTime @rename(attribute: "terms_accepted_at")
+    termsAcceptedVersion: String @rename(attribute: "terms_accepted_version")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     designerProfile: DesignerProfile @hasOne

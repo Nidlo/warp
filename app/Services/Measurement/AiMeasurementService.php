@@ -40,12 +40,17 @@ class AiMeasurementService
         $url = config('services.fitscan.url');
         $timeout = (int) config('services.fitscan.timeout', 30);
 
+        // Stream the upload via fopen() rather than getContent() — `getContent()`
+        // pulls the whole file (up to 10MB per MediaValidator cap) into PHP
+        // memory, then Guzzle copies it again into its own buffer. fopen + 'rb'
+        // hands Guzzle a stream resource so the bytes flow chunked to Fitscan.
+        // (BE-NIDLO-MEAS-03 / BE-M4)
         try {
             $request = Http::timeout($timeout)
-                ->attach('front', $frontImage->getContent(), $frontImage->getClientOriginalName());
+                ->attach('front', fopen($frontImage->getRealPath(), 'rb'), $frontImage->getClientOriginalName());
 
             if ($sideImage) {
-                $request = $request->attach('left_side', $sideImage->getContent(), $sideImage->getClientOriginalName());
+                $request = $request->attach('left_side', fopen($sideImage->getRealPath(), 'rb'), $sideImage->getClientOriginalName());
             }
 
             // Height is sent as form data, not file attachment

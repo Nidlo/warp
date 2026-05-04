@@ -6,6 +6,7 @@ namespace App\GraphQL\Mutations;
 
 use App\Models\User;
 use App\Services\Media\ImageKitService;
+use App\Services\Media\MediaValidator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 
@@ -13,6 +14,7 @@ final readonly class UpdateAvatar
 {
     public function __construct(
         private ImageKitService $imageKitService,
+        private MediaValidator $validator,
     ) {}
 
     /**
@@ -22,6 +24,8 @@ final readonly class UpdateAvatar
     public function __invoke(mixed $_, array $args): User
     {
         $user = Auth::user();
+
+        $this->validator->validateImage($args['file']);
 
         $result = $this->imageKitService->upload($args['file'], 'avatars');
 

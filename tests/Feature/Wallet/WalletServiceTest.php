@@ -19,6 +19,23 @@ beforeEach(function () {
     $this->paystackMock = Mockery::mock(PaystackService::class);
     $this->app->instance(PaystackService::class, $this->paystackMock);
 
+    // addWallet() now always re-resolves the account name via Paystack
+    // before persisting (BE-C3 fix — closes the wallet-name impersonation
+    // money-out vector). The default mock makes resolution succeed; tests
+    // that exercise the failure path override this with their own
+    // shouldReceive() expectation.
+    $this->paystackMock->shouldReceive('resolveAccount')
+        ->andReturnUsing(fn (string $accountNumber, string $bankCode) => new GatewayResponse(
+            success: true,
+            message: 'Account resolved.',
+            provider: PaymentProvider::Paystack,
+            data: [
+                'account_name' => 'KWAME MENSAH',
+                'account_number' => $accountNumber,
+            ],
+        ))
+        ->byDefault();
+
     $this->walletService = app(WalletService::class);
 });
 
@@ -57,16 +74,16 @@ it('throws validation error when resolve fails', function () {
 it('adds and verifies a wallet account', function () {
     $user = User::factory()->create();
 
-    $this->paystackMock->shouldReceive('resolveAccount')->never();
-
     $wallet = $this->walletService->addAndVerifyWallet(
         user: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
-        accountName: 'KWAME MENSAH',
+        accountName: 'CLIENT-SUPPLIED IGNORED',
         network: MomoNetwork::Mtn,
     );
 
+    // The stored account_name is the value Paystack returned, not the
+    // value the client supplied — that's the whole point of BE-C3.
     expect($wallet)
         ->is_verified->toBeTrue()
         ->is_primary->toBeTrue() // First wallet auto-set as primary
@@ -75,6 +92,25 @@ it('adds and verifies a wallet account', function () {
         ->network->toBe(MomoNetwork::Mtn)
         ->bank_code->toBe('MTN');
 });
+
+it('rejects the wallet when Paystack cannot resolve the account', function () {
+    $user = User::factory()->create();
+
+    $this->paystackMock->shouldReceive('resolveAccount')
+        ->once()
+        ->andReturn(GatewayResponse::failed(
+            PaymentProvider::Paystack,
+            'Account not found',
+        ));
+
+    $this->walletService->addAndVerifyWallet(
+        user: $user,
+        type: WalletType::Momo,
+        accountNumber: '+233241234567',
+        accountName: 'KWAME MENSAH',
+        network: MomoNetwork::Mtn,
+    );
+})->throws(ValidationException::class);
 
 it('prevents duplicate wallet accounts', function () {
     $user = User::factory()->create();
@@ -141,6 +177,133 @@ it('removes a wallet account', function () {
     $this->walletService->removeWallet($wallet);
 
     expect(WalletAccount::find($wallet->id))->toBeNull();
+});
+
+// ── removeWallet pending-payout block (BE-NIDLO-WALLET-05) ────────────
+
+it('refuses to remove the only verified wallet when pending payouts exist', function () {
+    $designer = User::factory()->designer()->create();
+    \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $wallet = $this->walletService->addAndVerifyWallet(
+        user: $designer,
+        type: WalletType::Momo,
+        accountNumber: '+233241234567',
+        accountName: 'KWAME MENSAH',
+        network: MomoNetwork::Mtn,
+    );
+
+    // A confirmed order with a pending payout — exactly the situation
+    // the audit asks us to guard against (designer can't yank the only
+    // wallet while money is in flight to it).
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+    \App\Models\Payout::factory()->create([
+        'order_id' => $order->id,
+        'designer_id' => $designer->id,
+        'status' => 'pending',
+    ]);
+
+    expect(fn () => $this->walletService->removeWallet($wallet))
+        ->toThrow(\Illuminate\Validation\ValidationException::class);
+
+    // Wallet still exists.
+    expect(WalletAccount::find($wallet->id))->not->toBeNull();
+});
+
+it('also blocks for processing + wallet_pending payout statuses', function (string $status) {
+    $designer = User::factory()->designer()->create();
+    \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $wallet = $this->walletService->addAndVerifyWallet(
+        user: $designer,
+        type: WalletType::Momo,
+        accountNumber: '+233241234567',
+        accountName: 'KWAME MENSAH',
+        network: MomoNetwork::Mtn,
+    );
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+    \App\Models\Payout::factory()->create([
+        'order_id' => $order->id,
+        'designer_id' => $designer->id,
+        'status' => $status,
+    ]);
+
+    expect(fn () => $this->walletService->removeWallet($wallet))
+        ->toThrow(\Illuminate\Validation\ValidationException::class);
+})->with(['processing', 'wallet_pending']);
+
+it('allows removing the only verified wallet when payouts are all settled', function () {
+    $designer = User::factory()->designer()->create();
+    \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $wallet = $this->walletService->addAndVerifyWallet(
+        user: $designer,
+        type: WalletType::Momo,
+        accountNumber: '+233241234567',
+        accountName: 'KWAME MENSAH',
+        network: MomoNetwork::Mtn,
+    );
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+    // Past payouts, both terminal statuses — no block.
+    \App\Models\Payout::factory()->create([
+        'order_id' => $order->id,
+        'designer_id' => $designer->id,
+        'status' => 'success',
+    ]);
+    \App\Models\Payout::factory()->create([
+        'order_id' => $order->id,
+        'designer_id' => $designer->id,
+        'status' => 'failed',
+    ]);
+
+    $this->walletService->removeWallet($wallet);
+    expect(WalletAccount::find($wallet->id))->toBeNull();
+});
+
+it('allows removing a non-only wallet even with pending payouts (other verified wallet remains)', function () {
+    $designer = User::factory()->designer()->create();
+    \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $primary = $this->walletService->addAndVerifyWallet(
+        user: $designer,
+        type: WalletType::Momo,
+        accountNumber: '+233241234567',
+        accountName: 'First',
+        network: MomoNetwork::Mtn,
+    );
+    $secondary = $this->walletService->addAndVerifyWallet(
+        user: $designer,
+        type: WalletType::Momo,
+        accountNumber: '+233201234567',
+        accountName: 'Second',
+        network: MomoNetwork::Telecel,
+    );
+
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+    \App\Models\Payout::factory()->create([
+        'order_id' => $order->id,
+        'designer_id' => $designer->id,
+        'status' => 'pending',
+    ]);
+
+    // Removing the secondary wallet is fine — primary is still verified.
+    $this->walletService->removeWallet($secondary);
+    expect(WalletAccount::find($secondary->id))->toBeNull();
+    expect(WalletAccount::find($primary->id))->not->toBeNull();
 });
 
 it('promotes another wallet when primary is removed', function () {

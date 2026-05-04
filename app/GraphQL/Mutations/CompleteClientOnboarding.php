@@ -51,6 +51,7 @@ final readonly class CompleteClientOnboarding
 
             if (! empty($input['termsAccepted'])) {
                 $userFields['terms_accepted_at'] = now();
+                $userFields['terms_accepted_version'] = $input['termsVersion'] ?? config('legal.terms_version');
             }
 
             if ($userFields !== []) {

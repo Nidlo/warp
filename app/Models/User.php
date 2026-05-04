@@ -7,6 +7,9 @@ namespace App\Models;
 use App\Enums\NotificationType;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Models\Contracts\HasName;
+use Filament\Panel;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,10 +19,11 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
+use Spatie\Permission\Traits\HasRoles;
 
-class User extends Authenticatable implements Wallet
+class User extends Authenticatable implements FilamentUser, HasName, Wallet
 {
-    use HasApiTokens, HasFactory, HasUuids, HasWallet, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Notifiable, SoftDeletes;
 
     protected $fillable = [
         'phone',
@@ -44,12 +48,14 @@ class User extends Authenticatable implements Wallet
         'trust_level',
         'referral_source',
         'referral_code',
+        'invitation_token',
         'phone_verified_at',
         'email_verified_at',
         'onboarded_at',
         'last_active_at',
         'deactivated_at',
         'terms_accepted_at',
+        'terms_accepted_version',
         'fcm_token',
         'notification_preferences',
         'quiet_hours_start',
@@ -82,18 +88,21 @@ class User extends Authenticatable implements Wallet
     }
 
     /**
-     * Get the user's full name (first + other + last).
+     * Get the user's full name. Composes first + other_names + last in the
+     * Ghanaian convention where `other_names` slots between given and family
+     * names. Trims each part so stray whitespace from form input doesn't
+     * propagate into greetings / receipts / push titles. Returns `null` only
+     * when every name part is empty after trimming. (BE-NIDLO-PROFILE-06 / BE-M17)
      */
     protected function fullName(): Attribute
     {
         return Attribute::get(function (): ?string {
-            $parts = array_filter([
-                $this->first_name,
-                $this->other_names,
-                $this->last_name,
-            ]);
+            $parts = array_filter(array_map(
+                fn (?string $part) => $part === null ? '' : trim($part),
+                [$this->first_name, $this->other_names, $this->last_name],
+            ), fn (string $part) => $part !== '');
 
-            return count($parts) > 0 ? implode(' ', $parts) : null;
+            return $parts === [] ? null : implode(' ', $parts);
         });
     }
 
@@ -163,6 +172,16 @@ class User extends Authenticatable implements Wallet
     }
 
     // ── Helpers ────────────────────────────────────────────────
+
+    public function canAccessPanel(Panel $panel): bool
+    {
+        return $this->hasRole(['super-admin', 'support', 'finance', 'moderator']);
+    }
+
+    public function getFilamentName(): string
+    {
+        return $this->full_name ?? $this->email ?? $this->phone ?? (string) $this->id;
+    }
 
     public function isDesigner(): bool
     {

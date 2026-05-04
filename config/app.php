@@ -123,4 +123,18 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Fallback customer email domain
+    |--------------------------------------------------------------------------
+    | Some payment gateways (Moolre, Paystack) require a non-empty email on
+    | every transaction. When a phone-only customer transacts we synthesize
+    | "{phone}@{this domain}". Default uses RFC 6761 `.invalid` so the
+    | address never resolves to a real mailbox even if it leaks. Override
+    | via env once the production domain is finalised.
+    |
+    | (BE-NIDLO-PAY-12 / BE-M8)
+    */
+    'fallback_customer_email_domain' => env('FALLBACK_CUSTOMER_EMAIL_DOMAIN', 'customers.invalid'),
+
 ];

@@ -16,7 +16,9 @@ final class Cities
      */
     public function __invoke(mixed $_, array $args): Collection
     {
-        $query = City::orderBy('name');
+        // Hide pending (user-suggested, not yet admin-approved) entries
+        // from the default location dropdown. (BE-NIDLO-LOOKUP-08)
+        $query = City::approved()->orderBy('name');
 
         if (! empty($args['countryCode'])) {
             $query->where('country_code', $args['countryCode']);

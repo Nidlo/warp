@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\Auth;
 
 final readonly class MyNotificationPreferences
 {
+    /**
+     * @return array<string, mixed>
+     */
     public function __invoke(mixed $root, array $args): array
     {
         /** @var User $user */
@@ -31,6 +34,15 @@ final readonly class MyNotificationPreferences
                     : in_array('sms', $defaults, true),
             ];
         }
+
+        // Quiet-hours window (nullable). Format the `time` columns as `HH:MM`
+        // so the FE can compare against `Date.now()` directly.
+        $result['quietHoursStart'] = $user->quiet_hours_start
+            ? substr((string) $user->quiet_hours_start, 0, 5)
+            : null;
+        $result['quietHoursEnd'] = $user->quiet_hours_end
+            ? substr((string) $user->quiet_hours_end, 0, 5)
+            : null;
 
         return $result;
     }

@@ -21,6 +21,15 @@ class PaystackWebhookController extends Controller
 
     public function __invoke(Request $request): JsonResponse
     {
+        if (! $request->isJson()) {
+            Log::warning('Paystack webhook: non-JSON content-type rejected', [
+                'ip' => $request->ip(),
+                'content_type' => $request->header('Content-Type'),
+            ]);
+
+            return response()->json(['error' => 'Content-Type must be application/json'], 400);
+        }
+
         $payload = $request->getContent();
         $signature = (string) $request->header('X-Paystack-Signature', '');
 

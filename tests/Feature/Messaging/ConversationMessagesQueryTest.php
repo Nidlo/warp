@@ -162,3 +162,24 @@ it('uses default page size of 50', function () use ($messagesQuery) {
     expect($data['data'])->toHaveCount(3)
         ->and($data['hasMore'])->toBeFalse();
 });
+
+it('Conversation::messages relation has no default ordering (BE-MSG-06)', function () {
+    // Per BE-NIDLO-MSG-06 / BE-M20: the relation must NOT bake-in DESC —
+    // resolvers and services apply their own ordering. Consumers wanting
+    // chronological iteration (e.g. exports) get it by passing orderBy ASC.
+    [, , $conversation] = createConversationWithMessages(4);
+
+    $messagesAsc = $conversation->messages()->orderBy('created_at')->get();
+    $messagesDesc = $conversation->messages()->orderByDesc('created_at')->get();
+
+    $ascTimes = $messagesAsc->pluck('created_at')->map(fn ($d) => $d->timestamp)->all();
+    $descTimes = $messagesDesc->pluck('created_at')->map(fn ($d) => $d->timestamp)->all();
+
+    // Both directions work cleanly — proves no DESC is baked in.
+    expect($ascTimes)->toBe(array_values(array_reverse($descTimes)));
+
+    // Defensively: ASC must actually be ascending.
+    $sorted = $ascTimes;
+    sort($sorted);
+    expect($ascTimes)->toBe($sorted);
+});

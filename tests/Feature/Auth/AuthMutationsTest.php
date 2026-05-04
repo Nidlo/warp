@@ -66,14 +66,22 @@ it('rejects invalid phone numbers', function () {
 });
 
 it('verifies OTP and returns auth payload with new user', function () {
+    $capturedCode = null;
+
     $smsService = Mockery::mock(SmsService::class);
-    $smsService->shouldReceive('send')->once()->andReturn(true);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
 
-    // Request OTP first
     $otpService = app(OtpService::class);
     $otpService->requestOtp('+233241234567');
-    $code = Redis::get('otp:+233241234567');
 
     $response = $this->postJson('/graphql', [
         'query' => '
@@ -90,7 +98,7 @@ it('verifies OTP and returns auth payload with new user', function () {
         ',
         'variables' => [
             'phone' => '+233241234567',
-            'code' => (string) $code,
+            'code' => (string) $capturedCode,
         ],
     ]);
 
@@ -105,8 +113,18 @@ it('verifies OTP and returns auth payload with new user', function () {
 });
 
 it('verifies OTP for existing user returns isNew false', function () {
+    $capturedCode = null;
+
     $smsService = Mockery::mock(SmsService::class);
-    $smsService->shouldReceive('send')->once()->andReturn(true);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
 
     User::create([
@@ -117,7 +135,6 @@ it('verifies OTP for existing user returns isNew false', function () {
 
     $otpService = app(OtpService::class);
     $otpService->requestOtp('+233241234567');
-    $code = Redis::get('otp:+233241234567');
 
     $response = $this->postJson('/graphql', [
         'query' => '
@@ -130,7 +147,7 @@ it('verifies OTP for existing user returns isNew false', function () {
         ',
         'variables' => [
             'phone' => '+233241234567',
-            'code' => (string) $code,
+            'code' => (string) $capturedCode,
         ],
     ]);
 
@@ -306,4 +323,171 @@ it('logs out and revokes all tokens', function () {
     $response->assertOk();
     expect($response->json('data.logout'))->toBeTrue();
     expect($user->tokens()->count())->toBe(0);
+});
+
+it('signs out of all devices — revokes every token and deletes every session row', function () {
+    $user = User::create([
+        'phone' => '+233241234568',
+        'is_verified' => true,
+    ]);
+
+    // Simulate three logged-in devices: three Sanctum tokens + three session rows.
+    $user->createToken('phone');
+    $user->createToken('tablet');
+    $user->createToken('laptop');
+    expect($user->tokens()->count())->toBe(3);
+
+    \DB::table('sessions')->insert([
+        ['id' => 'sess-phone', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
+        ['id' => 'sess-tablet', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
+        ['id' => 'sess-laptop', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
+    ]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation {
+                signOutAllDevices
+            }
+        ',
+    ]);
+
+    $response->assertOk();
+    expect($response->json('data.signOutAllDevices'))->toBeTrue();
+    expect($user->tokens()->count())->toBe(0);
+    expect(\DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+});
+
+it('signOutAllDevices does not affect other users sessions', function () {
+    $alice = User::create(['phone' => '+233241000001', 'is_verified' => true]);
+    $bob = User::create(['phone' => '+233241000002', 'is_verified' => true]);
+
+    \DB::table('sessions')->insert([
+        ['id' => 'sess-alice', 'user_id' => $alice->id, 'payload' => '', 'last_activity' => now()->timestamp],
+        ['id' => 'sess-bob', 'user_id' => $bob->id, 'payload' => '', 'last_activity' => now()->timestamp],
+    ]);
+
+    $response = $this->actingAs($alice, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation { signOutAllDevices }',
+    ]);
+
+    $response->assertOk();
+    expect(\DB::table('sessions')->where('user_id', $alice->id)->count())->toBe(0);
+    // Bob's session is intact.
+    expect(\DB::table('sessions')->where('user_id', $bob->id)->count())->toBe(1);
+});
+
+// ─── T&C version capture (BE-NIDLO-AUTH-03 + AUTH-20) ────────────────────────
+
+it('stamps the current terms version on phone-OTP signup', function () {
+    config()->set('legal.terms_version', '2026-05-03');
+
+    $authService = app(\App\Services\Auth\AuthService::class);
+    $result = $authService->findOrCreateByPhone('+233241234599');
+
+    expect($result['is_new'])->toBeTrue();
+    expect($result['user']->terms_accepted_version)->toBe('2026-05-03');
+    expect($result['user']->terms_accepted_at)->not()->toBeNull();
+});
+
+it('does NOT reset terms_accepted_version on returning phone login', function () {
+    config()->set('legal.terms_version', '2099-01-01');
+
+    User::create([
+        'phone' => '+233241234600',
+        'is_verified' => true,
+        'terms_accepted_at' => now()->subYear(),
+        'terms_accepted_version' => '2024-01-01',
+    ]);
+
+    $authService = app(\App\Services\Auth\AuthService::class);
+    $result = $authService->findOrCreateByPhone('+233241234600');
+
+    expect($result['is_new'])->toBeFalse();
+    // Existing acceptance stays — the FE is responsible for prompting re-accept.
+    expect($result['user']->terms_accepted_version)->toBe('2024-01-01');
+});
+
+it('stamps the current terms version on social signup', function () {
+    config()->set('legal.terms_version', '2026-05-03');
+
+    $authService = app(\App\Services\Auth\AuthService::class);
+    $result = $authService->findOrCreateBySocialProvider(
+        provider: 'google',
+        providerId: 'google-sub-12345',
+        email: 'newuser@example.com',
+        firstName: 'Ama',
+        lastName: 'Owusu',
+    );
+
+    expect($result['is_new'])->toBeTrue();
+    expect($result['user']->terms_accepted_version)->toBe('2026-05-03');
+    expect($result['user']->terms_accepted_at)->not()->toBeNull();
+});
+
+// ─── Invitation token capture (BE-NIDLO-AUTH-21) ────────────────────────
+
+it('stamps invitation_token on phone signup when supplied', function () {
+    $token = 'INVITE-2026-COHORT-A';
+    $service = app(\App\Services\Auth\AuthService::class);
+    $result = $service->findOrCreateByPhone('+233241234600', $token);
+
+    expect($result['is_new'])->toBeTrue();
+    expect($result['user']->invitation_token)->toBe($token);
+});
+
+it('does NOT overwrite invitation_token on a returning phone login', function () {
+    User::create([
+        'phone' => '+233241234601',
+        'is_verified' => true,
+        'invitation_token' => 'ORIGINAL-INVITE',
+    ]);
+
+    $service = app(\App\Services\Auth\AuthService::class);
+    $result = $service->findOrCreateByPhone('+233241234601', 'NEW-INVITE');
+
+    expect($result['is_new'])->toBeFalse();
+    // Invites are first-tap only; a returning user keeps the original.
+    expect($result['user']->invitation_token)->toBe('ORIGINAL-INVITE');
+});
+
+it('stamps invitation_token on social signup when supplied', function () {
+    $service = app(\App\Services\Auth\AuthService::class);
+    $result = $service->findOrCreateBySocialProvider(
+        provider: 'google',
+        providerId: 'google-sub-invite-1',
+        email: 'invitee@example.com',
+        firstName: 'Ama',
+        lastName: 'Owusu',
+        invitationToken: 'INVITE-DESIGNER-COHORT',
+    );
+
+    expect($result['is_new'])->toBeTrue();
+    expect($result['user']->invitation_token)->toBe('INVITE-DESIGNER-COHORT');
+});
+
+it('null invitationToken on signup leaves the column null', function () {
+    $service = app(\App\Services\Auth\AuthService::class);
+    $result = $service->findOrCreateByPhone('+233241234602');
+
+    expect($result['user']->invitation_token)->toBeNull();
+});
+
+it('completeOnboarding re-stamps the current terms version', function () {
+    config()->set('legal.terms_version', '2026-06-01');
+
+    // User signed up months ago on a stale T&C version.
+    $user = User::create([
+        'phone' => '+233241234601',
+        'is_verified' => true,
+        'terms_accepted_at' => now()->subMonths(2),
+        'terms_accepted_version' => '2026-03-15',
+    ]);
+
+    $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation { completeOnboarding { id isOnboarded } }',
+    ])->assertOk()->assertJsonMissingPath('errors');
+
+    $user->refresh();
+    expect($user->terms_accepted_version)->toBe('2026-06-01');
+    expect($user->onboarded_at)->not()->toBeNull();
 });

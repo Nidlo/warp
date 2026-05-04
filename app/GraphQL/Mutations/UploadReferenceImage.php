@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Services\Media\ImageKitService;
+use App\Services\Media\MediaValidator;
 use Illuminate\Http\UploadedFile;
 
 final readonly class UploadReferenceImage
 {
     public function __construct(
         private ImageKitService $imageKitService,
+        private MediaValidator $validator,
     ) {}
 
     /**
@@ -21,6 +23,8 @@ final readonly class UploadReferenceImage
      */
     public function __invoke(mixed $root, array $args): array
     {
+        $this->validator->validateImage($args['file']);
+
         $result = $this->imageKitService->upload($args['file'], 'references');
 
         return [

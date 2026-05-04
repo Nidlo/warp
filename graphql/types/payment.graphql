@@ -12,6 +12,10 @@ type PaymentType {
     providerReference: String @rename(attribute: "provider_reference")
     providerStatus: String @rename(attribute: "provider_status")
     paidAt: DateTime @rename(attribute: "paid_at")
+    "Set when the payment is refunded; null otherwise."
+    refundedAt: DateTime @rename(attribute: "refunded_at")
+    "Optional human reason recorded when the refund was issued (admin / cron)."
+    refundReason: String @rename(attribute: "refund_reason")
     createdAt: DateTime! @rename(attribute: "created_at")
     order: OrderType! @belongsTo
     payer: User! @belongsTo

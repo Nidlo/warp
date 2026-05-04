@@ -22,6 +22,9 @@ class Review extends Model
         'photos',
         'designer_response',
         'designer_responded_at',
+        'report_count',
+        'hidden_at',
+        'hide_reason',
     ];
 
     protected function casts(): array
@@ -30,7 +33,19 @@ class Review extends Model
             'rating' => 'integer',
             'photos' => 'array',
             'designer_responded_at' => 'datetime',
+            'hidden_at' => 'datetime',
+            'report_count' => 'integer',
         ];
+    }
+
+    /**
+     * Visible-to-public scope. Hidden reviews (auto-thresholded or
+     * admin-actioned) drop from designer-profile listings until an admin
+     * restores or confirms. (BE-NIDLO-REVIEW-07)
+     */
+    public function scopeVisible(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereNull('hidden_at');
     }
 
     // ── Relationships ──────────────────────────────────────────

@@ -5,15 +5,46 @@ declare(strict_types=1);
 use App\Models\Conversation;
 use App\Models\Order;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Cache;
 
-Broadcast::channel('App.Models.User.{id}', function ($user, $id) {
-    return (int) $user->id === (int) $id;
+/**
+ * Channel-auth participants are cached for 60s. Each Reverb subscribe is
+ * a separate HTTP request to `/broadcasting/auth`, and a typical page
+ * (chat list + order tabs) fires 20+ subscribes — without caching, that's
+ * 20+ DB roundtrips per page render. We cache only the participant
+ * tuple `[client_id, designer_id]`, not the full model, so:
+ *   - the cache value is two UUIDs (~80 bytes), trivially cheap
+ *   - participant changes (rare on conversations, never on orders) take
+ *     effect within 60s — acceptable for private beta
+ *   - admin tooling flipping participants invalidates by deleting the key
+ * (BE-NIDLO-RT-04 / BE-H12)
+ */
+if (! defined('CHANNEL_AUTH_CACHE_TTL')) {
+    define('CHANNEL_AUTH_CACHE_TTL', 60);
+}
+
+Broadcast::channel('App.Models.User.{id}', function ($user, string $id) {
+    return $user->id === $id;
 });
 
 Broadcast::channel('conversation.{conversationId}', function ($user, string $conversationId) {
-    $conversation = Conversation::find($conversationId);
+    $participants = Cache::remember(
+        "conv-auth:{$conversationId}",
+        CHANNEL_AUTH_CACHE_TTL,
+        function () use ($conversationId) {
+            $row = Conversation::query()
+                ->select(['id', 'client_id', 'designer_id'])
+                ->find($conversationId);
 
-    return $conversation?->isParticipant($user) ?? false;
+            return $row ? [$row->client_id, $row->designer_id] : null;
+        },
+    );
+
+    if ($participants === null) {
+        return false;
+    }
+
+    return $user->id === $participants[0] || $user->id === $participants[1];
 });
 
 Broadcast::channel('user.{userId}', function ($user, string $userId) {
@@ -21,7 +52,21 @@ Broadcast::channel('user.{userId}', function ($user, string $userId) {
 });
 
 Broadcast::channel('order.{orderId}', function ($user, string $orderId) {
-    $order = Order::find($orderId);
+    $participants = Cache::remember(
+        "order-auth:{$orderId}",
+        CHANNEL_AUTH_CACHE_TTL,
+        function () use ($orderId) {
+            $row = Order::query()
+                ->select(['id', 'client_id', 'designer_id'])
+                ->find($orderId);
 
-    return $order && ($order->client_id === $user->id || $order->designer_id === $user->id);
+            return $row ? [$row->client_id, $row->designer_id] : null;
+        },
+    );
+
+    if ($participants === null) {
+        return false;
+    }
+
+    return $user->id === $participants[0] || $user->id === $participants[1];
 });

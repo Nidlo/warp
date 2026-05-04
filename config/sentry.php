@@ -41,6 +41,12 @@ return [
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
     'send_default_pii' => env('SENTRY_SEND_DEFAULT_PII', false),
 
+    // PII scrubber (BE-NIDLO-OPS-07). Strips phone / email / name / auth
+    // headers / cookies from every event before it leaves the host. The
+    // `send_default_pii=false` flag above only drops Sentry's own defaults;
+    // this catches custom request.data / extra / user fields too.
+    'before_send' => [App\Sentry\PiiScrubber::class, 'handle'],
+
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     // 'ignore_exceptions' => [],
 

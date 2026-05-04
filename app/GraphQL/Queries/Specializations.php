@@ -14,6 +14,9 @@ final class Specializations
      */
     public function __invoke(): Collection
     {
-        return Specialization::orderBy('name')->get();
+        // Filter out pending (user-suggested, not yet admin-approved)
+        // entries — admin tooling has its own dedicated query for
+        // moderation. (BE-NIDLO-LOOKUP-08)
+        return Specialization::approved()->orderBy('name')->get();
     }
 }

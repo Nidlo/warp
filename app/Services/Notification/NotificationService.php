@@ -98,7 +98,7 @@ class NotificationService
         }
 
         try {
-            $message = "StitchHub: {$title} — {$body}";
+            $message = "Nidlo: {$title} — {$body}";
             // Truncate to SMS-friendly length
             if (mb_strlen($message) > 160) {
                 $message = mb_substr($message, 0, 157).'...';

@@ -74,7 +74,23 @@ class RefundUnclaimedPayments extends Command
                         'reason' => 'designer_no_payout_account_'.$hours.'h',
                     ]);
                 } elseif ($designer !== null) {
-                    // Force withdraw even if balance is insufficient (platform absorbs the loss)
+                    // Force withdraw even if balance is insufficient — the
+                    // platform absorbs the difference. This is rare and
+                    // financially material, so escalate it: Log::warning
+                    // routes to Sentry, the alert payload carries enough
+                    // context for finance to reconcile. (BE-NIDLO-PAYOUT-10
+                    // / BE-M15)
+                    $deficit = $payout->net_amount - max(0, $designer->balanceInt);
+                    Log::warning('Platform-absorbed loss on forceWithdraw', [
+                        'designer_id' => $designer->id,
+                        'payout_id' => $payout->id,
+                        'reference' => $payout->reference,
+                        'net_amount' => $payout->net_amount,
+                        'designer_balance' => $designer->balanceInt,
+                        'platform_loss' => $deficit,
+                        'reason' => 'designer_no_payout_account_'.$hours.'h',
+                    ]);
+
                     $designer->forceWithdraw($payout->net_amount, [
                         'type' => 'unclaimed_refund',
                         'payout_id' => $payout->id,

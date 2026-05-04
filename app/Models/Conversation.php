@@ -49,7 +49,12 @@ class Conversation extends Model
 
     public function messages(): HasMany
     {
-        return $this->hasMany(Message::class)->orderByDesc('created_at');
+        // Plain relation — resolvers / services apply their own ordering.
+        // The previous DESC default was surprising for callers that wanted
+        // chronological iteration (e.g. exports, replays). The dedicated
+        // `latestMessage()` HasOne below covers the "most recent" case.
+        // (BE-NIDLO-MSG-06 / BE-M20)
+        return $this->hasMany(Message::class);
     }
 
     public function latestMessage(): HasOne

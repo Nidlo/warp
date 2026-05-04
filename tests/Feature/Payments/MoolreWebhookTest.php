@@ -142,3 +142,76 @@ it('handles unknown reference in Moolre webhook gracefully', function () {
 
     $response->assertOk();
 });
+
+it('keeps payment pending on txstatus=0 (no-op, BE-PAY-17)', function () {
+    // Moolre fires txstatus=0 to mean "still pending" — this should NOT
+    // flip the payment to success or failed; just log and ack 200.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+    $payment = Payment::factory()->deposit()->moolre()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+    expect($payment->status->value)->toBe('pending');
+
+    $payload = moolreWebhookPayload(0, $payment->reference);
+    $response = $this->postJson('/api/webhooks/moolre', $payload);
+
+    $response->assertOk();
+    $payment->refresh();
+    expect($payment->status->value)->toBe('pending');
+});
+
+it('acks unhandled txstatus values without throwing (BE-PAY-17)', function () {
+    // Anything outside {0,1,2} hits the `default` arm in the match — log
+    // and return 200 so Moolre doesn't keep retrying. Exercising txstatus=99
+    // as a stand-in for any future / unknown status code.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+    $payment = Payment::factory()->deposit()->moolre()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $payload = moolreWebhookPayload(99, $payment->reference);
+    $response = $this->postJson('/api/webhooks/moolre', $payload);
+
+    $response->assertOk();
+    expect($response->json('status'))->toBe('ok');
+    // Payment unchanged — no transition fired.
+    expect($payment->fresh()->status->value)->toBe('pending');
+});
+
+it('rejects Moolre webhook with non-JSON content type (BE-H14)', function () {
+    // Replay attack with form-encoded body — Moolre's secret-field check might
+    // pass on a misencoded payload, but the request never reaches the verifier.
+    $payload = moolreWebhookPayload(1, 'STITCH-anything');
+
+    $response = $this->call(
+        'POST',
+        '/api/webhooks/moolre',
+        $payload,                              // Laravel encodes as form params
+        [],
+        [],
+        ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
+    );
+
+    $response->assertStatus(400);
+    expect($response->json('error'))->toContain('application/json');
+});

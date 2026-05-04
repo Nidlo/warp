@@ -22,7 +22,12 @@ final readonly class MyOrders
             $q->where('client_id', $user->id)
                 ->orWhere('designer_id', $user->id);
         })
-            ->with(['client', 'designer'])
+            // Eager-load payment relations so OrderType.paymentSummary
+            // doesn't fire 2N extra queries per page when clients with
+            // many orders ask for it (audit BE-C8). Combined with the
+            // disabled query-complexity cap from BE-C7 this was a trivial
+            // DoS vector — now it's a single JOIN.
+            ->with(['client', 'designer', 'payments', 'externalPayments'])
             ->orderByDesc('created_at');
 
         if (! empty($args['status'])) {

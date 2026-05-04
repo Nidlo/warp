@@ -269,6 +269,70 @@ it('filters designers by accepting orders only', function () {
     expect($response->json('data.designers.data.0.isAcceptingOrders'))->toBeTrue();
 });
 
+it('hides paused designers by default — no acceptingOnly filter (BE-NIDLO-SEARCH-07)', function () {
+    // Surfacing unavailable designers in default search is confusing UX,
+    // so the server filters them out unless the client explicitly opts in.
+    $accepting = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $accepting->id,
+        'is_accepting_orders' => true,
+    ]);
+
+    $paused = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $paused->id,
+        'is_accepting_orders' => false,
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query {
+                designers {
+                    data { id isAcceptingOrders }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(1);
+    expect($response->json('data.designers.data.0.id'))->toBe($accepting->id);
+});
+
+it('lets clients opt in to seeing paused designers via acceptingOnly: false', function () {
+    User::factory()->designer()->create()->each(function ($u) {
+        DesignerProfile::factory()->searchable()->create([
+            'user_id' => $u->id,
+            'is_accepting_orders' => true,
+        ]);
+    });
+
+    $paused = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $paused->id,
+        'is_accepting_orders' => false,
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($input: SearchDesignersInput) {
+                designers(input: $input) {
+                    data { id isAcceptingOrders }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => ['acceptingOnly' => false],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(2);
+});
+
 it('paginates with cursor-based pagination', function () {
     // Create 5 searchable designers
     for ($i = 0; $i < 5; $i++) {
@@ -317,6 +381,93 @@ it('paginates with cursor-based pagination', function () {
     $response2->assertOk();
     expect($response2->json('data.designers.data'))->toHaveCount(2);
     expect($response2->json('data.designers.paginatorInfo.hasMorePages'))->toBeFalse();
+});
+
+// ─── Cursor stability + edge cases (BE-NIDLO-SEARCH-05) ──────────────────
+
+it('cursor pagination yields no overlap between pages', function () {
+    for ($i = 0; $i < 10; $i++) {
+        $user = User::factory()->designer()->create();
+        DesignerProfile::factory()->searchable()->create(['user_id' => $user->id]);
+    }
+
+    $page1 = $this->postJson('/graphql', [
+        'query' => 'query { designers(first: 4) { data { id } paginatorInfo { endCursor } } }',
+    ])->json('data.designers');
+
+    $page2 = $this->postJson('/graphql', [
+        'query' => 'query ($a: String) { designers(first: 4, after: $a) { data { id } paginatorInfo { endCursor } } }',
+        'variables' => ['a' => $page1['paginatorInfo']['endCursor']],
+    ])->json('data.designers');
+
+    $ids1 = collect($page1['data'])->pluck('id')->all();
+    $ids2 = collect($page2['data'])->pluck('id')->all();
+
+    expect(array_intersect($ids1, $ids2))->toBe([]);
+    expect(count($ids1) + count($ids2))->toBe(8);
+});
+
+it('keeps cursor stable when a designer is edited between page fetches', function () {
+    // The cursor is base64(user.id) and the secondary order key IS user.id,
+    // so a write to the designer_profiles row CAN'T move an already-yielded
+    // user back into the result set.
+    for ($i = 0; $i < 6; $i++) {
+        $user = User::factory()->designer()->create();
+        DesignerProfile::factory()->searchable()->create(['user_id' => $user->id]);
+    }
+
+    $page1 = $this->postJson('/graphql', [
+        'query' => 'query { designers(first: 3) { data { id } paginatorInfo { endCursor } } }',
+    ])->json('data.designers');
+    $page1Ids = collect($page1['data'])->pluck('id')->all();
+
+    // Concurrent edit: bump rating on a designer that landed on page 1.
+    $editedId = $page1Ids[0];
+    DesignerProfile::where('user_id', $editedId)->update(['rating_avg' => 4.95]);
+
+    $page2 = $this->postJson('/graphql', [
+        'query' => 'query ($a: String) { designers(first: 3, after: $a) { data { id } paginatorInfo { count } } }',
+        'variables' => ['a' => $page1['paginatorInfo']['endCursor']],
+    ])->json('data.designers');
+    $page2Ids = collect($page2['data'])->pluck('id')->all();
+
+    expect($page2Ids)->not->toContain($editedId);
+    expect(array_intersect($page1Ids, $page2Ids))->toBe([]);
+});
+
+it('falls back to page 1 when the after cursor is invalid base64', function () {
+    for ($i = 0; $i < 3; $i++) {
+        $user = User::factory()->designer()->create();
+        DesignerProfile::factory()->searchable()->create(['user_id' => $user->id]);
+    }
+
+    $response = $this->postJson('/graphql', [
+        'query' => 'query ($a: String) { designers(first: 5, after: $a) { data { id } paginatorInfo { count } } }',
+        // base64_decode strict mode rejects this — service is documented
+        // to no-op rather than crash on garbage input.
+        'variables' => ['a' => '!!!not_real_base64!!!'],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(3);
+});
+
+it('returns an empty page (not an error) when the cursor points past the last row', function () {
+    $user = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create(['user_id' => $user->id]);
+
+    // A cursor that decodes to a valid UUID but is greater than every user.
+    $beyond = base64_encode('ffffffff-ffff-ffff-ffff-ffffffffffff');
+
+    $response = $this->postJson('/graphql', [
+        'query' => 'query ($a: String) { designers(first: 5, after: $a) { data { id } paginatorInfo { count hasMorePages } } }',
+        'variables' => ['a' => $beyond],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('data.designers.data'))->toHaveCount(0);
+    expect($response->json('data.designers.paginatorInfo.hasMorePages'))->toBeFalse();
 });
 
 // --- Single Designer Query ---

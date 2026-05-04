@@ -197,3 +197,64 @@ it('requires authentication to create an order', function () {
     $response->assertOk();
     expect($response->json('errors'))->not->toBeNull();
 });
+
+it('rejects an order to a paused designer (BE-NIDLO-ORDER-07)', function () {
+    // The pause flag is server-enforced, NOT just UI — a determined client
+    // who deep-links the create-order route with a known designerId still
+    // gets bounced. Pre-beta blocker.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create([
+        'user_id' => $designer->id,
+        'is_accepting_orders' => false,
+    ]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => createOrderMutation(),
+        'variables' => [
+            'input' => [
+                'designerId' => $designer->id,
+                'blueprint' => validBlueprintInput(),
+                'budgetMin' => 15000,
+                'budgetMax' => 50000,
+                'deadline' => now()->addDays(14)->toDateString(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $errors = $response->json('errors');
+    expect($errors)->not->toBeEmpty();
+    expect(collect($errors)->pluck('message')->first())
+        ->toContain('not currently accepting orders');
+
+    // No order row was written.
+    expect(\App\Models\Order::query()->count())->toBe(0);
+});
+
+it('also rejects when the designer is referenced by slug instead of UUID', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create([
+        'user_id' => $designer->id,
+        'slug' => 'paused-designer-test',
+        'is_accepting_orders' => false,
+    ]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => createOrderMutation(),
+        'variables' => [
+            'input' => [
+                'designerId' => 'paused-designer-test',
+                'blueprint' => validBlueprintInput(),
+                'budgetMin' => 15000,
+                'budgetMax' => 50000,
+                'deadline' => now()->addDays(14)->toDateString(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+    expect(\App\Models\Order::query()->count())->toBe(0);
+});

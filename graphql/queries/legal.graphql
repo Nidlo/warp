@@ -1,0 +1,17 @@
+"""
+The current canonical T&C / privacy versions. Frontend compares these
+against the version the user accepted (`me.termsAcceptedVersion`) and
+prompts re-acceptance on mismatch.
+"""
+type LegalVersions {
+    "Bumped when T&C content changes (typically ISO date or semver)."
+    termsVersion: String!
+    "Reserved — bumped when the privacy policy text changes."
+    privacyVersion: String!
+}
+
+extend type Query {
+    "Current T&C / privacy versions."
+    legalVersions: LegalVersions!
+        @field(resolver: "App\\GraphQL\\Queries\\LegalVersions")
+}

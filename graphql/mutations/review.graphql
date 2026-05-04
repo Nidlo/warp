@@ -8,4 +8,9 @@ extend type Mutation {
     respondToReview(reviewId: ID!, response: String!): ReviewType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\RespondToReview")
+
+    "Report a review for moderation. Auto-hides at threshold (BE-NIDLO-REVIEW-06 / REVIEW-07)."
+    reportReview(reviewId: ID!, reason: String!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ReportReview")
 }

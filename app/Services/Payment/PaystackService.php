@@ -29,7 +29,7 @@ class PaystackService implements PaymentGateway
         ]));
 
         return $this->initializeTransaction(
-            email: $data->email ?? 'customer@stitchhub.placeholder',
+            email: $data->email ?? 'customer@'.config('app.fallback_customer_email_domain'),
             amountInPesewas: $data->amountInPesewas,
             reference: $data->reference,
             callbackUrl: $data->callbackUrl,

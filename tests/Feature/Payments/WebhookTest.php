@@ -166,3 +166,134 @@ it('handles unknown reference gracefully', function () {
     // Should still return 200 to prevent Paystack retries
     $response->assertOk();
 });
+
+// ─── Status-machine + event-id idempotency (BE-H1) ──────────────────────────
+
+it('rejects an out-of-order failed event after success', function () {
+    // Audit BE-H1: Paystack/Moolre can re-deliver out of order. A stale
+    // charge.failed arriving after charge.success used to flip the
+    // payment back to failed because isFailed() was false at that point.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+
+    $payment = Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $payload = webhookPayload('charge.failed', $payment->reference, [
+        'id' => 'paystack_evt_late_failure',
+        'gateway_response' => 'Insufficient Funds',
+    ]);
+    $signature = webhookSignature($payload);
+
+    $response = $this->postJson('/api/webhooks/paystack', $payload, [
+        'X-Paystack-Signature' => $signature,
+    ]);
+
+    $response->assertOk();
+    $payment->refresh();
+    // Status stays success — the late failed event is rejected.
+    expect($payment->status->value)->toBe('success');
+});
+
+it('short-circuits a replayed event_id without duplicating side-effects', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+
+    $payment = Payment::factory()->deposit()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $payload = webhookPayload('charge.success', $payment->reference, [
+        'id' => 'paystack_evt_abc123',
+    ]);
+    $signature = webhookSignature($payload);
+
+    // First delivery.
+    $this->postJson('/api/webhooks/paystack', $payload, [
+        'X-Paystack-Signature' => $signature,
+    ])->assertOk();
+
+    // Second delivery of the SAME event_id (Paystack retry).
+    $this->postJson('/api/webhooks/paystack', $payload, [
+        'X-Paystack-Signature' => $signature,
+    ])->assertOk();
+
+    $payment->refresh();
+    expect($payment->status->value)->toBe('success');
+    // event_id recorded so the next replay is short-circuited cheaply.
+    expect($payment->metadata['applied_event_ids'] ?? [])
+        ->toContain('paystack_evt_abc123');
+});
+
+it('records the event_id when a fresh success transition lands', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+
+    $payment = Payment::factory()->deposit()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $payload = webhookPayload('charge.success', $payment->reference, [
+        'id' => 'paystack_evt_fresh',
+    ]);
+    $signature = webhookSignature($payload);
+
+    $this->postJson('/api/webhooks/paystack', $payload, [
+        'X-Paystack-Signature' => $signature,
+    ])->assertOk();
+
+    $payment->refresh();
+    expect($payment->metadata['applied_event_ids'] ?? [])
+        ->toContain('paystack_evt_fresh');
+});
+
+it('rejects Paystack webhook with non-JSON content type (BE-H14)', function () {
+    $payload = webhookPayload('charge.success', 'STITCH-anything');
+    $signature = webhookSignature($payload);
+
+    $response = $this->call(
+        'POST',
+        '/api/webhooks/paystack',
+        $payload,                              // form-encoded
+        [],
+        [],
+        [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'HTTP_X_PAYSTACK_SIGNATURE' => $signature,
+        ],
+    );
+
+    $response->assertStatus(400);
+    expect($response->json('error'))->toContain('application/json');
+});

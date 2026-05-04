@@ -18,7 +18,10 @@ final readonly class DesignerReviews
         $page = $args['page'] ?? 1;
         $offset = ($page - 1) * $first;
 
+        // Hide reports + admin-actioned rows from the public listing.
+        // (BE-NIDLO-REVIEW-07)
         $reviews = Review::where('designer_id', $args['designerId'])
+            ->visible()
             ->with('reviewer')
             ->orderBy('created_at', 'desc')
             ->skip($offset)
