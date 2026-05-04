@@ -348,6 +348,19 @@ This matrix is the source of truth — `AdminPermissionSeeder` mirrors it row-fo
 
 ---
 
+## QA roadmap-gap addendum (audit gap, 2026-05-04)
+
+Sourced from [../audits/qa-roadmap-gaps-2026-05-04.md](../audits/qa-roadmap-gaps-2026-05-04.md). New ⬜ entries identified during QA CSV generation that warrant roadmap tracking. All gated on Phase 0 (Filament install).
+
+- [⬜] **AD-NIDLO-IMPERSONATE-01** — Impersonate-user `Action` (super-admin only). Audit-logged with explicit "X impersonated Y for Z minutes" record. Replaces "ssh + tinker + the user describing what they see" support workflow. _(audit gap, 2026-05-04 — QA-GAP-A-20)_
+- [⬜] **AD-NIDLO-NOTIFY-01** — Send-arbitrary-notification `Action`. Admin sends one-off in-app + email + push to a user (e.g. "Your verification expired, please re-upload"). Today most ad-hoc notifications need a code change. _(audit gap, 2026-05-04 — QA-GAP-A-21)_
+- [⬜] **AD-NIDLO-DEPLOY-01** — Maintenance-mode toggle (promote `AD-NIDLO-OPS-12` 📐 to a definite task). Admin clicks → frontend reads flag → "Nidlo is briefly offline" banner across all PWA tabs. _(audit gap, 2026-05-04 — QA-GAP-A-22)_
+- [⬜] **AD-NIDLO-FRAUD-01** — Fraud-signal dashboard widget. Surfaces users with: many failed payments, high refund rate, multiple wallets in 7 d, suspended-then-unsuspended pattern. _(audit gap, 2026-05-04 — QA-GAP-A-23)_
+- [⬜] **AD-NIDLO-EXPORT-01** — Audit-log manual export `Action`. AD-NIDLO-OPS-04 (daily B2 backup) is blocked on B2 wiring; this is the manual-trigger interim so finance can export a date range on demand. _(audit gap, 2026-05-04 — QA-GAP-A-24)_
+- [⬜] **AD-NIDLO-CONSENT-01** — User T&C consent history view. Date of acceptance, version, IP at time of accept. Pairs with `FE-NIDLO-SETTINGS-05` + `BE-NIDLO-LEGAL-01` (frontend re-accept dialog + backend version table) — admin needs the read-side for legal requests. _(audit gap, 2026-05-04 — QA-GAP-A-25)_
+
+---
+
 ## Cross-references
 
 - Backend tasks (precise BE-NIDLO-* numbers): [TASKS.md](TASKS.md)

@@ -520,6 +520,20 @@ These are open items from `audits/backend/99_FINDINGS.md` that don't slot cleanl
 
 ---
 
+## QA roadmap-gap addendum (audit gap, 2026-05-04)
+
+Sourced from [audits/qa-roadmap-gaps-2026-05-04.md](../audits/qa-roadmap-gaps-2026-05-04.md). New ⬜ entries identified during QA CSV generation that warrant roadmap tracking.
+
+- [ ] **BE-NIDLO-PAY-15** — Idempotency-key validation on `initiatePayment` mutation. Reads `Idempotency-Key` header, returns existing payment row if seen within TTL. Closes BE-H4 race window from server side. Pairs with `FE-NIDLO-PAY-18`. _(audit gap, 2026-05-04 — QA-GAP-A-09)_
+- [ ] **BE-NIDLO-AUTH-10** — User-initiated "logout all sessions" mutation. Admin can already do this via Filament (`AD-NIDLO-USER-04`); user-side equivalent missing. Cross-cutting §5 documents the gap. _(audit gap, 2026-05-04 — QA-GAP-A-10)_
+- [ ] **BE-NIDLO-NOTIF-07** — End-to-end test surface for notification preference enforcement (`quietHoursStart/End` × push×SMS×email matrix). Today only the frontend `isInQuietHours()` is unit-tested. _(audit gap, 2026-05-04 — QA-GAP-A-11)_
+- [ ] **BE-NIDLO-WALLET-04** — 24 h cooldown between primary-wallet changes (anti-fraud). Failure-modes §3.8 residual. _(audit gap, 2026-05-04 — QA-GAP-A-12)_
+- [ ] **BE-NIDLO-ORDER-13** — Server-side order-deadline validation (deadline must be future). Frontend disables past dates; backend should be the second line. (Client-journey §5 edge case.) _(audit gap, 2026-05-04 — QA-GAP-A-13)_
+- [ ] **BE-NIDLO-MEDIA-02** — HEIC → JPEG conversion path verification. iOS uploads HEIC by default; ImageKit handles client-side but no test confirms multipart-posted HEIC works end-to-end. _(audit gap, 2026-05-04 — QA-GAP-A-14)_
+- [ ] **BE-NIDLO-AUTH-11** — Phone-account ↔ OAuth-account collision merge prompt. Today silent-merge logs into phone account when emails match (cross-cutting §1 + client-journey §2.6). Should expose "Link these accounts?" UX path. Pairs with `BE-NIDLO-AUTH-05` (admin merge tool). _(audit gap, 2026-05-04 — QA-GAP-A-15)_
+
+---
+
 ## Phase 2 — explicitly deferred (do NOT flag in audits)
 
 | Area | Status | Notes |
