@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\ValidationException;
 
 class AuthService
 {
@@ -42,6 +43,12 @@ class AuthService
 
             return ['user' => $user, 'is_new' => false];
         }
+
+        // Phone might belong to a soft-deleted (RTBF'd) account. The DB
+        // unique constraint includes trashed rows, so a naive create() would
+        // 500. Surface a friendly error instead. After the 30-day recovery
+        // window the daily purge cron clears the row and the slot frees up.
+        $this->guardAgainstSoftDeletedPhone($phone);
 
         $user = DB::transaction(function () use ($phone, $invitationToken) {
             $newUser = User::create([
@@ -105,6 +112,10 @@ class AuthService
 
                 return ['user' => $user, 'is_new' => false];
             }
+
+            // Email might belong to a soft-deleted account from a prior RTBF.
+            // Same rationale as the phone guard above.
+            $this->guardAgainstSoftDeletedEmail($email);
         }
 
         $user = DB::transaction(fn () => User::create([
@@ -121,6 +132,43 @@ class AuthService
         ]));
 
         return ['user' => $user, 'is_new' => true];
+    }
+
+    /**
+     * Refuse to create a new user when the phone belongs to a soft-deleted
+     * (RTBF'd) account that's still inside its 30-day recovery window. The
+     * `users.phone` unique constraint counts soft-deleted rows, so a naive
+     * create() would 500 with a Postgres violation; this surfaces the
+     * intent in human terms instead.
+     *
+     * @throws ValidationException
+     */
+    private function guardAgainstSoftDeletedPhone(string $phone): void
+    {
+        $exists = User::onlyTrashed()->where('phone', $phone)->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'phone' => 'This account was deleted. Contact support if this is a mistake — recovery is possible within 30 days of the deletion.',
+            ]);
+        }
+    }
+
+    /**
+     * Same guard as `guardAgainstSoftDeletedPhone`, for the social-login
+     * email path.
+     *
+     * @throws ValidationException
+     */
+    private function guardAgainstSoftDeletedEmail(string $email): void
+    {
+        $exists = User::onlyTrashed()->where('email', $email)->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'email' => 'This account was deleted. Contact support if this is a mistake — recovery is possible within 30 days of the deletion.',
+            ]);
+        }
     }
 
     /**
