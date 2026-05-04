@@ -14,6 +14,8 @@ enum NotificationType: string
     case ReviewReceived = 'review_received';
     case PayoutProcessed = 'payout_processed';
     case ExternalPaymentRecorded = 'external_payment_recorded';
+    case VerificationApproved = 'verification_approved';
+    case VerificationRejected = 'verification_rejected';
 
     /**
      * Default channels for this notification type.
@@ -41,6 +43,8 @@ enum NotificationType: string
             self::ReviewReceived => 'New Review',
             self::PayoutProcessed => 'Payout Processed',
             self::ExternalPaymentRecorded => 'Offline Payment Recorded',
+            self::VerificationApproved => 'Verification Approved',
+            self::VerificationRejected => 'Verification Update',
         };
     }
 
@@ -53,6 +57,8 @@ enum NotificationType: string
             self::ReviewReceived => 'star',
             self::PayoutProcessed => 'wallet',
             self::ExternalPaymentRecorded => 'banknote',
+            self::VerificationApproved => 'shield-check',
+            self::VerificationRejected => 'shield-alert',
         };
     }
 }
