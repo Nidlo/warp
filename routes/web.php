@@ -23,3 +23,15 @@ Route::get('/up', HealthController::class)
         AddQueuedCookiesToResponse::class,
         VerifyCsrfToken::class,
     ]);
+
+// QA-AD-OPS-006 — Deep health probe for the admin/ops monitors. Same
+// stripped middleware so external pollers don't allocate sessions.
+Route::get('/admin/health', [HealthController::class, 'deep'])
+    ->name('admin.health')
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        EncryptCookies::class,
+        AddQueuedCookiesToResponse::class,
+        VerifyCsrfToken::class,
+    ]);

@@ -9,7 +9,10 @@ use App\Models\User;
 use App\Policies\RolePolicy;
 use App\Services\Media\ImageKitService;
 use App\Services\Notification\FcmService;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use ImageKit\ImageKit;
 use Kreait\Firebase\Contract\Messaging;
@@ -67,5 +70,14 @@ class AppServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([MakeFilamentUserCommand::class]);
         }
+
+        // QA-AD-OPS-003 — Panel-wide 60/min/IP throttle for /admin/*. Sensitive
+        // Actions (refund, payout-retry, hard-delete, etc.) inherit this limit;
+        // they don't need a tighter per-Action throttle because Policy + super-
+        // admin gating already filters callers. Login throttle is separate
+        // (Filament's built-in $this->rateLimit(5) on Login::authenticate).
+        RateLimiter::for('admin-panel', fn (Request $request) => Limit::perMinute(60)->by(
+            $request->user()?->getAuthIdentifier() ?? $request->ip(),
+        ));
     }
 }

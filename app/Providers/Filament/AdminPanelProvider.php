@@ -13,6 +13,7 @@ use App\Filament\Widgets\RevenueWidget;
 use App\Filament\Widgets\ScheduleMonitorWidget;
 use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
+use App\Http\Middleware\AdminSecurityHeaders;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -75,6 +76,12 @@ class AdminPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
+                // QA-AD-OPS-008: defense-in-depth security headers
+                AdminSecurityHeaders::class,
+                // QA-AD-OPS-003: 60/min/IP throttle (rate limiter defined in
+                // AppServiceProvider boot; login throttle is separate and
+                // built-in via Filament's Login::authenticate -> rateLimit(5))
+                'throttle:admin-panel',
             ])
             ->authMiddleware([
                 Authenticate::class,
