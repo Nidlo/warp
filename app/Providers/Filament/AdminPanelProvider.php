@@ -6,6 +6,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Widgets\ActiveUsersWidget;
 use App\Filament\Widgets\BetaCohortWidget;
+use App\Filament\Widgets\FraudSignalsWidget;
 use App\Filament\Widgets\MyRecentActionsWidget;
 use App\Filament\Widgets\OrdersByStatusWidget;
 use App\Filament\Widgets\PayoutsHealthWidget;
@@ -65,6 +66,7 @@ class AdminPanelProvider extends PanelProvider
                 OrdersByStatusWidget::class,
                 MyRecentActionsWidget::class,
                 ScheduleMonitorWidget::class,
+                FraudSignalsWidget::class,
             ])
             ->middleware([
                 EncryptCookies::class,

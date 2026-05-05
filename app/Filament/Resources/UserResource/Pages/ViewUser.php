@@ -47,6 +47,7 @@ class ViewUser extends ViewRecord
             $this->unsuspendAction($user),
             $this->warnUserAction($user),
             $this->suspendFromModerationAction($user),
+            $this->sendNotificationAction($user),
             $this->forceLogoutAction($user),
             $this->trustLevelAction($user),
             $this->gdprExportAction($user),
@@ -125,6 +126,77 @@ class ViewUser extends ViewRecord
                         ->send();
                 }
             });
+    }
+
+    private function sendNotificationAction(User $user): Action
+    {
+        return Action::make('send_notification')
+            ->label('Send notification')
+            ->icon('heroicon-o-paper-airplane')
+            ->color('info')
+            ->visible(fn (): bool => ! $user->trashed()
+                && Auth::user()?->can('deactivate', $user) === true)
+            ->requiresConfirmation()
+            ->modalHeading('Send notification to user')
+            ->modalDescription('Manually dispatches a notification via NotificationService — writes to the in-app feed unconditionally; push + SMS depend on the user\'s preferences and quiet hours. Audit-logged.')
+            ->form([
+                \Filament\Forms\Components\Select::make('type')
+                    ->label('Notification type')
+                    ->options(self::notificationTypeOptions())
+                    ->required(),
+                \Filament\Forms\Components\TextInput::make('title')
+                    ->required()
+                    ->maxLength(120),
+                Textarea::make('body')
+                    ->required()
+                    ->minLength(5)
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data) use ($user): void {
+                try {
+                    $type = \App\Enums\NotificationType::from($data['type']);
+                    app(\App\Services\Notification\NotificationService::class)->send(
+                        user: $user,
+                        type: $type,
+                        title: $data['title'],
+                        body: $data['body'],
+                        data: ['source' => 'admin_dispatch'],
+                    );
+
+                    $this->logAdminAction('admin.notification_sent', $user, [
+                        'recipient_id' => $user->id,
+                        'type' => $type->value,
+                        'title' => $data['title'],
+                    ]);
+
+                    \Filament\Notifications\Notification::make()
+                        ->title('Notification sent')
+                        ->body('Recipient: '.($user->full_name ?? $user->email ?? $user->phone))
+                        ->success()
+                        ->send();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error('Send notification failed', [
+                        'user_id' => $user->id,
+                        'exception' => $e->getMessage(),
+                    ]);
+
+                    \Filament\Notifications\Notification::make()
+                        ->title('Could not send notification')
+                        ->danger()
+                        ->send();
+                }
+            });
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function notificationTypeOptions(): array
+    {
+        return collect(\App\Enums\NotificationType::cases())
+            ->reject(fn (\App\Enums\NotificationType $t) => $t === \App\Enums\NotificationType::MessageReceived)
+            ->mapWithKeys(fn (\App\Enums\NotificationType $t) => [$t->value => $t->label()])
+            ->toArray();
     }
 
     private function restoreAction(User $user): Action
