@@ -17,6 +17,7 @@ enum NotificationType: string
     case VerificationApproved = 'verification_approved';
     case VerificationRejected = 'verification_rejected';
     case WalletSetupRequired = 'wallet_setup_required';
+    case DisputeResolved = 'dispute_resolved';
 
     /**
      * Default channels for this notification type.
@@ -47,6 +48,7 @@ enum NotificationType: string
             self::VerificationApproved => 'Verification Approved',
             self::VerificationRejected => 'Verification Update',
             self::WalletSetupRequired => 'Wallet Setup Required',
+            self::DisputeResolved => 'Dispute Resolved',
         };
     }
 
@@ -62,6 +64,7 @@ enum NotificationType: string
             self::VerificationApproved => 'shield-check',
             self::VerificationRejected => 'shield-alert',
             self::WalletSetupRequired => 'wallet',
+            self::DisputeResolved => 'gavel',
         };
     }
 }

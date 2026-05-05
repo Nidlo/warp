@@ -135,6 +135,11 @@ class Order extends Model
         return $this->hasMany(ExternalPayment::class);
     }
 
+    public function disputes(): HasMany
+    {
+        return $this->hasMany(Dispute::class);
+    }
+
     public function review(): HasOne
     {
         return $this->hasOne(Review::class);

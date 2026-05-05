@@ -134,6 +134,15 @@ class OrderResource extends Resource
                             ->orWhereHas('client', fn (Builder $q) => $q
                                 ->where('first_name', 'ilike', "%{$term}%")
                                 ->orWhere('last_name', 'ilike', "%{$term}%")))),
+                \Filament\Tables\Filters\TernaryFilter::make('has_dispute')
+                    ->label('Has dispute')
+                    ->placeholder('All')
+                    ->trueLabel('With dispute')
+                    ->falseLabel('Without dispute')
+                    ->queries(
+                        true: fn (Builder $q) => $q->whereHas('disputes'),
+                        false: fn (Builder $q) => $q->whereDoesntHave('disputes'),
+                    ),
             ])
             ->bulkActions([]);
     }

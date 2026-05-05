@@ -6,13 +6,8 @@ namespace App\Filament\Resources\OrderResource\Pages;
 
 use App\Concerns\LogsAdminActions;
 use App\Enums\OrderStatus;
-use App\Enums\PaymentStatus;
-use App\Enums\PayoutStatus;
 use App\Filament\Resources\OrderResource;
 use App\Models\Order;
-use App\Models\Payment;
-use App\Models\Payout;
-use App\Services\Payment\PaymentService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -137,61 +132,13 @@ class ViewOrder extends ViewRecord
     private function doRefundWithClawback(Order $order, string $reason): void
     {
         try {
-            $paymentService = app(PaymentService::class);
-            $refundedPayments = 0;
-            $refundFailures = 0;
-            $clawbackTotalPesewas = 0;
-            $clawbackPayouts = 0;
+            // Reuses OrderRefundClawbackService, also called by DisputeService::resolve
+            $result = app(\App\Services\Order\OrderRefundClawbackService::class)->execute($order, $reason);
 
-            DB::transaction(function () use ($order, $paymentService, $reason, &$refundedPayments, &$refundFailures, &$clawbackTotalPesewas, &$clawbackPayouts): void {
-                // 1) Refund every successful payment.
-                $successPayments = $order->payments()
-                    ->where('status', PaymentStatus::Success->value)
-                    ->get();
-
-                foreach ($successPayments as $payment) {
-                    /** @var Payment $payment */
-                    try {
-                        $payment->forceFill(['refund_reason' => $reason])->save();
-                        $paymentService->initiateRefund($payment);
-                        $refundedPayments++;
-                    } catch (Throwable $e) {
-                        $refundFailures++;
-                        Log::warning('Refund failed during refund-with-clawback', [
-                            'order_id' => $order->id,
-                            'payment_id' => $payment->id,
-                            'exception' => $e->getMessage(),
-                        ]);
-                    }
-                }
-
-                // 2) Claw back from designer wallet for every successful payout.
-                $successPayouts = $order->payouts()
-                    ->where('status', PayoutStatus::Success->value)
-                    ->get();
-
-                foreach ($successPayouts as $payout) {
-                    /** @var Payout $payout */
-                    $designer = $payout->designer;
-                    if ($designer === null) {
-                        continue;
-                    }
-
-                    // forceWithdraw bypasses balance check — clawback must
-                    // succeed even if the designer has already withdrawn the
-                    // payout to their MoMo. The wallet ledger goes negative
-                    // until reconciled.
-                    $designer->forceWithdraw($payout->net_amount, [
-                        'type' => 'payout_clawback',
-                        'payout_id' => $payout->id,
-                        'order_id' => $order->id,
-                        'reason' => $reason,
-                    ]);
-
-                    $clawbackTotalPesewas += $payout->net_amount;
-                    $clawbackPayouts++;
-                }
-            });
+            $refundedPayments = $result['refunded_payments'];
+            $refundFailures = $result['refund_failures'];
+            $clawbackPayouts = $result['clawback_payouts'];
+            $clawbackTotalPesewas = $result['clawback_total_pesewas'];
 
             $this->logAdminAction('order.refund_with_clawback', $order, [
                 'reason' => $reason,

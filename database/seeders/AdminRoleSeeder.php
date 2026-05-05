@@ -20,7 +20,7 @@ class AdminRoleSeeder extends Seeder
         'verification.view',
         'verification.approve',
         'verification.reject',
-        // Disputes
+        // Disputes — view: support+finance+moderator+super-admin; resolve: support+super-admin
         'dispute.view',
         'dispute.resolve',
         // Refunds
