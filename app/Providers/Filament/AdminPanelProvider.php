@@ -21,6 +21,7 @@ use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\Support\Enums\MaxWidth;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -35,8 +36,15 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->id('admin')
             ->path('admin')
+            // QA-AD-AUTH-006: Filament 3's stock Login page exposes only
+            // email + password + remember — no magic-link variant — so this
+            // single ->login() call satisfies "magic-link disabled" by
+            // default. Don't swap in a custom Login class without re-checking.
             ->login()
             ->brandName('Nidlo Admin')
+            // QA-AD-PHASE0-006: list-heavy admin views (Users, Orders,
+            // Payments, AuditLog) need the full viewport.
+            ->maxContentWidth(MaxWidth::Full)
             ->colors([
                 'primary' => Color::Indigo,
             ])

@@ -19,6 +19,8 @@ class DatabaseSeeder extends Seeder
             CitySeeder::class,
             FashionInterestSeeder::class,
             BlueprintOptionSeeder::class,
+            AdminRoleSeeder::class,
+            InitialSuperAdminSeeder::class,
         ]);
     }
 }
