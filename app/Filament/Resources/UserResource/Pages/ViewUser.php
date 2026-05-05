@@ -45,11 +45,86 @@ class ViewUser extends ViewRecord
             $this->restoreAction($user),
             $this->suspendAction($user),
             $this->unsuspendAction($user),
+            $this->warnUserAction($user),
+            $this->suspendFromModerationAction($user),
             $this->forceLogoutAction($user),
             $this->trustLevelAction($user),
             $this->gdprExportAction($user),
             $this->rtbfAction($user),
         ];
+    }
+
+    private function warnUserAction(User $user): Action
+    {
+        return Action::make('warn_user')
+            ->label('Warn user')
+            ->icon('heroicon-o-exclamation-triangle')
+            ->color('warning')
+            ->visible(fn (): bool => ! $user->trashed()
+                && Auth::user()?->can('deactivate', $user) === true)
+            ->requiresConfirmation()
+            ->modalHeading('Warn user (moderation)')
+            ->modalDescription('Increments warning_count and audit-logs the warning. 3 warnings auto-suspend for 24 hours.')
+            ->form([
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->required()
+                    ->minLength(5)
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data) use ($user): void {
+                try {
+                    app(\App\Services\Moderation\ModerationService::class)
+                        ->warnUser($user, Auth::user(), $data['reason']);
+                    \Filament\Notifications\Notification::make()
+                        ->title('User warned')
+                        ->body('Warning recorded. 3 warnings = auto-suspend.')
+                        ->success()
+                        ->send();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error('Warn user failed', ['user_id' => $user->id, 'exception' => $e->getMessage()]);
+                    \Filament\Notifications\Notification::make()
+                        ->title('Could not warn user')
+                        ->danger()
+                        ->send();
+                }
+            });
+    }
+
+    private function suspendFromModerationAction(User $user): Action
+    {
+        return Action::make('suspend_from_moderation')
+            ->label('Suspend (moderation)')
+            ->icon('heroicon-o-no-symbol')
+            ->color('danger')
+            ->visible(fn (): bool => $user->deactivated_at === null
+                && Auth::user()?->can('suspend', $user) === true)
+            ->requiresConfirmation()
+            ->modalHeading('Suspend (moderation context)')
+            ->modalDescription('Same effect as the direct Suspend action, but writes a distinct audit-log key (user.suspended_via_moderation) so audit reports can split mod-triggered suspends from admin-direct ones.')
+            ->form([
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->required()
+                    ->minLength(5)
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data) use ($user): void {
+                try {
+                    app(\App\Services\Moderation\ModerationService::class)
+                        ->suspendFromModeration($user, Auth::user(), $data['reason']);
+                    \Filament\Notifications\Notification::make()
+                        ->title('User suspended (moderation)')
+                        ->success()
+                        ->send();
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error('Suspend (mod) failed', ['user_id' => $user->id, 'exception' => $e->getMessage()]);
+                    \Filament\Notifications\Notification::make()
+                        ->title('Could not suspend user')
+                        ->danger()
+                        ->send();
+                }
+            });
     }
 
     private function restoreAction(User $user): Action

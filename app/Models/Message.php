@@ -21,12 +21,17 @@ class Message extends Model
         'media_url',
         'media_type',
         'read_at',
+        'is_hidden',
+        'hidden_at',
+        'hidden_by',
     ];
 
     protected function casts(): array
     {
         return [
             'read_at' => 'datetime',
+            'is_hidden' => 'boolean',
+            'hidden_at' => 'datetime',
         ];
     }
 

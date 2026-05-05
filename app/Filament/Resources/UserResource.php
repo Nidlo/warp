@@ -130,6 +130,16 @@ class UserResource extends Resource
                     ->since()
                     ->placeholder('—')
                     ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('warning_count')
+                    ->label('Warnings')
+                    ->badge()
+                    ->color(fn (?int $state): string => match (true) {
+                        ($state ?? 0) >= 3 => 'danger',
+                        ($state ?? 0) >= 1 => 'warning',
+                        default => 'gray',
+                    })
+                    ->sortable()
+                    ->toggleable(),
                 TextColumn::make('created_at')
                     ->label('Joined')
                     ->since()
@@ -156,6 +166,48 @@ class UserResource extends Resource
                     ->queries(
                         true: fn (Builder $q) => $q->whereNotNull('deactivated_at'),
                         false: fn (Builder $q) => $q->whereNull('deactivated_at'),
+                    ),
+                TernaryFilter::make('reported')
+                    ->label('Reported')
+                    ->placeholder('All')
+                    ->trueLabel('With open reports')
+                    ->falseLabel('No open reports')
+                    ->queries(
+                        // QA-AD-MOD-008: cross-source — open reports against the
+                        // user themselves OR against any of their messages /
+                        // designer profile / reviews.
+                        true: fn (Builder $q) => $q->whereExists(function ($sub) {
+                            $sub->from('reports')
+                                ->where('reports.status', 'open')
+                                ->where(function ($w) {
+                                    $w->where(function ($q) {
+                                        $q->where('reports.target_type', User::class)
+                                            ->whereColumn('reports.target_id', 'users.id');
+                                    })->orWhere(function ($q) {
+                                        $q->where('reports.target_type', \App\Models\DesignerProfile::class)
+                                            ->whereIn('reports.target_id', function ($sq) {
+                                                $sq->select('id')->from('designer_profiles')
+                                                    ->whereColumn('user_id', 'users.id');
+                                            });
+                                    });
+                                });
+                        }),
+                        false: fn (Builder $q) => $q->whereNotExists(function ($sub) {
+                            $sub->from('reports')
+                                ->where('reports.status', 'open')
+                                ->where(function ($w) {
+                                    $w->where(function ($q) {
+                                        $q->where('reports.target_type', User::class)
+                                            ->whereColumn('reports.target_id', 'users.id');
+                                    })->orWhere(function ($q) {
+                                        $q->where('reports.target_type', \App\Models\DesignerProfile::class)
+                                            ->whereIn('reports.target_id', function ($sq) {
+                                                $sq->select('id')->from('designer_profiles')
+                                                    ->whereColumn('user_id', 'users.id');
+                                            });
+                                    });
+                                });
+                        }),
                     ),
                 SelectFilter::make('trust_level')
                     ->options([
