@@ -179,6 +179,13 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 
     public function canAccessPanel(Panel $panel): bool
     {
+        // Suspended admins (deactivated_at IS NOT NULL) lose panel access at
+        // the boundary — even if their roles still attach. Prevents a
+        // suspended super-admin from opening the panel during incident review.
+        if ($this->deactivated_at !== null) {
+            return false;
+        }
+
         return $this->hasRole(['super-admin', 'support', 'finance', 'moderator']);
     }
 

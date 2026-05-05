@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\LogoutOtherDevicesController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -35,3 +36,12 @@ Route::get('/admin/health', [HealthController::class, 'deep'])
         AddQueuedCookiesToResponse::class,
         VerifyCsrfToken::class,
     ]);
+
+// QA-AD-AUTH-007 — Revoke OTHER admin sessions + Sanctum tokens. Routed via
+// the standard web stack so the admin's session cookie + CSRF token are
+// available. The controller checks Auth::user() itself and redirects to
+// /admin/login when absent — avoids needing a `login` named-route binding
+// (Filament uses `filament.admin.auth.login` not `login`).
+Route::post('/admin/security/logout-other-devices', LogoutOtherDevicesController::class)
+    ->middleware(['web'])
+    ->name('admin.logout-other-devices');
