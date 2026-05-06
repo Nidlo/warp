@@ -155,6 +155,172 @@ it('verifies OTP for existing user returns isNew false', function () {
     expect($response->json('data.verifyOtp.isNew'))->toBeFalse();
 });
 
+it('verifies OTP after a wrong attempt within TTL (no resend needed)', function () {
+    // SMS OTPs cost real money. Bug B: a single mistype must not invalidate
+    // the still-valid code — the user should be able to retry without
+    // burning a fresh SMS. This test covers the end-to-end GraphQL path.
+    $capturedCode = null;
+
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
+    $this->app->instance(SmsService::class, $smsService);
+
+    $otpService = app(OtpService::class);
+    $otpService->requestOtp('+233557560032');
+
+    // Wrong attempt
+    $wrong = $this->postJson('/graphql', [
+        'query' => 'mutation ($phone: String!, $code: String!) {
+            verifyOtp(phone: $phone, code: $code) { token isNew }
+        }',
+        'variables' => ['phone' => '+233557560032', 'code' => '000000'],
+    ]);
+    expect($wrong->json('errors.0.message'))->toContain('Invalid code');
+
+    // Correct attempt — same TTL window, no resend
+    $right = $this->postJson('/graphql', [
+        'query' => 'mutation ($phone: String!, $code: String!) {
+            verifyOtp(phone: $phone, code: $code) { token isNew user { id phone } }
+        }',
+        'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
+    ]);
+
+    $right->assertOk();
+    $right->assertJsonMissingPath('errors');
+    expect($right->json('data.verifyOtp.user.phone'))->toBe('+233557560032');
+    expect($right->json('data.verifyOtp.isNew'))->toBeTrue();
+});
+
+it('persists the session cookie so a follow-up Me query authenticates', function () {
+    // Bug A reproducer: after verifyOtp, the next authed request (e.g. Me,
+    // becomeDesigner, completeOnboarding) must still see the user as
+    // authenticated. If the session cookie isn't sticking the user gets
+    // logged out by the Apollo errorLink and bounced to /auth/phone.
+    $capturedCode = null;
+
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
+    $this->app->instance(SmsService::class, $smsService);
+
+    $otpService = app(OtpService::class);
+    $otpService->requestOtp('+233557560032');
+
+    $verify = $this->postJson('/graphql', [
+        'query' => 'mutation ($phone: String!, $code: String!) {
+            verifyOtp(phone: $phone, code: $code) { isNew user { id } }
+        }',
+        'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
+    ]);
+    $verify->assertOk();
+    $verify->assertJsonMissingPath('errors');
+    $userId = $verify->json('data.verifyOtp.user.id');
+
+    // Same test client = same session — Me must return the same user
+    $me = $this->postJson('/graphql', [
+        'query' => '{ me { id phone isOnboarded isDesigner } }',
+    ]);
+    $me->assertOk();
+    $me->assertJsonMissingPath('errors');
+    expect($me->json('data.me.id'))->toBe($userId);
+    expect($me->json('data.me.phone'))->toBe('+233557560032');
+    expect($me->json('data.me.isOnboarded'))->toBeFalse();
+    expect($me->json('data.me.isDesigner'))->toBeFalse();
+});
+
+it('lets a new user immediately call becomeDesigner after verifyOtp', function () {
+    // Full new-designer flow: phone verify → becomeDesigner. If the session
+    // cookie isn't persisted, becomeDesigner returns Unauthenticated and the
+    // FE Apollo errorLink kicks the user back to /auth/phone (Bug A).
+    $capturedCode = null;
+
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
+    $this->app->instance(SmsService::class, $smsService);
+
+    $otpService = app(OtpService::class);
+    $otpService->requestOtp('+233557560032');
+
+    $this->postJson('/graphql', [
+        'query' => 'mutation ($phone: String!, $code: String!) {
+            verifyOtp(phone: $phone, code: $code) { user { id } }
+        }',
+        'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
+    ])->assertOk();
+
+    $become = $this->postJson('/graphql', [
+        'query' => 'mutation { becomeDesigner { id isDesigner designerProfile { slug } } }',
+    ]);
+    $become->assertOk();
+    $become->assertJsonMissingPath('errors');
+    expect($become->json('data.becomeDesigner.id'))->not()->toBeEmpty();
+    expect($become->json('data.becomeDesigner.isDesigner'))->toBeTrue();
+});
+
+it('lets an onboarded user reach Me without bouncing to login', function () {
+    // Returning onboarded user — phone+OTP verify → expects clean session,
+    // isOnboarded=true so the FE routes them to /dashboard.
+    $capturedCode = null;
+
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
+    $this->app->instance(SmsService::class, $smsService);
+
+    User::create([
+        'phone' => '+233557560032',
+        'phone_verified_at' => now(),
+        'is_verified' => true,
+        'first_name' => 'Test',
+        'onboarded_at' => now(),
+    ]);
+
+    $otpService = app(OtpService::class);
+    $otpService->requestOtp('+233557560032');
+
+    $this->postJson('/graphql', [
+        'query' => 'mutation ($phone: String!, $code: String!) {
+            verifyOtp(phone: $phone, code: $code) { isNew user { isOnboarded } }
+        }',
+        'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
+    ])->assertJsonPath('data.verifyOtp.user.isOnboarded', true);
+
+    $me = $this->postJson('/graphql', [
+        'query' => '{ me { id isOnboarded } }',
+    ]);
+    expect($me->json('data.me.isOnboarded'))->toBeTrue();
+});
+
 it('rejects wrong OTP code', function () {
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(true);
