@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Models\VerificationDocument;
 use App\Models\WalletAccount;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\UserMergeService;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
@@ -57,6 +58,7 @@ class ViewUser extends ViewRecord
                 $this->sendNotificationAction($user),
                 $this->forceLogoutAction($user),
                 $this->impersonateAction($user),
+                $this->mergeAccountAction($user),
                 $this->trustLevelAction($user),
                 $this->gdprExportAction($user),
                 $this->rtbfAction($user),
@@ -66,6 +68,94 @@ class ViewUser extends ViewRecord
                 ->color('gray')
                 ->button(),
         ];
+    }
+
+    /**
+     * QA-AD-USER-005 / BE-NIDLO-AUTH-05 — Merge a duplicate account into
+     * the user currently being viewed (the WINNER). Super-admin only.
+     * Loser is picked via Select-with-search; the merge cascades all
+     * data the loser owns (orders / payments / payouts / messages /
+     * conversations / measurements / verification / wallet) onto winner
+     * and soft-deletes the loser. Audit trail attribution
+     * (audit_logs.actor_id, etc) stays on the loser.
+     */
+    private function mergeAccountAction(User $user): Action
+    {
+        return Action::make('merge_account')
+            ->label('Merge duplicate account into this user')
+            ->icon('heroicon-o-arrows-right-left')
+            ->color('danger')
+            ->visible(fn (): bool => Auth::user()?->hasRole('super-admin') === true && ! $user->trashed())
+            ->requiresConfirmation()
+            ->modalHeading("Merge duplicate into {$user->getFilamentName()}")
+            ->modalDescription('Pick the duplicate (loser) account to merge in. Their orders, payments, payouts, messages, measurements, verification documents, wallet balance and OAuth identity will move onto this user. The loser is then soft-deleted. Audit trail attribution stays untouched. The action is irreversible without a manual restore.')
+            ->form([
+                Select::make('loser_id')
+                    ->label('Duplicate (loser) account')
+                    ->placeholder('Search by email, phone, or name')
+                    ->searchable()
+                    ->required()
+                    ->getSearchResultsUsing(function (string $search) use ($user): array {
+                        return User::query()
+                            ->where('id', '!=', $user->getKey())
+                            ->where(function ($q) use ($search): void {
+                                $q->where('email', 'ilike', "%{$search}%")
+                                    ->orWhere('phone', 'ilike', "%{$search}%")
+                                    ->orWhere('first_name', 'ilike', "%{$search}%")
+                                    ->orWhere('last_name', 'ilike', "%{$search}%");
+                            })
+                            ->limit(20)
+                            ->get()
+                            ->mapWithKeys(fn (User $u) => [
+                                $u->id => sprintf('%s — %s / %s', $u->getFilamentName(), $u->email ?? '—', $u->phone ?? '—'),
+                            ])
+                            ->toArray();
+                    })
+                    ->getOptionLabelUsing(function ($value): ?string {
+                        $u = User::query()->find($value);
+
+                        return $u ? sprintf('%s — %s', $u->getFilamentName(), $u->email ?? $u->phone ?? '—') : null;
+                    }),
+            ])
+            ->action(function (array $data) use ($user): void {
+                $loser = User::query()->find($data['loser_id']);
+                if ($loser === null) {
+                    \Filament\Notifications\Notification::make()
+                        ->title('Loser account not found')
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                try {
+                    $counts = app(UserMergeService::class)->merge($user, $loser);
+
+                    \Filament\Notifications\Notification::make()
+                        ->title('Accounts merged')
+                        ->body(sprintf(
+                            'Migrated %d order(s), %d payment(s), %d message(s). Loser soft-deleted. Audit-logged.',
+                            ($counts['orders_as_client'] ?? 0) + ($counts['orders_as_designer'] ?? 0),
+                            $counts['payments'] ?? 0,
+                            $counts['messages_sent'] ?? 0,
+                        ))
+                        ->success()
+                        ->send();
+                } catch (Throwable $e) {
+                    Log::error('User merge failed', [
+                        'winner_id' => $user->id,
+                        'loser_id' => $loser->id,
+                        'actor_id' => Auth::id(),
+                        'exception' => $e->getMessage(),
+                    ]);
+
+                    \Filament\Notifications\Notification::make()
+                        ->title('Merge failed')
+                        ->body($e->getMessage())
+                        ->danger()
+                        ->send();
+                }
+            });
     }
 
     /**
