@@ -18,6 +18,7 @@ use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
+use App\Http\Middleware\ForceAdminReauth;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -49,6 +50,12 @@ class AdminPanelProvider extends PanelProvider
             // magic-link variant) for admins without 2FA — so the AUTH-006
             // constraint still holds.
             ->login(TwoFactorAwareLogin::class)
+            // QA-AD-AUTH-009: Filament's stock RequestPasswordReset +
+            // ResetPassword pages at /admin/password-reset/{request,reset}.
+            // Audit logging is handled by LogAdminPasswordResetEvents
+            // listener (no page subclassing needed — the framework events
+            // PasswordResetLinkSent + PasswordReset are the cleaner hook).
+            ->passwordReset()
             ->brandName('Nidlo Admin')
             // QA-AD-PHASE0-006: list-heavy admin views (Users, Orders,
             // Payments, AuditLog) need the full viewport.
@@ -115,6 +122,10 @@ class AdminPanelProvider extends PanelProvider
                 // support + moderator see the userMenuItem link but aren't
                 // gated. Runs after Authenticate so $request->user() is set.
                 EnforceTwoFactor::class,
+                // QA-AD-AUTH-008: 30-min idle timeout, admin-panel-only.
+                // Runs last so the activity stamp is only written for
+                // requests that have passed all earlier auth gates.
+                ForceAdminReauth::class,
             ]);
     }
 }
