@@ -62,6 +62,9 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'notification_preferences',
         'quiet_hours_start',
         'quiet_hours_end',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+        'two_factor_confirmed_at',
     ];
 
     protected $hidden = [
@@ -70,6 +73,8 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'google_id',
         'apple_id',
         'fcm_token',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
     ];
 
     protected function casts(): array
@@ -88,7 +93,20 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
             'notification_preferences' => 'array',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * QA-AD-AUTH-004 — true only after the user has verified a TOTP code at
+     * enrollment. A user with a secret but no `two_factor_confirmed_at` is
+     * mid-enrollment and should be treated as NOT having 2FA.
+     */
+    public function hasTwoFactorEnabled(): bool
+    {
+        return $this->two_factor_confirmed_at !== null;
     }
 
     /**

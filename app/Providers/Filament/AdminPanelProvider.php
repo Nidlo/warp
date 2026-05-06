@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\EnableTwoFactor;
+use App\Filament\Pages\Auth\TwoFactorAwareLogin;
 use App\Filament\Widgets\ActiveUsersWidget;
 use App\Filament\Widgets\BetaCohortWidget;
 use App\Filament\Widgets\FraudSignalsWidget;
@@ -15,6 +17,7 @@ use App\Filament\Widgets\ScheduleMonitorWidget;
 use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
+use App\Http\Middleware\EnforceTwoFactor;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -39,11 +42,13 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->id('admin')
             ->path('admin')
-            // QA-AD-AUTH-006: Filament 3's stock Login page exposes only
-            // email + password + remember — no magic-link variant — so this
-            // single ->login() call satisfies "magic-link disabled" by
-            // default. Don't swap in a custom Login class without re-checking.
-            ->login()
+            // QA-AD-AUTH-004 / QA-AD-AUTH-006: Custom Login subclass adds a
+            // TOTP / recovery-code challenge after a successful password
+            // verification when the admin has 2FA enabled. Falls through to
+            // standard Filament login (email + password + remember, no
+            // magic-link variant) for admins without 2FA — so the AUTH-006
+            // constraint still holds.
+            ->login(TwoFactorAwareLogin::class)
             ->brandName('Nidlo Admin')
             // QA-AD-PHASE0-006: list-heavy admin views (Users, Orders,
             // Payments, AuditLog) need the full viewport.
@@ -54,6 +59,15 @@ class AdminPanelProvider extends PanelProvider
             // QA-AD-AUTH-007: admin profile-menu action that revokes all
             // OTHER sessions / Sanctum tokens, leaving the current one intact.
             ->userMenuItems([
+                // QA-AD-AUTH-004 / QA-AD-AUTH-010: profile-menu link to TOTP
+                // enrollment + recovery-code regeneration. Visible to every
+                // admin (super-admin + finance MUST enroll; support +
+                // moderator are recommended only).
+                MenuItem::make()
+                    ->label('Two-factor authentication')
+                    ->icon('heroicon-o-shield-check')
+                    ->url(fn (): string => EnableTwoFactor::getUrl())
+                    ->sort(40),
                 MenuItem::make()
                     ->label('Logout other devices')
                     ->icon('heroicon-o-shield-exclamation')
@@ -97,6 +111,10 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
+                // QA-AD-AUTH-004: enforce 2FA for super-admin + finance only;
+                // support + moderator see the userMenuItem link but aren't
+                // gated. Runs after Authenticate so $request->user() is set.
+                EnforceTwoFactor::class,
             ]);
     }
 }
