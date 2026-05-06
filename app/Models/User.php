@@ -18,12 +18,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Lab404\Impersonate\Models\Impersonate;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable implements FilamentUser, HasName, Wallet
 {
-    use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Notifiable, SoftDeletes;
+    use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Impersonate, Notifiable, SoftDeletes;
 
     protected $fillable = [
         'phone',
@@ -107,6 +108,30 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     public function hasTwoFactorEnabled(): bool
     {
         return $this->two_factor_confirmed_at !== null;
+    }
+
+    /**
+     * QA-AD-USER-012 — Only super-admin can launch an impersonation session.
+     * Other admin roles see no Impersonate action; the trait default
+     * (`return true`) is too permissive for our threat model.
+     */
+    public function canImpersonate(): bool
+    {
+        return $this->hasRole('super-admin');
+    }
+
+    /**
+     * QA-AD-USER-012 — Block impersonation of any admin (no horizontal
+     * super-admin → finance) and any deactivated user (no log-in by proxy).
+     * The controller layer also blocks self-impersonation.
+     */
+    public function canBeImpersonated(): bool
+    {
+        if ($this->deactivated_at !== null) {
+            return false;
+        }
+
+        return ! $this->hasAnyRole(['super-admin', 'support', 'finance', 'moderator']);
     }
 
     /**

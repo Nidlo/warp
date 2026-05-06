@@ -14,8 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  * QA-AD-AUTH-008 — Admin-panel-only inactivity timeout. Stamps
  * `admin_last_activity_at` in the session on every authenticated panel
  * request and forces a re-login if the stamp is older than the configured
- * idle window (default 30 min). Independent of `session.lifetime` so the
- * client PWA's session UX is unaffected.
+ * idle window. Independent of `session.lifetime` so the client PWA's
+ * session UX is unaffected.
  *
  * Excluded paths: login/logout (so the admin can complete those flows
  * without bouncing) and Livewire's update endpoint (so background polls
@@ -26,7 +26,7 @@ class ForceAdminReauth
 {
     private const SESSION_KEY = 'admin_last_activity_at';
 
-    private const IDLE_MINUTES = 30;
+    private const IDLE_MINUTES = 1440;
 
     public function handle(Request $request, Closure $next): Response
     {

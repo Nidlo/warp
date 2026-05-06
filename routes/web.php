@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\LogoutOtherDevicesController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -45,3 +46,15 @@ Route::get('/admin/health', [HealthController::class, 'deep'])
 Route::post('/admin/security/logout-other-devices', LogoutOtherDevicesController::class)
     ->middleware(['web'])
     ->name('admin.logout-other-devices');
+
+// QA-AD-USER-012 — Audit-logged user impersonation. Start is super-admin
+// only (controller-enforced); stop is reachable from the impersonated user
+// session itself, so it must be 'web' but not 'auth' (the impersonated
+// user IS authenticated; gating on canImpersonate would lock them out).
+Route::post('/admin/impersonate/{user}', [ImpersonationController::class, 'start'])
+    ->middleware(['web', 'auth'])
+    ->name('admin.impersonate.start');
+
+Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationController::class, 'stop'])
+    ->middleware(['web', 'auth'])
+    ->name('admin.impersonate.stop');

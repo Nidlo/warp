@@ -19,6 +19,7 @@ use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
 use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\ForceAdminReauth;
+use App\Http\Middleware\RedirectImpersonatedFromAdmin;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -111,6 +112,11 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
                 // QA-AD-OPS-008: defense-in-depth security headers
                 AdminSecurityHeaders::class,
+                // QA-AD-USER-012: catch impersonated sessions on /admin/*
+                // BEFORE Filament's Authenticate fires its 403 (the target
+                // user has no admin role). Single-click recovery to the
+                // impersonation-stop endpoint instead of a dead 403 page.
+                RedirectImpersonatedFromAdmin::class,
                 // QA-AD-OPS-003: 60/min/IP throttle (rate limiter defined in
                 // AppServiceProvider boot; login throttle is separate and
                 // built-in via Filament's Login::authenticate -> rateLimit(5))

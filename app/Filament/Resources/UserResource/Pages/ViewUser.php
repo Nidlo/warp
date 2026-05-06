@@ -6,6 +6,7 @@ namespace App\Filament\Resources\UserResource\Pages;
 
 use App\Concerns\LogsAdminActions;
 use App\Filament\Resources\UserResource;
+use App\Http\Controllers\Admin\ImpersonationController;
 use App\Jobs\PurgeUserCascadeJob;
 use App\Models\ClientProfile;
 use App\Models\DesignerProfile;
@@ -19,6 +20,7 @@ use App\Models\VerificationDocument;
 use App\Models\WalletAccount;
 use App\Services\Auth\AuthService;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -40,19 +42,53 @@ class ViewUser extends ViewRecord
         /** @var User $user */
         $user = $this->getRecord();
 
+        // 12 header actions on one row truncates / clips the destructive
+        // ones (RTBF was rendering halved). Keep the lifecycle actions
+        // inline; tuck moderation / debug / GDPR / impersonate into an
+        // ActionGroup dropdown that surfaces a "More actions" button.
         return [
             EditAction::make(),
             $this->restoreAction($user),
             $this->suspendAction($user),
             $this->unsuspendAction($user),
-            $this->warnUserAction($user),
-            $this->suspendFromModerationAction($user),
-            $this->sendNotificationAction($user),
-            $this->forceLogoutAction($user),
-            $this->trustLevelAction($user),
-            $this->gdprExportAction($user),
-            $this->rtbfAction($user),
+            ActionGroup::make([
+                $this->warnUserAction($user),
+                $this->suspendFromModerationAction($user),
+                $this->sendNotificationAction($user),
+                $this->forceLogoutAction($user),
+                $this->impersonateAction($user),
+                $this->trustLevelAction($user),
+                $this->gdprExportAction($user),
+                $this->rtbfAction($user),
+            ])
+                ->label('More actions')
+                ->icon('heroicon-m-ellipsis-vertical')
+                ->color('gray')
+                ->button(),
         ];
+    }
+
+    /**
+     * QA-AD-USER-012 — Audit-logged impersonation. Hidden when:
+     *   - the actor is not super-admin (canImpersonate returns false), OR
+     *   - the target is the actor themselves, OR
+     *   - the target cannot be impersonated (admin role / deactivated).
+     * The controller re-validates all of these — the visible() filter is
+     * UX, not authorization.
+     */
+    private function impersonateAction(User $user): Action
+    {
+        return Action::make('impersonate')
+            ->label('Impersonate user')
+            ->icon('heroicon-o-user-circle')
+            ->color('warning')
+            ->visible(fn (): bool => Auth::user()?->canImpersonate() === true
+                && Auth::id() !== $user->getKey()
+                && $user->canBeImpersonated())
+            ->requiresConfirmation()
+            ->modalHeading("Impersonate {$user->getFilamentName()}")
+            ->modalDescription('You will be logged in as this user and redirected to the Nidlo PWA. The PWA shares the backend session cookie via Sanctum, so it will render as the impersonated user without any frontend tweak. To return to your admin session, navigate to <backend-url>/admin/impersonate-stop in your browser.')
+            ->action(fn () => app(ImpersonationController::class)->start($user));
     }
 
     private function warnUserAction(User $user): Action

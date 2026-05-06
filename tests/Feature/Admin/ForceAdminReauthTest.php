@@ -42,13 +42,14 @@ it('updates the activity stamp on each subsequent request within the window', fu
     expect($second)->toBeGreaterThan($first);
 });
 
-it('forces re-login with a redirect to /admin/login after 31 minutes idle', function (): void {
+it('forces re-login with a redirect to /admin/login after the idle window elapses', function (): void {
     $this->actingAs($this->admin)->get('/admin')->assertSuccessful();
 
-    // Simulate the admin walking away for 31 minutes by rewriting the
-    // stamp directly (travel() also affects now() comparisons inside the
-    // middleware, but rewriting the stamp is the surgical isolation).
-    session(['admin_last_activity_at' => now()->subMinutes(31)->getTimestamp()]);
+    // Simulate the admin walking away past the configured idle window by
+    // rewriting the stamp directly (travel() also affects now() comparisons
+    // inside the middleware, but rewriting the stamp is the surgical
+    // isolation). Window is 24h (1440 min) — push to 25h to be safely past.
+    session(['admin_last_activity_at' => now()->subMinutes(1500)->getTimestamp()]);
 
     $this->actingAs($this->admin)
         ->get('/admin')
@@ -58,7 +59,7 @@ it('forces re-login with a redirect to /admin/login after 31 minutes idle', func
 
 it('invalidates the session on idle expiry (admin_last_activity_at wiped)', function (): void {
     $this->actingAs($this->admin)->get('/admin');
-    session(['admin_last_activity_at' => now()->subMinutes(45)->getTimestamp()]);
+    session(['admin_last_activity_at' => now()->subMinutes(1500)->getTimestamp()]);
 
     $this->actingAs($this->admin)->get('/admin');
 

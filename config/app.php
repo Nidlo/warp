@@ -55,6 +55,14 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | URL of the Next.js PWA frontend, used when the backend needs to redirect
+    | the browser into the SPA (e.g. after starting an impersonation session
+    | the admin should land in the PWA, not on Laravel's welcome page).
+    | Sanctum SPA cookie auth means the same session is honoured by both ends.
+    */
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
