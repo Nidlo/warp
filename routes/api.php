@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\MoolreWebhookController;
 use App\Http\Controllers\PaystackWebhookController;
+use App\Http\Controllers\SystemMaintenanceController;
 use App\Http\Middleware\LogWebhookThrottleTrips;
 use Illuminate\Support\Facades\Route;
 
@@ -21,3 +22,12 @@ Route::post('/webhooks/moolre', MoolreWebhookController::class)
 Route::post('/webhooks/paystack', PaystackWebhookController::class)
     ->middleware([LogWebhookThrottleTrips::class, 'throttle:60,1'])
     ->name('webhooks.paystack');
+
+// QA-AD-OPS-011 — Public maintenance-flag read. Unauthenticated by
+// design — the PWA needs to read this BEFORE login (e.g. to render the
+// banner on the auth screens). Throttled at 120/min/IP to defend against
+// a polling-loop bug in any one client without burdening the legitimate
+// heartbeat (which we expect to be roughly 1/30s per active tab).
+Route::get('/system/maintenance', SystemMaintenanceController::class)
+    ->middleware('throttle:120,1')
+    ->name('system.maintenance');
