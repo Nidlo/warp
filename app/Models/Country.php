@@ -32,6 +32,7 @@ class Country extends Model
         'latitude',
         'longitude',
         'is_active',
+        'metadata',
         'sort_order',
         'phone_digits',
         'phone_starts_with_zero',
@@ -42,6 +43,7 @@ class Country extends Model
     {
         return [
             'is_active' => 'boolean',
+            'metadata' => 'array',
             'phone_starts_with_zero' => 'boolean',
             'phone_digits' => 'integer',
             'sort_order' => 'integer',
