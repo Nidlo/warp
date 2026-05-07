@@ -61,6 +61,10 @@ return [
     'fitscan' => [
         'url' => env('FITSCAN_URL', 'http://localhost:8008'),
         'timeout' => (int) env('FITSCAN_TIMEOUT', 30),
+        // FS-NIDLO-OPS-01 — shared secret for /api/v1/admin/* endpoints
+        // (separate from the per-tenant X-API-Key). Must match
+        // FITSCAN_ADMIN_API_KEY on the fitscan service side.
+        'admin_api_key' => env('FITSCAN_ADMIN_API_KEY'),
     ],
 
 ];
