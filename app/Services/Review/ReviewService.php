@@ -169,6 +169,27 @@ class ReviewService
             ]);
         }
 
+        // QA-BE-REVIEW-001 — submission window. Anchor on the most recent
+        // OrderUpdate row that flipped status to Delivered, NOT on
+        // orders.updated_at (which moves for unrelated reasons such as
+        // admin status overrides or blueprint patches). When that row
+        // can't be found (legacy data pre-OrderUpdate-tracking) the
+        // window check is skipped to avoid bricking review submission
+        // for migrated rows.
+        $window = (int) config('reviews.submission_window_days', 30);
+        $deliveredAt = $order->updates()
+            ->where('to_status', OrderStatus::Delivered->value)
+            ->latest('id')
+            ->value('created_at');
+        if ($window > 0 && $deliveredAt !== null) {
+            $cutoff = $deliveredAt->copy()->addDays($window);
+            if (now()->greaterThan($cutoff)) {
+                throw ValidationException::withMessages([
+                    'order' => ["The {$window}-day review window for this order has closed."],
+                ]);
+            }
+        }
+
         $existingReview = Review::where('order_id', $order->id)
             ->where('reviewer_id', $reviewer->id)
             ->exists();

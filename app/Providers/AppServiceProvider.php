@@ -10,6 +10,7 @@ use App\Policies\RolePolicy;
 use App\Services\Media\ImageKitService;
 use App\Services\Notification\FcmService;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -57,6 +58,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // QA-BE-SEC-019 — N+1 detector on every non-prod env. Fails fast
+        // in tests / dev when an iterable accesses a relationship that
+        // wasn't eager-loaded; production keeps lazy-loading on so a
+        // missed `with(...)` doesn't 500 a real user. Sentry still
+        // catches anything that slips through in prod.
+        Model::preventLazyLoading(! app()->isProduction());
+
         // super-admin bypasses all permission checks
         Gate::before(function (User $user, string $ability): ?bool {
             return $user->hasRole('super-admin') ? true : null;

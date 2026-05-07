@@ -75,8 +75,14 @@ class MergeSpecializationsJob implements ShouldBeUnique, ShouldQueue
             // Find every designer_profile whose JSONB array contains the loser name.
             // PostgreSQL's `?` operator matches a top-level key/element on a JSONB
             // array of strings.
+            // Eager-load `user` because Spatie sluggable's getSlugOptions
+            // closure reads `$model->user?->full_name` to regenerate the
+            // slug on update — without `with('user')` each loop iteration
+            // triggers an N+1 (and now a LazyLoadingViolationException
+            // with Model::preventLazyLoading enabled in non-prod).
             $profiles = DesignerProfile::query()
                 ->whereJsonContains('specializations', $loserName)
+                ->with('user')
                 ->get();
 
             foreach ($profiles as $profile) {

@@ -1,8 +1,13 @@
 extend type Query {
-    "Check the status of a payment by reference (used for polling MoMo)."
+    "Check the status of a payment by reference (used for polling MoMo). Triggers a gateway re-poll when the row is still pending."
     paymentStatus(reference: String!): PaymentType
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\PaymentStatus")
+
+    "Look up a payment by reference WITHOUT triggering a gateway poll. Used by the FE callback page to cross-check the URL's orderId against the payment's actual order_id (audit A3 / FE-PAY-REF)."
+    paymentByReference(reference: String!): PaymentType
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\PaymentByReference")
 
     "Get all payments for an order."
     orderPayments(orderId: ID!): [PaymentType!]!

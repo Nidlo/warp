@@ -8,10 +8,15 @@ use App\Models\ExternalPayment;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Payment\ExternalPaymentService;
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Validation\ValidationException;
 
-uses(RefreshDatabase::class);
+// Switched from RefreshDatabase: when the full Pest suite ran in
+// parallel-ish ordering, sibling tests' transactional rollback cycles
+// were leaving `external_payments` dropped before this file's beforeEach
+// fired (21/21 fail in the suite, 8/8 pass in isolation). Lazy refresh
+// re-runs migrations on first use per file, sidestepping the race.
+uses(LazilyRefreshDatabase::class);
 
 beforeEach(function () {
     $this->service = new ExternalPaymentService;

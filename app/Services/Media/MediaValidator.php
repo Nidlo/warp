@@ -29,6 +29,12 @@ final class MediaValidator
         'image/jpeg',
         'image/png',
         'image/webp',
+        // QA-BE-MEDIA-005 — iPhone camera default since iOS 11. ImageKit
+        // auto-converts HEIC → JPEG on upload, but we'd reject the file
+        // at the validator before it ever reached ImageKit. Allowing
+        // both registered IANA spellings.
+        'image/heic',
+        'image/heif',
     ];
 
     /**
@@ -39,6 +45,8 @@ final class MediaValidator
         'image/jpeg',
         'image/png',
         'image/webp',
+        'image/heic',
+        'image/heif',
         'application/pdf',
     ];
 

@@ -12,6 +12,7 @@ use App\Services\Payment\PayoutService;
 use App\Services\Payment\PaystackService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\Validation\ValidationException;
 
 class WalletService
@@ -139,6 +140,14 @@ class WalletService
     /**
      * Set a wallet account as the user's primary payout destination.
      * Must be verified.
+     *
+     * QA-BE-WALLET-006 — Rate-limited to one rotation every 24h per user
+     * via a Redis SETEX key. A compromised account could otherwise flip
+     * the primary wallet repeatedly to siphon a payout that's already
+     * in flight. The first call after the cooldown window is allowed;
+     * subsequent calls within 24h fail with the remaining seconds in
+     * the validation message so the FE can surface "try again in X
+     * hours" without a separate query.
      */
     public function setPrimary(WalletAccount $wallet): WalletAccount
     {
@@ -148,7 +157,19 @@ class WalletService
             ]);
         }
 
-        return DB::transaction(function () use ($wallet): WalletAccount {
+        $userId = $wallet->user_id;
+        $cooldownKey = "wallet:set_primary_cooldown:{$userId}";
+        $cooldownSeconds = 24 * 60 * 60;
+
+        $remainingTtl = (int) Redis::ttl($cooldownKey);
+        if ($remainingTtl > 0) {
+            $hours = (int) ceil($remainingTtl / 3600);
+            throw ValidationException::withMessages([
+                'wallet' => "Primary wallet was rotated recently. Try again in roughly {$hours} hour(s).",
+            ]);
+        }
+
+        return DB::transaction(function () use ($wallet, $cooldownKey, $cooldownSeconds): WalletAccount {
             // Unset current primary
             $wallet->user->walletAccounts()
                 ->where('id', '!=', $wallet->id)
@@ -157,6 +178,12 @@ class WalletService
 
             $wallet->update(['is_primary' => true]);
             $wallet->refresh();
+
+            // Stamp the cooldown AFTER the DB transaction commits-in-spirit
+            // (still inside the closure, but Redis is outside the SQL tx;
+            // worst case we rotate and then the SQL tx rolls back, leaving
+            // a 24h block on a no-op flip — acceptable for the threat model).
+            Redis::setex($cooldownKey, $cooldownSeconds, '1');
 
             return $wallet;
         });
