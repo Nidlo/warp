@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Fitscan;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Exports rows from the `correction_examples` view to JSONL files on
+ * the local Laravel filesystem disk. JSONL because each row is
+ * independently consumable — a Python training pipeline can stream the
+ * file with `for line in open(path): json.loads(line)` instead of
+ * loading the whole array into memory.
+ *
+ * The user_id is hashed (SHA-256 truncated to 16 chars) into
+ * `subject_anon` so a downstream training set carries the per-subject
+ * grouping signal needed for stratified train/test splits without
+ * leaking real user identifiers. Same input → same hash, so the same
+ * subject's measurements stay grouped across export runs.
+ *
+ * RTBF / privacy contract: the source view already filters
+ * `deleted_at IS NULL`, so soft-deleted users' rows never leave the
+ * box. When a user is hard-purged (post-recovery-window cron), the
+ * next export naturally drops their rows. Models trained on snapshots
+ * containing those rows must be retired separately — the doc at
+ * `fitscan/training/README.md` covers that.
+ *
+ * Step 1 of the Fitscan continuous-learning roadmap. Pure data
+ * plumbing — no model training here.
+ */
+class CorrectionExportService
+{
+    /** Where exports land. Lives under the private storage disk so the
+     * files aren't web-accessible by default. */
+    public const EXPORT_SUBDIR = 'fitscan-training';
+
+    /** Hash truncation length. 16 hex chars = 64 bits = collision
+     * probability ~negligible for human-scale subject pools. */
+    private const HASH_LEN = 16;
+
+    /**
+     * Run the export.
+     *
+     * @param  CarbonImmutable|null  $since  Only include rows confirmed at or
+     *                                       after this instant. Null = all rows.
+     * @return array{rows: int, path: string, file: string}
+     */
+    public function export(?CarbonImmutable $since = null): array
+    {
+        $disk = $this->disk();
+        $filename = $this->filename($since);
+        $relativePath = self::EXPORT_SUBDIR.'/'.$filename;
+
+        // Ensure the parent dir exists. `putStream` would create it but
+        // we touch the file early so an empty result still produces a
+        // discoverable artifact (operators can grep for "rows: 0" in
+        // the CLI output and know the export ran cleanly).
+        $disk->put($relativePath, '');
+
+        // Stream rows via cursor() so a large measurement table doesn't
+        // pull every row into PHP memory. Each row is an stdClass with
+        // the view's columns.
+        $query = DB::table('correction_examples');
+        if ($since !== null) {
+            $query = $query->where('confirmed_at', '>=', $since);
+        }
+
+        $count = 0;
+        $absolutePath = $disk->path($relativePath);
+        $handle = fopen($absolutePath, 'w');
+        if ($handle === false) {
+            throw new \RuntimeException("Failed to open export file: $absolutePath");
+        }
+
+        try {
+            foreach ($query->orderBy('confirmed_at')->cursor() as $row) {
+                $line = $this->rowToJsonl($row);
+                fwrite($handle, $line."\n");
+                $count++;
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return [
+            'rows' => $count,
+            'path' => $relativePath,
+            'file' => $absolutePath,
+        ];
+    }
+
+    /**
+     * Hash a user_id into a stable anonymised subject identifier.
+     * Public so callers (tests, ad-hoc scripts) can produce matching
+     * hashes without re-implementing the algorithm.
+     */
+    public function anonymiseSubject(string $userId): string
+    {
+        return substr(hash('sha256', $userId), 0, self::HASH_LEN);
+    }
+
+    /**
+     * Project a view row onto the JSONL line shape. Keeps the JSON
+     * compact (no pretty-print) — every byte saved multiplies across
+     * millions of training rows.
+     */
+    private function rowToJsonl(object $row): string
+    {
+        $payload = [
+            'example_id' => $row->measurement_id,
+            'subject_anon' => $this->anonymiseSubject((string) $row->user_id),
+            'section' => $row->section,
+            'field' => $row->field,
+            'ai_value_mm' => (int) $row->ai_value_mm,
+            'final_value_mm' => (int) $row->final_value_mm,
+            'delta_mm' => (int) $row->delta_mm,
+            'was_corrected' => (bool) $row->was_corrected,
+            'landmarks' => $row->landmarks !== null
+                ? json_decode((string) $row->landmarks, true)
+                : null,
+            'photo_disk' => $row->photo_disk,
+            'photo_public_id' => $row->photo_public_id,
+            'extracted_at' => $row->extracted_at,
+            'confirmed_at' => $row->confirmed_at,
+        ];
+
+        // JSON_UNESCAPED_SLASHES keeps file paths readable; flags chosen
+        // to maximise grep-ability of the output.
+        return json_encode(
+            $payload,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
+        );
+    }
+
+    private function filename(?CarbonImmutable $since): string
+    {
+        $stamp = CarbonImmutable::now()->format('Y-m-d-His');
+        if ($since === null) {
+            return "full-{$stamp}.jsonl";
+        }
+        $sinceStamp = $since->format('Y-m-d');
+
+        return "since-{$sinceStamp}--{$stamp}.jsonl";
+    }
+
+    private function disk(): Filesystem
+    {
+        return Storage::disk(
+            (string) config('measurements.local_disk', 'local'),
+        );
+    }
+}
