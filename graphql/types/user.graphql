@@ -25,6 +25,8 @@ type User {
     updatedAt: DateTime! @rename(attribute: "updated_at")
     designerProfile: DesignerProfile @hasOne
     hasVerifiedWalletAccount: Boolean! @method(name: "hasVerifiedWalletAccount")
+    isImpersonated: Boolean! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@isImpersonated")
+    impersonatorEmail: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@impersonatorEmail")
 }
 
 type DesignerProfile {

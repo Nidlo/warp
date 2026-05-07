@@ -111,6 +111,65 @@ it('is a no-op stop when no impersonation is active', function (): void {
     expect(AuditLog::query()->where('action', 'admin.impersonation_stopped')->exists())->toBeFalse();
 });
 
+it('syncs the session password_hash to the impersonated user (prevents AuthenticateSession 419 on next request)', function (): void {
+    $this->actingAs($this->admin)
+        ->post("/admin/impersonate/{$this->target->id}");
+
+    // After impersonate, the session's password_hash_<guard> key must
+    // match the IMPERSONATED user's getAuthPassword() — otherwise
+    // Filament's AuthenticateSession middleware logs the user out on
+    // the next request and the operator sees the 419 page-expired error.
+    $sessionHash = session('password_hash_'.config('auth.defaults.guard'));
+    expect($sessionHash)->not->toBeNull();
+    expect($sessionHash)->toBe($this->target->fresh()->getAuthPassword());
+});
+
+it('restores the admin password_hash to the session on stop', function (): void {
+    $this->actingAs($this->admin)
+        ->post("/admin/impersonate/{$this->target->id}");
+
+    $this->post('/admin/impersonate-stop');
+
+    $sessionHash = session('password_hash_'.config('auth.defaults.guard'));
+    expect($sessionHash)->toBe($this->admin->fresh()->getAuthPassword());
+});
+
+it('stashes the admin email in the session at start so the FE banner can show it', function (): void {
+    $this->actingAs($this->admin)
+        ->post("/admin/impersonate/{$this->target->id}");
+
+    expect(session('impersonation_admin_email'))->toBe($this->admin->email);
+});
+
+it('exposes isImpersonated=true and impersonatorEmail on the me GraphQL query during impersonation', function (): void {
+    $this->actingAs($this->admin)
+        ->post("/admin/impersonate/{$this->target->id}");
+
+    // Now logged in as $this->target. The session is the same, so the
+    // PWA's `me` query against /graphql returns the impersonated user
+    // with the new boolean + admin email surfaced for the banner.
+    $response = $this->postJson('/graphql', [
+        'query' => 'query { me { id email isImpersonated impersonatorEmail } }',
+    ]);
+
+    $response->assertSuccessful();
+    $payload = $response->json('data.me');
+    expect($payload['id'])->toBe($this->target->id);
+    expect($payload['isImpersonated'])->toBeTrue();
+    expect($payload['impersonatorEmail'])->toBe($this->admin->email);
+});
+
+it('returns isImpersonated=false and null impersonatorEmail when not impersonating', function (): void {
+    $response = $this->actingAs($this->admin)->postJson('/graphql', [
+        'query' => 'query { me { id isImpersonated impersonatorEmail } }',
+    ]);
+
+    $response->assertSuccessful();
+    $payload = $response->json('data.me');
+    expect($payload['isImpersonated'])->toBeFalse();
+    expect($payload['impersonatorEmail'])->toBeNull();
+});
+
 it('the redirect-impersonated-from-admin middleware reroutes when isImpersonated', function (): void {
     // Direct middleware unit-style assertion — the integration path
     // (actingAs → POST impersonate → GET /admin) loses session state

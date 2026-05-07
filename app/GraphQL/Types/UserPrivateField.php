@@ -42,6 +42,46 @@ final readonly class UserPrivateField
         return $this->isSelf($user) ? (float) $user->location_lng : null;
     }
 
+    /**
+     * QA-AD-USER-012 — true when the current viewer (the user resolving
+     * `me`) is the result of an admin's impersonation session. Only set
+     * for the self-resolution path so an arbitrary `designer(slug)` query
+     * never leaks the impersonation state of another account.
+     */
+    public function isImpersonated(User $user): bool
+    {
+        if (! $this->isSelf($user)) {
+            return false;
+        }
+
+        return $user->isImpersonated();
+    }
+
+    /**
+     * QA-AD-USER-012 — email of the admin who initiated this impersonation
+     * session. Powers the FE banner ("Acting as X — return as <admin>").
+     * Only set on the self path; null otherwise.
+     */
+    public function impersonatorEmail(User $user): ?string
+    {
+        if (! $this->isSelf($user) || ! $user->isImpersonated()) {
+            return null;
+        }
+
+        // Stashed by ImpersonationController::start at impersonate-time.
+        // Falls back to looking up the impersonator from the lab404 manager
+        // when the session entry was lost (older sessions, manual surgery).
+        $stashed = session('impersonation_admin_email');
+        if (is_string($stashed) && $stashed !== '') {
+            return $stashed;
+        }
+
+        $impersonator = app(\Lab404\Impersonate\Services\ImpersonateManager::class)
+            ->getImpersonator();
+
+        return $impersonator?->email;
+    }
+
     private function isSelf(User $user): bool
     {
         return Auth::check() && Auth::id() === $user->id;

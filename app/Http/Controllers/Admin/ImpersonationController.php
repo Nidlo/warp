@@ -27,6 +27,8 @@ final class ImpersonationController extends Controller
 
     private const SESSION_TARGET_KEY = 'impersonation_target_id';
 
+    private const SESSION_ADMIN_EMAIL_KEY = 'impersonation_admin_email';
+
     /**
      * Bypass the redirect() helper: under a Livewire request (Filament
      * Action path) the helper returns Livewire's Redirector — which is NOT
@@ -60,13 +62,30 @@ final class ImpersonationController extends Controller
         session([
             self::SESSION_STARTED_KEY => now()->getTimestamp(),
             self::SESSION_TARGET_KEY => $user->id,
+            // Stash the admin's email so the FE banner can show "return as
+            // <admin>" without exposing the admin's id beyond what the
+            // session already carries (impersonator id is in the lab404
+            // session keys).
+            self::SESSION_ADMIN_EMAIL_KEY => $admin->email,
         ]);
 
         $admin->impersonate($user);
 
+        // CRITICAL: lab404's take() does quietLogin() which DOESN'T update
+        // the session's password_hash_<guard> key. AuthenticateSession
+        // (in our middleware chain) compares that key against the current
+        // user's getAuthPassword() on every request — a mismatch fires
+        // logoutCurrentDevice(), which in turn invalidates the session and
+        // produces a 419 "page expired" on the next form post. Sync the
+        // hash to the impersonated user so the next request validates.
+        session()->put(
+            'password_hash_'.config('auth.defaults.guard'),
+            $user->getAuthPassword(),
+        );
+
         FilamentNotification::make()
             ->title("Now acting as {$user->getFilamentName()}")
-            ->body('Visit /admin/impersonate-stop on the backend to return to your admin session.')
+            ->body('A banner appears on the PWA with a Stop-impersonating button. Or visit /admin/impersonate-stop on the backend.')
             ->warning()
             ->send();
 
@@ -98,7 +117,22 @@ final class ImpersonationController extends Controller
 
         $current->leaveImpersonation();
 
-        session()->forget([self::SESSION_STARTED_KEY, self::SESSION_TARGET_KEY]);
+        session()->forget([
+            self::SESSION_STARTED_KEY,
+            self::SESSION_TARGET_KEY,
+            self::SESSION_ADMIN_EMAIL_KEY,
+        ]);
+
+        // Mirror the start-side hash sync: lab404's leave() restores the
+        // admin via quietLogin() but doesn't touch password_hash_<guard>.
+        // Re-sync to the now-current user (the admin) so the next request
+        // doesn't trip AuthenticateSession.
+        if (Auth::check()) {
+            session()->put(
+                'password_hash_'.config('auth.defaults.guard'),
+                Auth::user()->getAuthPassword(),
+            );
+        }
 
         $this->logAdminAction('admin.impersonation_stopped', null, [
             'target_id' => $targetId,
