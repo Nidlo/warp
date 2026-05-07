@@ -12,6 +12,7 @@ use App\Events\PaymentStatusChanged;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -100,19 +101,47 @@ class PaymentService
         // Use gateway manager (Moolre primary, Paystack fallback)
         $response = $this->gatewayManager->initializePayment($initiationData);
 
-        // Create payment record
-        $payment = Payment::create([
-            'order_id' => $order->id,
-            'payer_id' => $payer->id,
-            'amount' => $amount,
-            'currency' => 'GHS',
-            'type' => $type,
-            'method' => $method,
-            'status' => PaymentStatus::Pending,
-            'reference' => $reference,
-            'idempotency_key' => $idempotencyKey,
-            'provider' => $response->provider,
-        ]);
+        // Create payment record inside a SAVEPOINT so a partial-
+        // unique-index violation rolls back ONLY the INSERT — not
+        // whatever transaction the caller may already be in (e.g.
+        // a test wrapper). Without the savepoint, Postgres aborts
+        // the entire enclosing transaction on 23505 and every
+        // subsequent statement errors with `current transaction is
+        // aborted`. (BE-H4 race closer: index
+        // `payments_one_pending_per_phase` blocks two concurrent
+        // initiate calls from creating duplicate pending rows for
+        // the same (order, type). SQLSTATE 23505 = unique_violation.)
+        try {
+            $payment = DB::transaction(fn () => Payment::create([
+                'order_id' => $order->id,
+                'payer_id' => $payer->id,
+                'amount' => $amount,
+                'currency' => 'GHS',
+                'type' => $type,
+                'method' => $method,
+                'status' => PaymentStatus::Pending,
+                'reference' => $reference,
+                'idempotency_key' => $idempotencyKey,
+                'provider' => $response->provider,
+            ]));
+        } catch (QueryException $e) {
+            if ($e->getCode() === '23505') {
+                Log::info('Concurrent initiate caught by partial unique index', [
+                    'order_id' => $order->id,
+                    'type' => $type->value,
+                    'reference' => $reference,
+                ]);
+
+                throw ValidationException::withMessages([
+                    'payment' => [
+                        'A payment for this order is already in progress. '
+                        .'Please wait for the previous attempt to complete or expire.',
+                    ],
+                ]);
+            }
+
+            throw $e;
+        }
 
         if (! $response->success) {
             $payment->update([
@@ -121,7 +150,7 @@ class PaymentService
             ]);
 
             throw ValidationException::withMessages([
-                'payment' => [$response->message],
+                'payment' => [$this->friendlyGatewayError($response->message)],
             ]);
         }
 
@@ -176,6 +205,23 @@ class PaymentService
             ]);
         }
 
+        // M-5 — server-side OTP-session expiry guard. The Moolre OTP is
+        // valid for 5 minutes; if the user paused on the OTP screen and
+        // came back later, fail fast with a clear message rather than
+        // forwarding a stale OTP to the gateway (which would respond
+        // with an opaque "OTP expired" error). 6-min window matches the
+        // stale-pending sweep in expireStalePendingPayments.
+        if ($payment->created_at !== null && $payment->created_at->lt(now()->subMinutes(6))) {
+            $payment->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'expired',
+            ]);
+
+            throw ValidationException::withMessages([
+                'payment' => ['That OTP session has expired. Please start a new payment.'],
+            ]);
+        }
+
         $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
         $email = $payer->email ?? "{$phone}@".config('app.fallback_customer_email_domain');
 
@@ -209,7 +255,7 @@ class PaymentService
             ]);
 
             throw ValidationException::withMessages([
-                'payment' => [$response->message],
+                'payment' => [$this->friendlyGatewayError($response->message)],
             ]);
         }
 
@@ -598,14 +644,16 @@ class PaymentService
 
     /**
      * Mark stale pending payments as expired/failed so they don't block new attempts.
-     * Payments older than 10 minutes are considered stale.
+     * Payments older than 6 minutes are considered stale - this aligns with
+     * the frontend MoMo polling window (5 min) plus a 1-min grace buffer so
+     * a payment can't flip to "Failed" while the user is still polling.
      */
     private function expireStalePendingPayments(Order $order, PaymentType $type): void
     {
         $order->payments()
             ->where('type', $type)
             ->where('status', PaymentStatus::Pending)
-            ->where('created_at', '<', now()->subMinutes(10))
+            ->where('created_at', '<', now()->subMinutes(6))
             ->update([
                 'status' => PaymentStatus::Failed,
                 'provider_status' => 'expired',
@@ -632,5 +680,30 @@ class PaymentService
         $rand = substr(md5((string) mt_rand()), 0, 4);
 
         return 'NIDLO-'.$shortId.'-'.$micro.$rand;
+    }
+
+    /**
+     * Translate a raw gateway error message into a user-safe one. The full
+     * raw message still lands in the payment's `metadata.error` for ops
+     * triage; only the user-facing string is sanitised.
+     *
+     * Per S-13: never leak gateway codes ("Moolre API Error: INVALID_PHONE",
+     * "cURL error 28: Operation timed out") to end users in production.
+     */
+    private function friendlyGatewayError(string $rawMessage): string
+    {
+        $needle = strtolower($rawMessage);
+
+        return match (true) {
+            str_contains($needle, 'invalid_phone') || str_contains($needle, 'invalid phone') => 'That phone number didn\'t look right to your provider. Double-check it and try again.',
+            str_contains($needle, 'insufficient') => 'Your mobile money balance is too low for this payment. Top up and try again.',
+            str_contains($needle, 'invalid_otp') || str_contains($needle, 'incorrect otp') => 'That OTP code didn\'t match. Check the code your provider sent and try again.',
+            str_contains($needle, 'expired') => 'That payment session has expired. Please start the payment over.',
+            str_contains($needle, 'timeout') || str_contains($needle, 'timed out') => 'The payment service is slow to respond right now. Please try again in a moment.',
+            str_contains($needle, 'declined') || str_contains($needle, 'rejected') => 'Your bank or wallet declined the transaction. Try a different method or contact your provider.',
+            str_contains($needle, 'duplicate') => 'A matching payment was already initiated. Please wait for it to complete or expire.',
+            str_contains($needle, 'curl') || str_contains($needle, 'connection') || str_contains($needle, 'network') => 'We couldn\'t reach the payment service. Check your connection and try again.',
+            default => 'We couldn\'t initiate that payment. Please try again, or pick a different payment method.',
+        };
     }
 }

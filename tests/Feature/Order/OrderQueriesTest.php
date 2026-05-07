@@ -192,14 +192,24 @@ it('myOrders does not N+1 on payments / externalPayments (BE-SEARCH-08)', functi
     DesignerProfile::factory()->create(['user_id' => $designer->id]);
 
     // 5 orders, each with multiple payments to make sure the eager-load
-    // is collapsing to two queries no matter the count.
+    // is collapsing to two queries no matter the count. Mix deposit +
+    // balance per order so the partial unique index on
+    // (order_id, type) WHERE status = 'pending' (BE-H4) doesn't reject
+    // the second insert — the test cares about the eager-load shape,
+    // not specifically about pending-deposit duplication.
     $orders = Order::factory()
         ->count(5)
         ->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
     foreach ($orders as $o) {
-        \App\Models\Payment::factory()->count(2)->create([
+        \App\Models\Payment::factory()->create([
             'order_id' => $o->id,
             'payer_id' => $client->id,
+            'type' => 'deposit',
+        ]);
+        \App\Models\Payment::factory()->create([
+            'order_id' => $o->id,
+            'payer_id' => $client->id,
+            'type' => 'balance',
         ]);
     }
 
@@ -232,9 +242,24 @@ it('order(id:) does not N+1 on payments / externalPayments via paymentSummary', 
     $designer = User::factory()->designer()->create();
     DesignerProfile::factory()->create(['user_id' => $designer->id]);
     $order = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
-    \App\Models\Payment::factory()->count(3)->create([
+    // Three payments: a failed deposit attempt, a successful deposit,
+    // and a pending balance — a realistic post-fabric-ready trail
+    // that exercises the eager-load without violating the
+    // payments_one_pending_per_phase partial unique index (BE-H4).
+    \App\Models\Payment::factory()->failed()->create([
         'order_id' => $order->id,
         'payer_id' => $client->id,
+        'type' => 'deposit',
+    ]);
+    \App\Models\Payment::factory()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'type' => 'deposit',
+    ]);
+    \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'type' => 'balance',
     ]);
 
     $log = withQueryLog(function () use ($client, $order) {

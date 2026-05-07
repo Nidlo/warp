@@ -172,9 +172,24 @@ it('produces a GDPR JSON export and audit-logs record counts', function (): void
         'client_id' => $this->target->id,
         'designer_id' => $designer->id,
     ]);
-    Payment::factory()->count(3)->paystack()->create([
-        'order_id' => Order::query()->first()->id,
+    // Three payments (failed deposit, success deposit, pending balance)
+    // mirrors a realistic trail and avoids violating the
+    // payments_one_pending_per_phase partial unique index (BE-H4).
+    $orderId = Order::query()->first()->id;
+    Payment::factory()->paystack()->failed()->create([
+        'order_id' => $orderId,
         'payer_id' => $this->target->id,
+        'type' => 'deposit',
+    ]);
+    Payment::factory()->paystack()->success()->create([
+        'order_id' => $orderId,
+        'payer_id' => $this->target->id,
+        'type' => 'deposit',
+    ]);
+    Payment::factory()->paystack()->create([
+        'order_id' => $orderId,
+        'payer_id' => $this->target->id,
+        'type' => 'balance',
     ]);
 
     $this->actingAs($this->support);
