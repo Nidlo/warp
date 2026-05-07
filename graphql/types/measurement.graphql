@@ -9,8 +9,10 @@ type MeasurementType {
     manualOverridesMm: JSON! @rename(attribute: "manual_overrides_mm")
     "User-corrected MediaPipe landmark coordinates from the editable overlay (S2.5b). Null on manual rows or when the user didn't open the editor. Shape: `{<name>: {x, y, visibility}}` with normalised 0-1 coords."
     landmarksNormalized: JSON @rename(attribute: "landmarks_normalized")
-    "Persisted ImageKit URL of the AI-extracted source photo (S2.5c). Null on manual rows or when the upload failed. Use with `landmarksNormalized` to re-render the editable overlay on revisits."
-    photoUrl: String @rename(attribute: "photo_url")
+    "Read-time URL for the AI-extracted source photo (S2.5c). Computed from `photoDisk` + `photoPublicId` so flipping the storage backend (local / ImageKit / Backblaze) changes nothing about persisted rows. Null when no photo was saved or its TTL would otherwise leak it."
+    photoUrl: String @field(resolver: "App\\GraphQL\\Types\\MeasurementField@photoUrl")
+    "Which storage disk holds the photo: 'local' (default), 'imagekit', or 's3' (Backblaze B2). Surfaced so the FE can decide whether to render an `<img>` directly or hit the signed route. Null on rows without a photo."
+    photoDisk: String @rename(attribute: "photo_disk")
     "When the user (or designer) last confirmed the values."
     confirmedAt: DateTime @rename(attribute: "confirmed_at")
     source: String!
@@ -26,10 +28,12 @@ input CreateMeasurementInput {
     source: String
     "User-corrected landmark coordinates captured from the editable LandmarkOverlay (S2.5b). Optional. Persisted as-is."
     landmarks: JSON
-    "ImageKit URL of the source photo (S2.5c). Returned by `extractAiMeasurements`; pass through verbatim on save."
+    "Cached URL of the photo when the configured disk returned one (ImageKit). Null for local + s3 disks where the URL is computed at read time. Pass through verbatim from the `extractAiMeasurements` result."
     photoUrl: String
-    "ImageKit public ID for the source photo (S2.5c) — needed for right-to-be-forgotten asset cleanup."
+    "Disk-specific identifier the storage layer needs to delete the asset (path on local, fileId on ImageKit, S3 key on Backblaze)."
     photoPublicId: String
+    "Which storage disk wrote the asset — 'local', 'imagekit', or 's3'. Returned by `extractAiMeasurements`; pass through verbatim."
+    photoDisk: String
 }
 
 input UpdateMeasurementInput {
@@ -80,12 +84,13 @@ type MeasurementFieldRef {
     field: String!
 }
 
-"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). `photoUrl` is the ImageKit URL of the front image (null when ImageKit wasn't configured or the upload failed)."
+"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). The `photo*` triplet describes where the front image was persisted by the disk-pluggable `MeasurementPhotoStorage` — `photoUrl` is set only when the disk returns a stable URL (ImageKit); for local/s3 the resolver builds the URL at read time on the saved row. `photoPublicId` + `photoDisk` are what `MeasurementService.create` needs to persist so the right driver can later delete the asset."
 type ExtractAiMeasurementsResult {
     data: JSON!
     landmarks: JSON
     photoUrl: String
     photoPublicId: String
+    photoDisk: String
 }
 
 "Result of an applied re-scan: the (possibly updated) measurement, full per-field diff, and which fields were applied vs rejected."

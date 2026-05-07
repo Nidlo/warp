@@ -7,11 +7,9 @@ namespace App\Services\Measurement;
 use App\Models\Measurement;
 use App\Models\MeasurementSnapshot;
 use App\Models\User;
-use App\Services\Media\ImageKitService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MeasurementService
@@ -38,7 +36,7 @@ class MeasurementService
 
     public function __construct(
         private UnitConverter $converter,
-        private ImageKitService $imageKit,
+        private MeasurementPhotoStorage $photoStorage,
     ) {}
 
     /**
@@ -55,10 +53,12 @@ class MeasurementService
      * as-is into `landmarks_normalized`; null when the row is manual or
      * the user didn't touch the overlay.
      *
-     * `$photoUrl` + `$photoPublicId` (S2.5c) — the ImageKit reference for
-     * the source photo so the saved overlay can re-render on revisit.
-     * The public ID is what `ImageKitService::delete()` needs for the
-     * right-to-be-forgotten path.
+     * `$photoUrl` + `$photoPublicId` + `$photoDisk` (S2.5c) — the
+     * disk-agnostic photo reference produced by `MeasurementPhotoStorage`.
+     * `photo_disk` records WHICH driver wrote the asset (local /
+     * imagekit / s3) so the read-time `photoUrl` resolver can build the
+     * right URL and the right-to-be-forgotten delete path can clean up
+     * via the matching driver.
      *
      * @param  array<string, mixed>  $data  Measurement body data (upper_body, lower_body, vertical)
      * @param  array<string, array<string, float>>|null  $landmarks
@@ -72,6 +72,7 @@ class MeasurementService
         ?array $landmarks = null,
         ?string $photoUrl = null,
         ?string $photoPublicId = null,
+        ?string $photoDisk = null,
     ): Measurement {
         $maxProfiles = config('blueprint.validation.max_measurement_profiles');
 
@@ -91,7 +92,13 @@ class MeasurementService
         // ai_baseline_mm is server-set only (B-LV-05) — assigned via property
         // accessor after fillable-only create() so a malicious client can't
         // forge a fake baseline by including it in a CreateMeasurementInput.
-        return DB::transaction(function () use ($user, $label, $dataMm, $source, $isFirst, $isAi, $landmarks, $photoUrl, $photoPublicId): Measurement {
+        // photo_disk defaults to 'local' on rows that DO have a public_id
+        // but didn't pass an explicit disk — covers callers (and tests)
+        // that pre-date the disk column. Rows without any photo stay null.
+        $resolvedDisk = $photoDisk
+            ?? ($photoPublicId ? 'local' : null);
+
+        return DB::transaction(function () use ($user, $label, $dataMm, $source, $isFirst, $isAi, $landmarks, $photoUrl, $photoPublicId, $resolvedDisk): Measurement {
             $measurement = $user->measurements()->create([
                 'label' => $label,
                 'data_mm' => $dataMm,
@@ -99,6 +106,7 @@ class MeasurementService
                 'landmarks_normalized' => $landmarks,
                 'photo_url' => $photoUrl,
                 'photo_public_id' => $photoPublicId,
+                'photo_disk' => $resolvedDisk,
                 'source' => $source,
                 'is_default' => $isFirst,
                 'confirmed_at' => Carbon::now(),
@@ -515,27 +523,30 @@ class MeasurementService
         // so a mid-flight failure can't leave the row in a half-purged
         // state (data wiped but row still active, or default-flag stranded
         // on the dying row). (B-LV-02)
-        // Capture the ImageKit public ID BEFORE the transaction wipes the
+        // Capture the photo reference BEFORE the transaction wipes the
         // row — the cleanup call lives outside the DB transaction so a
-        // network blip on ImageKit doesn't roll back the deletion. We
-        // accept the small risk of an orphaned ImageKit asset over the
-        // larger risk of leaving the user with un-deletable PII.
+        // network blip on the storage backend doesn't roll back the
+        // deletion. We accept the small risk of an orphaned asset over
+        // the larger risk of leaving the user with un-deletable PII.
         $photoPublicId = $measurement->photo_public_id;
+        $photoDisk = $measurement->photo_disk;
 
         $deleted = DB::transaction(function () use ($measurement): bool {
             $wasDefault = $measurement->is_default;
             $userId = $measurement->user_id;
 
-            // Wipe every column that holds body-measurement PII. S2.5c also
-            // clears the photo references (the asset itself is deleted from
-            // ImageKit AFTER the transaction below). ai_baseline_mm bypasses
-            // fillable so set it via property accessor. (B-LV-05)
+            // Wipe every column that holds body-measurement PII. S2.5c
+            // also clears the photo references (the asset itself is
+            // removed from its disk AFTER the transaction below).
+            // ai_baseline_mm bypasses fillable so set it via property
+            // accessor. (B-LV-05)
             $measurement->update([
                 'data_mm' => [],
                 'manual_overrides_mm' => [],
                 'landmarks_normalized' => null,
                 'photo_url' => null,
                 'photo_public_id' => null,
+                'photo_disk' => null,
                 'label' => '[deleted]',
             ]);
             $measurement->ai_baseline_mm = null;
@@ -554,20 +565,10 @@ class MeasurementService
             return true;
         });
 
-        // Best-effort ImageKit cleanup. A failure here logs but doesn't
-        // re-throw — the row is already wiped + soft-deleted, and the
-        // photo's public ID is gone too, so a leftover ImageKit asset is
-        // an orphan we can sweep with a future retention task.
-        if ($photoPublicId) {
-            try {
-                $this->imageKit->delete($photoPublicId);
-            } catch (\Throwable $e) {  // noqa: BLE001 — defence in depth
-                Log::warning('ImageKit cleanup failed for deleted measurement', [
-                    'public_id' => $photoPublicId,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
+        // Best-effort disk cleanup. The storage service swallows its own
+        // errors and logs — the row is already wiped + soft-deleted, so
+        // any leftover asset is an orphan we sweep with retention tasks.
+        $this->photoStorage->delete($photoPublicId, $photoDisk);
 
         return $deleted;
     }

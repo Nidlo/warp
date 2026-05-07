@@ -2,15 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Services\Measurement\MeasurementPhotoStorage;
 use App\Services\Measurement\MeasurementService;
 use App\Services\Measurement\UnitConverter;
 use App\Services\Media\ImageKitService;
 
 beforeEach(function () {
-    // ImageKitService is only used by `delete()`; a no-op construction
-    // is fine for the pure-function `computeOverrides` tests below.
-    $imageKit = new ImageKitService(null);
-    $this->service = new MeasurementService(new UnitConverter, $imageKit);
+    // MeasurementPhotoStorage is only used by `delete()` and `create()`'s
+    // photo path; the pure-function `computeOverrides` tests below never
+    // exercise it, so the underlying ImageKitService can be a no-op.
+    $photoStorage = new MeasurementPhotoStorage(new ImageKitService(null));
+    $this->service = new MeasurementService(new UnitConverter, $photoStorage);
 });
 
 it('returns an empty diff when baseline matches current', function () {

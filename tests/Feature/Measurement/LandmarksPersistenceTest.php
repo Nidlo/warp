@@ -118,9 +118,9 @@ it('returns landmarksNormalized in myMeasurements query', function () {
     expect($first['landmarksNormalized']['left_shoulder']['visibility'])->toBe(0.9);
 });
 
-// ────────────────────── S2.5c — photoUrl persistence ──────────────────────
+// ───────── S2.5c — disk-aware photo persistence (local default) ─────────
 
-it('persists photo_url + photo_public_id on AI create', function () {
+it('persists photo metadata on AI create (imagekit disk)', function () {
     $user = User::factory()->client()->create();
     $service = app(MeasurementService::class);
 
@@ -132,6 +132,7 @@ it('persists photo_url + photo_public_id on AI create', function () {
         source: 'ai_photo',
         photoUrl: 'https://ik.imagekit.io/snad/stitchhub/measurements/foo_abc123.jpg',
         photoPublicId: 'fileId_abc123',
+        photoDisk: 'imagekit',
     );
 
     $fresh = $measurement->fresh();
@@ -139,9 +140,10 @@ it('persists photo_url + photo_public_id on AI create', function () {
         'https://ik.imagekit.io/snad/stitchhub/measurements/foo_abc123.jpg'
     );
     expect($fresh->photo_public_id)->toBe('fileId_abc123');
+    expect($fresh->photo_disk)->toBe('imagekit');
 });
 
-it('exposes photoUrl via the createMeasurement mutation', function () {
+it('photoUrl resolver returns the cached CDN URL on imagekit disk', function () {
     $user = User::factory()->client()->create();
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
@@ -150,6 +152,7 @@ it('exposes photoUrl via the createMeasurement mutation', function () {
                 createMeasurement(input: $input) {
                     id
                     photoUrl
+                    photoDisk
                 }
             }
         ',
@@ -160,6 +163,7 @@ it('exposes photoUrl via the createMeasurement mutation', function () {
                 'source' => 'ai_photo',
                 'photoUrl' => 'https://ik.imagekit.io/snad/x.jpg',
                 'photoPublicId' => 'fileId_x',
+                'photoDisk' => 'imagekit',
             ],
         ],
     ]);
@@ -168,12 +172,47 @@ it('exposes photoUrl via the createMeasurement mutation', function () {
     $response->assertJsonMissingPath('errors');
     expect($response->json('data.createMeasurement.photoUrl'))
         ->toBe('https://ik.imagekit.io/snad/x.jpg');
+    expect($response->json('data.createMeasurement.photoDisk'))->toBe('imagekit');
 });
 
-it('attempts ImageKit cleanup on delete and survives a cleanup failure', function () {
-    // PII deletion contract: even if ImageKit is unreachable, the row
-    // still deletes. The orphaned asset can be swept later — leaving
-    // un-deletable PII is the unacceptable outcome.
+it('photoUrl resolver returns a signed route on local disk', function () {
+    $user = User::factory()->client()->create();
+    $service = app(MeasurementService::class);
+
+    $measurement = $service->create(
+        user: $user,
+        label: 'AI',
+        unit: 'cm',
+        data: ['upper_body' => ['bust' => 91.4]],
+        source: 'ai_photo',
+        // Local disk: photo_url is null, public_id holds the disk path.
+        photoUrl: null,
+        photoPublicId: 'measurements/abc-123.jpg',
+        photoDisk: 'local',
+    );
+
+    expect($measurement->fresh()->photo_disk)->toBe('local');
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => '{ myMeasurements { id photoUrl photoDisk } }',
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    $row = collect($response->json('data.myMeasurements'))
+        ->firstWhere('id', $measurement->id);
+
+    expect($row)->not->toBeNull();
+    expect($row['photoDisk'])->toBe('local');
+    // Signed Laravel route — points back to /api/measurements/.../photo
+    expect($row['photoUrl'])->toContain("/api/measurements/{$measurement->id}/photo");
+    expect($row['photoUrl'])->toContain('signature=');
+});
+
+it('delete clears the photo row + delegates removal to the storage service safely', function () {
+    // PII deletion contract: even if the storage backend is unreachable,
+    // the row still deletes. The orphaned asset can be swept later —
+    // leaving un-deletable PII is the unacceptable outcome.
     $user = User::factory()->client()->create();
     $service = app(MeasurementService::class);
 
@@ -185,10 +224,12 @@ it('attempts ImageKit cleanup on delete and survives a cleanup failure', functio
         source: 'ai_photo',
         photoUrl: 'https://ik.imagekit.io/snad/x.jpg',
         photoPublicId: 'fileId_x',
+        photoDisk: 'imagekit',
     );
 
-    // Stub out the ImageKitService so delete() throws — we want to
-    // verify the row still gets soft-deleted + PII wiped.
+    // Stub the ImageKitService underlying MeasurementPhotoStorage so
+    // its delete() throws. The storage service catches internally; the
+    // measurement row should still soft-delete + wipe.
     $this->mock(\App\Services\Media\ImageKitService::class, function ($mock) {
         $mock->shouldReceive('delete')->andThrow(new \RuntimeException('ImageKit down'));
     });
@@ -199,5 +240,6 @@ it('attempts ImageKit cleanup on delete and survives a cleanup failure', functio
     $row = \App\Models\Measurement::withTrashed()->find($measurement->id);
     expect($row->photo_url)->toBeNull();
     expect($row->photo_public_id)->toBeNull();
+    expect($row->photo_disk)->toBeNull();
     expect($row->trashed())->toBeTrue();
 });

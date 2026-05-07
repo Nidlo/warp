@@ -15,7 +15,7 @@ final readonly class CreateMeasurement
     ) {}
 
     /**
-     * @param  array{input: array{label: string, unit?: string, data: array, source?: string, landmarks?: array, photoUrl?: string, photoPublicId?: string}}  $args
+     * @param  array{input: array{label: string, unit?: string, data: array, source?: string, landmarks?: array, photoUrl?: string, photoPublicId?: string, photoDisk?: string}}  $args
      */
     public function __invoke(mixed $root, array $args): Measurement
     {
@@ -30,6 +30,7 @@ final readonly class CreateMeasurement
             landmarks: $input['landmarks'] ?? null,
             photoUrl: $input['photoUrl'] ?? null,
             photoPublicId: $input['photoPublicId'] ?? null,
+            photoDisk: $input['photoDisk'] ?? null,
         );
     }
 }

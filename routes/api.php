@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\MeasurementPhotoController;
 use App\Http\Controllers\MoolreWebhookController;
 use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\SystemMaintenanceController;
@@ -31,3 +32,12 @@ Route::post('/webhooks/paystack', PaystackWebhookController::class)
 Route::get('/system/maintenance', SystemMaintenanceController::class)
     ->middleware('throttle:120,1')
     ->name('system.maintenance');
+
+// Local-disk measurement photos are served behind a signed Sanctum-authed
+// route — body scans are sensitive PII so the URL expires per
+// `config/measurements.php` and the controller verifies ownership before
+// streaming. ImageKit / Backblaze go direct via the resolver and never
+// hit this route.
+Route::middleware(['auth:sanctum', 'signed'])
+    ->get('/measurements/{measurement}/photo', MeasurementPhotoController::class)
+    ->name('measurements.photo');

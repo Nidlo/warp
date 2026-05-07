@@ -45,6 +45,7 @@ final readonly class ExtractAiMeasurements
             'landmarks' => $result['landmarks'] ?? null,
             'photoUrl' => $result['photo_url'] ?? null,
             'photoPublicId' => $result['photo_public_id'] ?? null,
+            'photoDisk' => $result['photo_disk'] ?? null,
         ];
     }
 }

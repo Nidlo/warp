@@ -23,6 +23,7 @@ class Measurement extends Model
         'landmarks_normalized',
         'photo_url',
         'photo_public_id',
+        'photo_disk',
         'confirmed_at',
         'source',
         'is_default',

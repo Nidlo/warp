@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Measurement;
 
-use App\Services\Media\ImageKitService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -12,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 class AiMeasurementService
 {
     public function __construct(
-        private readonly ImageKitService $imageKit,
+        private readonly MeasurementPhotoStorage $photoStorage,
     ) {}
 
     /**
@@ -41,10 +40,13 @@ class AiMeasurementService
      * doesn't, so we surface it as null and the frontend gracefully
      * skips the overlay.
      *
-     * `photo_url` + `photo_public_id` (S2.5c) — the front image is also
-     * uploaded to ImageKit so the saved overlay can re-render on a
-     * future visit. Best-effort: if the ImageKit upload fails we still
-     * return the measurements (the user can save without the photo).
+     * `photo_url` + `photo_public_id` + `photo_disk` (S2.5c) — the front
+     * image is persisted via `MeasurementPhotoStorage`, which routes to
+     * the configured driver (local by default, ImageKit/Backblaze when
+     * the env opts in). The triplet is what `MeasurementService::create`
+     * needs to build the `photoUrl` URL at read time. Best-effort: if
+     * the upload fails we still return the measurements (the user can
+     * save the profile without an overlay-on-revisit).
      *
      * @return array{
      *     success: bool,
@@ -52,6 +54,7 @@ class AiMeasurementService
      *     landmarks?: array<string, array<string, float>>|null,
      *     photo_url?: ?string,
      *     photo_public_id?: ?string,
+     *     photo_disk?: ?string,
      *     error?: string
      * }
      */
@@ -101,18 +104,20 @@ class AiMeasurementService
             // The Flask API nests measurements under a "measurements" key
             $measurementData = $apiData['measurements'] ?? $apiData;
 
-            // S2.5c — best-effort ImageKit upload. The saved overlay needs
-            // a persistent URL; without it, only the corrected coordinates
-            // survive. Failure here logs but doesn't fail the whole
-            // extraction — the user can still save a measurement profile.
-            [$photoUrl, $photoPublicId] = $this->uploadPhotoToImageKit($frontImage);
+            // S2.5c — best-effort photo persistence on the configured
+            // disk (local default; ImageKit/Backblaze when env opts in).
+            // A failure logs but doesn't fail the whole extraction —
+            // the user can still save the measurement profile, just
+            // without the overlay-on-revisit.
+            $photo = $this->photoStorage->store($frontImage);
 
             return [
                 'success' => true,
                 'data' => $this->mapResponse($measurementData),
                 'landmarks' => $this->extractLandmarks($apiData),
-                'photo_url' => $photoUrl,
-                'photo_public_id' => $photoPublicId,
+                'photo_url' => $photo['url'] ?? null,
+                'photo_public_id' => $photo['public_id'] ?? null,
+                'photo_disk' => $photo['disk'] ?? null,
             ];
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
             Log::warning('AI measurement service connection failed', ['error' => $e->getMessage()]);
@@ -128,29 +133,6 @@ class AiMeasurementService
                 'success' => false,
                 'error' => 'An unexpected error occurred. Please try manual entry.',
             ];
-        }
-    }
-
-    /**
-     * Upload the front image to ImageKit and return [url, public_id]. Returns
-     * [null, null] on failure — the caller treats this as "no photo
-     * persisted, the measurement profile still saves cleanly without
-     * an overlay-on-revisit". (S2.5c)
-     *
-     * @return array{0: ?string, 1: ?string}
-     */
-    private function uploadPhotoToImageKit(UploadedFile $frontImage): array
-    {
-        try {
-            $result = $this->imageKit->upload($frontImage, 'measurements');
-
-            return [$result['url'] ?? null, $result['public_id'] ?? null];
-        } catch (\Throwable $e) {
-            Log::warning('ImageKit upload of measurement photo failed', [
-                'error' => $e->getMessage(),
-            ]);
-
-            return [null, null];
         }
     }
 

@@ -5,6 +5,14 @@ declare(strict_types=1);
 use App\Services\Measurement\AiMeasurementService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    // Photos persist via the disk-pluggable MeasurementPhotoStorage.
+    // Default disk is 'local' — fake it so tests don't write to the
+    // real storage/app/private/ tree on every Http::fake() run.
+    Storage::fake('local');
+});
 
 it('returns mapped measurements on successful AI response', function () {
     Http::fake([

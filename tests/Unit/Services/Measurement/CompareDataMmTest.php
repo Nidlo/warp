@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Services\Measurement\MeasurementPhotoStorage;
 use App\Services\Measurement\MeasurementService;
 use App\Services\Measurement\UnitConverter;
 use App\Services\Media\ImageKitService;
 
 beforeEach(function () {
-    $this->service = new MeasurementService(new UnitConverter, new ImageKitService(null));
+    $photoStorage = new MeasurementPhotoStorage(new ImageKitService(null));
+    $this->service = new MeasurementService(new UnitConverter, $photoStorage);
 });
 
 it('returns an empty list when nothing changed', function () {
