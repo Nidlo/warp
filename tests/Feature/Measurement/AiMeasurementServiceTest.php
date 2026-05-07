@@ -231,3 +231,54 @@ it('drops malformed landmark entries silently', function () {
     // visibility_missing defaulted to 0.0 since the field was absent
     expect($result['landmarks']['visibility_missing']['visibility'])->toBe(0.0);
 });
+
+it('forwards degraded_modes from the Fitscan response (FS-NIDLO-VALID-03)', function () {
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => ['waist' => 82.3],
+            'degraded_modes' => ['validators_disagree'],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['success'])->toBeTrue();
+    expect($result['degraded_modes'])->toBe(['validators_disagree']);
+});
+
+it('returns empty degraded_modes when Fitscan omits the field', function () {
+    // Legacy Fitscan builds without the field still produce a clean
+    // empty-list contract so callers can rely on `degraded_modes`
+    // existing.
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => ['waist' => 82.3],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['degraded_modes'])->toBe([]);
+});
+
+it('drops non-string entries from degraded_modes', function () {
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => [],
+            'degraded_modes' => ['validators_disagree', 42, '', null, 'rembg_unavailable'],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['degraded_modes'])->toBe(['validators_disagree', 'rembg_unavailable']);
+});

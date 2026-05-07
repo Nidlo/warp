@@ -46,6 +46,7 @@ final readonly class ExtractAiMeasurements
             'photoUrl' => $result['photo_url'] ?? null,
             'photoPublicId' => $result['photo_public_id'] ?? null,
             'photoDisk' => $result['photo_disk'] ?? null,
+            'degradedModes' => $result['degraded_modes'] ?? [],
         ];
     }
 }

@@ -48,6 +48,13 @@ class AiMeasurementService
      * the upload fails we still return the measurements (the user can
      * save the profile without an overlay-on-revisit).
      *
+     * `degraded_modes` (FS-NIDLO-VALID-03) — when Fitscan emits structured
+     * signals about the run (e.g. `["validators_disagree"]` when rule +
+     * Claude validators disagreed on `is_valid`), surface them so the
+     * frontend can render a "manual review recommended" badge. Always
+     * an array; empty when nothing degraded. Older Fitscan builds that
+     * don't emit the field surface as `[]`.
+     *
      * @return array{
      *     success: bool,
      *     data?: array<string, array<string, float|null>>,
@@ -55,6 +62,7 @@ class AiMeasurementService
      *     photo_url?: ?string,
      *     photo_public_id?: ?string,
      *     photo_disk?: ?string,
+     *     degraded_modes?: list<string>,
      *     error?: string
      * }
      */
@@ -118,6 +126,7 @@ class AiMeasurementService
                 'photo_url' => $photo['url'] ?? null,
                 'photo_public_id' => $photo['public_id'] ?? null,
                 'photo_disk' => $photo['disk'] ?? null,
+                'degraded_modes' => $this->extractDegradedModes($apiData),
             ];
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
             Log::warning('AI measurement service connection failed', ['error' => $e->getMessage()]);
@@ -173,6 +182,31 @@ class AiMeasurementService
         }
 
         return $clean === [] ? null : $clean;
+    }
+
+    /**
+     * Pull `degraded_modes` from the Fitscan response, sanitising types.
+     * Always returns a list[str]; empty when the field is absent
+     * (legacy Fitscan) or malformed. (FS-NIDLO-VALID-03)
+     *
+     * @param  array<string, mixed>  $apiData
+     * @return list<string>
+     */
+    private function extractDegradedModes(array $apiData): array
+    {
+        $modes = $apiData['degraded_modes'] ?? null;
+        if (! is_array($modes)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($modes as $mode) {
+            if (is_string($mode) && $mode !== '') {
+                $clean[] = $mode;
+            }
+        }
+
+        return $clean;
     }
 
     /**
