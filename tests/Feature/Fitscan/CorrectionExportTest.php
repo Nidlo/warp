@@ -218,3 +218,73 @@ it('artisan command produces a non-empty file even with zero rows', function () 
     $contents = Storage::disk('local')->get($files[0]);
     expect($contents)->toBe('');
 });
+
+// ──────────── Retention sweep (FitscanPurgeCorrectionExports) ────────────
+
+it('purge removes JSONL files older than the retention window', function () {
+    $disk = Storage::disk('local');
+    $disk->put('fitscan-training/old-export.jsonl', 'old data');
+    $disk->put('fitscan-training/fresh-export.jsonl', 'fresh data');
+
+    // Backdate the "old" file's mtime past the cutoff. Storage::fake
+    // sits on top of a real Flysystem-Local, so touching the file
+    // works.
+    $oldPath = $disk->path('fitscan-training/old-export.jsonl');
+    touch($oldPath, time() - (100 * 24 * 3600));
+
+    $service = app(\App\Services\Fitscan\CorrectionExportService::class);
+    $removed = $service->purgeOlderThan(90);
+
+    expect($removed)->toBe(1);
+    expect($disk->exists('fitscan-training/old-export.jsonl'))->toBeFalse();
+    expect($disk->exists('fitscan-training/fresh-export.jsonl'))->toBeTrue();
+});
+
+it('purge ignores non-JSONL files (defence in depth)', function () {
+    // Anything that ends up in the directory that isn't a JSONL
+    // export — README, sentinel, accidentally-committed sample —
+    // must NOT be deleted by the sweep.
+    $disk = Storage::disk('local');
+    $disk->put('fitscan-training/README.md', 'docs');
+    $disk->put('fitscan-training/sample.txt', 'sample');
+
+    $oldReadmePath = $disk->path('fitscan-training/README.md');
+    touch($oldReadmePath, time() - (200 * 24 * 3600));
+
+    $service = app(\App\Services\Fitscan\CorrectionExportService::class);
+    $removed = $service->purgeOlderThan(90);
+
+    expect($removed)->toBe(0);
+    expect($disk->exists('fitscan-training/README.md'))->toBeTrue();
+});
+
+it('purge rejects retention < 1 day', function () {
+    $service = app(\App\Services\Fitscan\CorrectionExportService::class);
+
+    expect(fn () => $service->purgeOlderThan(0))
+        ->toThrow(\InvalidArgumentException::class);
+});
+
+it('artisan purge command honours --days', function () {
+    $disk = Storage::disk('local');
+    $disk->put('fitscan-training/two-week-old.jsonl', 'data');
+
+    $path = $disk->path('fitscan-training/two-week-old.jsonl');
+    touch($path, time() - (15 * 24 * 3600));
+
+    // Default --days=90 keeps it
+    $this->artisan('fitscan:purge-correction-exports')->assertSuccessful();
+    expect($disk->exists('fitscan-training/two-week-old.jsonl'))->toBeTrue();
+
+    // --days=10 sweeps it
+    $this->artisan('fitscan:purge-correction-exports', ['--days' => 10])
+        ->expectsOutputToContain('Purged 1 export file')
+        ->assertSuccessful();
+    expect($disk->exists('fitscan-training/two-week-old.jsonl'))->toBeFalse();
+});
+
+it('artisan purge command rejects --days < 1', function () {
+    $this->artisan('fitscan:purge-correction-exports', ['--days' => 0])
+        ->expectsOutputToContain('--days must be >= 1')
+        ->assertFailed();
+});

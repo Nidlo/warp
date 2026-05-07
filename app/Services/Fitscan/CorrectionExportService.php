@@ -104,6 +104,46 @@ class CorrectionExportService
     }
 
     /**
+     * Delete JSONL exports older than `$retentionDays`. Caps the
+     * worst-case "a user requested deletion but their rows still
+     * sit in a cached export" window at the retention period.
+     *
+     * Pairs with the daily user-purge cron — that one removes the
+     * user from the live `correction_examples` view, so any export
+     * regenerated post-purge is automatically clean. Combined with
+     * this retention sweep, deleted users' rows leave the system
+     * within `retentionDays + (worst-case export interval)`.
+     *
+     * Returns the number of files removed for the schedule log.
+     */
+    public function purgeOlderThan(int $retentionDays): int
+    {
+        if ($retentionDays < 1) {
+            throw new \InvalidArgumentException(
+                "retentionDays must be >= 1, got {$retentionDays}",
+            );
+        }
+
+        $disk = $this->disk();
+        $cutoff = CarbonImmutable::now()->subDays($retentionDays)->getTimestamp();
+        $removed = 0;
+
+        foreach ($disk->files(self::EXPORT_SUBDIR) as $relativePath) {
+            // Defence in depth — only act on .jsonl files, never
+            // anything else that might end up in the directory.
+            if (! str_ends_with($relativePath, '.jsonl')) {
+                continue;
+            }
+            if ($disk->lastModified($relativePath) < $cutoff) {
+                $disk->delete($relativePath);
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * Project a view row onto the JSONL line shape. Keeps the JSON
      * compact (no pretty-print) — every byte saved multiplies across
      * millions of training rows.

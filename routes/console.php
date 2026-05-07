@@ -27,3 +27,23 @@ Schedule::command('users:purge-soft-deleted --days=30')
     ->dailyAt('03:30')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/users-purge.log'));
+
+// Fitscan continuous-learning data tap. Weekly export of the AI-vs-
+// human measurement deltas to JSONL — the calibrator trainer (Phase 5,
+// not built yet) consumes these files. Runs Sunday 03:45 UTC, AFTER
+// the daily 03:30 user-purge so any users hard-deleted during the
+// previous day are already gone from the source view.
+Schedule::command('fitscan:export-corrections')
+    ->weeklyOn(0, '03:45')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/fitscan-export.log'));
+
+// Retention sweep on the cached JSONL files. Bounds the worst-case
+// "deleted user's rows still sit in an old export" window at 90 days.
+// The live correction_examples view already filters soft-deleted
+// rows; this command closes the gap on previously-cached files.
+// Runs daily at 04:00 UTC.
+Schedule::command('fitscan:purge-correction-exports --days=90')
+    ->dailyAt('04:00')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/fitscan-export.log'));
