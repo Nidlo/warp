@@ -3,4 +3,9 @@ extend type Query {
     myMeasurements: [MeasurementType!]!
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\MyMeasurements")
+
+    "Time-ordered (most-recent-first) snapshots of a measurement profile. Used to render the longitudinal diff view."
+    measurementHistory(measurementId: ID!): [MeasurementSnapshotType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MeasurementHistory")
 }

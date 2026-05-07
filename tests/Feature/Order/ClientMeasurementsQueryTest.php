@@ -15,8 +15,7 @@ $clientMeasurementsQuery = '
         clientMeasurements(clientId: $clientId) {
             id
             label
-            unit
-            data
+            dataMm
             source
             isDefault
         }

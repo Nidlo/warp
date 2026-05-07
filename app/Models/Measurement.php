@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Measurement extends Model
@@ -17,16 +18,35 @@ class Measurement extends Model
     protected $fillable = [
         'user_id',
         'label',
-        'unit',
-        'data',
+        'data_mm',
+        'manual_overrides_mm',
+        'landmarks_normalized',
+        'photo_url',
+        'photo_public_id',
+        'confirmed_at',
         'source',
         'is_default',
     ];
 
+    /**
+     * `ai_baseline_mm` is intentionally excluded from `$fillable` — it is the
+     * frozen AI snapshot at extraction time and must be set server-side via
+     * `MeasurementService`, never via mass-assignment from a mutation input.
+     * (B-LV-05)
+     *
+     * The legacy `data` (cm/inches per profile) and `unit` columns were
+     * dropped in S1c — the canonical store is now `data_mm` (integer mm).
+     * Mutation inputs still carry `unit` to signal the user's input unit;
+     * the service converts to mm at the boundary.
+     */
     protected function casts(): array
     {
         return [
-            'data' => 'array',
+            'data_mm' => 'array',
+            'ai_baseline_mm' => 'array',
+            'manual_overrides_mm' => 'array',
+            'landmarks_normalized' => 'array',
+            'confirmed_at' => 'datetime',
             'is_default' => 'boolean',
         ];
     }
@@ -34,5 +54,13 @@ class Measurement extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function snapshots(): HasMany
+    {
+        // `seq DESC` is strictly monotonic per table; `recorded_at`
+        // collisions on fast back-to-back saves can't reorder snapshots.
+        return $this->hasMany(MeasurementSnapshot::class)
+            ->orderByDesc('seq');
     }
 }

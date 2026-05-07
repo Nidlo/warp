@@ -63,4 +63,14 @@ extend type Mutation {
     updateOrder(input: UpdateOrderInput!): OrderType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\UpdateOrder")
+
+    "Designer-only: set or update a single garment-ease delta on an order."
+    setOrderGarmentEase(input: SetOrderGarmentEaseInput!): OrderGarmentEaseType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SetOrderGarmentEase")
+
+    "Designer-only: clear a single garment-ease delta. Returns true if a row was deleted."
+    clearOrderGarmentEase(orderId: ID!, section: String!, field: String!): Boolean!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ClearOrderGarmentEase")
 }

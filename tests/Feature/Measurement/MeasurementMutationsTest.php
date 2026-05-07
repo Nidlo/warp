@@ -38,7 +38,7 @@ it('creates a measurement profile', function () {
                 createMeasurement(input: $input) {
                     id
                     label
-                    unit
+                    dataMm
                     source
                     isDefault
                 }
@@ -56,7 +56,8 @@ it('creates a measurement profile', function () {
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.createMeasurement');
     expect($data['label'])->toBe('My Body');
-    expect($data['unit'])->toBe('cm');
+    // Server converted the cm input to canonical mm — 90.0cm bust → 900mm.
+    expect($data['dataMm']['upper_body']['bust'])->toBe(900);
     expect($data['source'])->toBe('manual');
     expect($data['isDefault'])->toBeTrue(); // First profile auto-set as default
 });
@@ -148,7 +149,6 @@ it('updates a measurement profile', function () {
                 updateMeasurement(id: $id, input: $input) {
                     id
                     label
-                    unit
                 }
             }
         ',
@@ -156,6 +156,7 @@ it('updates a measurement profile', function () {
             'id' => $measurement->id,
             'input' => [
                 'label' => 'New Label',
+                // `unit` without `data` is a no-op post-S1c (storage is mm).
                 'unit' => 'inches',
             ],
         ],
@@ -164,7 +165,6 @@ it('updates a measurement profile', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     expect($response->json('data.updateMeasurement.label'))->toBe('New Label');
-    expect($response->json('data.updateMeasurement.unit'))->toBe('inches');
 });
 
 it('rejects update from non-owner', function () {
@@ -195,30 +195,29 @@ it('partial-updates only the keys that were sent (BE-MEAS-04)', function () {
     $measurement = Measurement::factory()->create([
         'user_id' => $user->id,
         'label' => 'Original',
-        'unit' => 'cm',
     ]);
-    $originalData = $measurement->data;
+    $originalDataMm = $measurement->data_mm;
 
-    // Update only `unit` — `label` and `data` must survive untouched.
+    // Update only label — values must survive untouched. (Unit-only updates
+    // are a no-op post-S1c; values stay in canonical mm.)
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
             mutation ($id: ID!, $input: UpdateMeasurementInput!) {
                 updateMeasurement(id: $id, input: $input) {
-                    id label unit data
+                    id label dataMm
                 }
             }
         ',
         'variables' => [
             'id' => $measurement->id,
-            'input' => ['unit' => 'inches'],
+            'input' => ['label' => 'Renamed'],
         ],
     ]);
 
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
-    expect($response->json('data.updateMeasurement.unit'))->toBe('inches');
-    expect($response->json('data.updateMeasurement.label'))->toBe('Original');
-    expect($response->json('data.updateMeasurement.data'))->toEqual($originalData);
+    expect($response->json('data.updateMeasurement.label'))->toBe('Renamed');
+    expect($response->json('data.updateMeasurement.dataMm'))->toEqual($originalDataMm);
 });
 
 it('refuses an explicit null on a not-null column (BE-MEAS-04 / BE-H9)', function () {
@@ -304,14 +303,13 @@ it('soft-deletes a measurement and reassigns default', function () {
 
 it('purges body-data PII on delete (right-to-be-forgotten — BE-MEAS-07)', function () {
     $user = User::factory()->client()->create();
-    $original = [
-        'upper_body' => ['shoulder' => 45.2, 'bust' => 96.5, 'waist' => 82.3],
-        'lower_body' => ['hips' => 98.7, 'thigh' => 55.4],
-    ];
     $m = Measurement::factory()->create([
         'user_id' => $user->id,
         'label' => 'My Body',
-        'data' => $original,
+        'data_mm' => [
+            'upper_body' => ['shoulder' => 452, 'bust' => 965, 'waist' => 823],
+            'lower_body' => ['hips' => 987, 'thigh' => 554],
+        ],
     ]);
 
     $this->actingAs($user, 'sanctum')->postJson('/graphql', [
@@ -321,12 +319,12 @@ it('purges body-data PII on delete (right-to-be-forgotten — BE-MEAS-07)', func
 
     // The row still exists in `withTrashed()` (soft-delete keeps it for FK
     // integrity with orders.measurement_id), BUT the PII has been wiped:
-    //   - `data` is now an empty array — none of the original numbers survive
+    //   - `data_mm` is now an empty array — none of the original numbers survive
     //   - `label` is replaced with `[deleted]` so admin row dumps don't
     //     leak a name like "Wedding Day Dress 2026" either.
     $trashed = Measurement::withTrashed()->find($m->id);
     expect($trashed)->not->toBeNull();
-    expect($trashed->data)->toBe([]);
+    expect($trashed->data_mm)->toBe([]);
     expect($trashed->label)->toBe('[deleted]');
     expect($trashed->deleted_at)->not->toBeNull();
 });

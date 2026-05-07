@@ -19,8 +19,18 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SetDefaultMeasurement")
 
-    "Extract measurements from photos using the AI service."
-    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): JSON!
+    "Extract measurements from photos using the AI service. `landmarks` is populated when the upstream service returns MediaPipe coordinates (Fitscan); null on the legacy Flask path. Coordinates are normalised 0-1."
+    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): ExtractAiMeasurementsResult!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ExtractAiMeasurements")
+
+    "Snap a single field on an AI measurement back to its frozen baseline, discarding the manual override."
+    resetMeasurementField(id: ID!, section: String!, field: String!): MeasurementType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ResetMeasurementField")
+
+    "Apply a re-scan to an existing profile. Diffs against the current values; auto-tier changes apply silently, prompt-tier changes only apply if the field is in `confirmedFields`, reject-tier never apply."
+    applyMeasurementRescan(id: ID!, input: ApplyRescanInput!): ApplyRescanResult!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ApplyMeasurementRescan")
 }

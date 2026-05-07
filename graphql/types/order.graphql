@@ -29,6 +29,7 @@ type OrderType {
     measurement: MeasurementType @belongsTo
     updates: [OrderUpdateType!]! @hasMany
     materials: [OrderMaterialType!]! @hasMany
+    garmentEases: [OrderGarmentEaseType!]! @hasMany(relation: "garmentEases")
     conversation: ConversationType @hasOne
     payments: [PaymentType!]! @hasMany
     payouts: [PayoutType!]! @hasMany
@@ -57,6 +58,31 @@ type OrderMaterialType {
     totalCost: Int! @rename(attribute: "total_cost")
     isPurchased: Boolean! @rename(attribute: "is_purchased")
     createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+"Per-order garment ease delta. The designer's allowance for THIS order ('1 inch loose at the bust on this Kaba'). Does NOT modify the client's body measurement."
+type OrderGarmentEaseType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    section: String!
+    field: String!
+    "Signed mm offset. Positive = extra room, negative = take in."
+    deltaMm: Int! @rename(attribute: "delta_mm")
+    note: String
+    createdBy: User @belongsTo(relation: "createdBy")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
+}
+
+"Set or update a single ease entry. Pass deltaMm directly OR (delta + unit) for cm/inches input."
+input SetOrderGarmentEaseInput {
+    orderId: ID!
+    section: String!
+    field: String!
+    deltaMm: Int
+    delta: Float
+    unit: String
+    note: String
 }
 
 type ProfitSummary {

@@ -5,20 +5,74 @@ declare(strict_types=1);
 namespace App\Services\Measurement;
 
 use App\Models\Measurement;
+use App\Models\MeasurementSnapshot;
 use App\Models\User;
+use App\Services\Media\ImageKitService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MeasurementService
 {
     /**
+     * Per-field rescan thresholds, in canonical mm. Below `auto` the new
+     * value silently replaces the old one (a 1cm waist drift between
+     * two same-day scans is noise, not a body change). Between `auto`
+     * and `reject` the change is real enough to warrant a confirm
+     * prompt. ≥ `reject` is almost always an AI failure (occluded
+     * landmark, body moved between front/side photo) and the user is
+     * asked to re-scan rather than accept it. Numbers come from the
+     * brief: 0.5″ ≈ 12.7mm and 2″ ≈ 50.8mm.
+     */
+    public const RESCAN_AUTO_THRESHOLD_MM = 13;
+
+    public const RESCAN_REJECT_THRESHOLD_MM = 51;
+
+    public const TIER_AUTO = 'auto';
+
+    public const TIER_PROMPT = 'prompt';
+
+    public const TIER_REJECT = 'reject';
+
+    public function __construct(
+        private UnitConverter $converter,
+        private ImageKitService $imageKit,
+    ) {}
+
+    /**
      * Create a new measurement profile for a user.
      *
+     * Writes both the legacy `data` (cm/inches per profile) and the canonical
+     * `data_mm` (integer mm) shapes. For AI-sourced rows, captures the AI
+     * extraction as `ai_baseline_mm` — a frozen snapshot used by S2's diff
+     * UI and by S3's manual-override tracking. (BE-NIDLO-MEAS-S1B)
+     *
+     * `$landmarks` (S2.5b) carries the user-corrected MediaPipe landmark
+     * positions when the AI flow exposed the editable overlay. Shape:
+     * `{<name>: {x, y, visibility}}` with normalised 0-1 coords. Persists
+     * as-is into `landmarks_normalized`; null when the row is manual or
+     * the user didn't touch the overlay.
+     *
+     * `$photoUrl` + `$photoPublicId` (S2.5c) — the ImageKit reference for
+     * the source photo so the saved overlay can re-render on revisit.
+     * The public ID is what `ImageKitService::delete()` needs for the
+     * right-to-be-forgotten path.
+     *
      * @param  array<string, mixed>  $data  Measurement body data (upper_body, lower_body, vertical)
+     * @param  array<string, array<string, float>>|null  $landmarks
      */
-    public function create(User $user, string $label, string $unit, array $data, string $source = 'manual'): Measurement
-    {
+    public function create(
+        User $user,
+        string $label,
+        string $unit,
+        array $data,
+        string $source = 'manual',
+        ?array $landmarks = null,
+        ?string $photoUrl = null,
+        ?string $photoPublicId = null,
+    ): Measurement {
         $maxProfiles = config('blueprint.validation.max_measurement_profiles');
 
         if ($user->measurements()->count() >= $maxProfiles) {
@@ -28,16 +82,40 @@ class MeasurementService
         }
 
         $this->validateData($data);
+        $this->validateUnit($unit);
 
         $isFirst = $user->measurements()->count() === 0;
+        $dataMm = $this->converter->payloadToMm($data, $unit);
+        $isAi = $source === 'ai_photo';
 
-        return $user->measurements()->create([
-            'label' => $label,
-            'unit' => $unit,
-            'data' => $data,
-            'source' => $source,
-            'is_default' => $isFirst,
-        ]);
+        // ai_baseline_mm is server-set only (B-LV-05) — assigned via property
+        // accessor after fillable-only create() so a malicious client can't
+        // forge a fake baseline by including it in a CreateMeasurementInput.
+        return DB::transaction(function () use ($user, $label, $dataMm, $source, $isFirst, $isAi, $landmarks, $photoUrl, $photoPublicId): Measurement {
+            $measurement = $user->measurements()->create([
+                'label' => $label,
+                'data_mm' => $dataMm,
+                'manual_overrides_mm' => [],
+                'landmarks_normalized' => $landmarks,
+                'photo_url' => $photoUrl,
+                'photo_public_id' => $photoPublicId,
+                'source' => $source,
+                'is_default' => $isFirst,
+                'confirmed_at' => Carbon::now(),
+            ]);
+
+            if ($isAi) {
+                $measurement->ai_baseline_mm = $dataMm;
+                $measurement->save();
+            }
+
+            $this->recordSnapshot(
+                $measurement,
+                $isAi ? 'ai_extraction' : 'manual_entry',
+            );
+
+            return $measurement;
+        });
     }
 
     /**
@@ -52,32 +130,371 @@ class MeasurementService
      */
     public function update(Measurement $measurement, array $attributes): Measurement
     {
-        $allowed = ['label', 'unit', 'data'];
-        $changes = array_intersect_key($attributes, array_flip($allowed));
+        // S1c — `unit` and `data` are still mutation-INPUTS (signalling
+        // the user's input unit + values), but no longer columns. They
+        // get converted to mm here and the only column we touch is
+        // `data_mm` (plus label).
+        $changes = [];
 
-        // `data` and `label` map to NOT NULL columns — refuse explicit-null
-        // writes outright rather than letting the DB throw a 500.
-        foreach (['label', 'data'] as $required) {
-            if (array_key_exists($required, $changes) && $changes[$required] === null) {
+        if (array_key_exists('label', $attributes)) {
+            if ($attributes['label'] === null) {
                 throw ValidationException::withMessages([
-                    $required => ["The {$required} field cannot be set to null."],
+                    'label' => ['The label field cannot be set to null.'],
                 ]);
             }
+            $changes['label'] = $attributes['label'];
         }
 
-        // Re-validate `data` whenever it's part of the patch (even partial).
-        if (array_key_exists('data', $changes)) {
-            $this->validateData($changes['data']);
+        $hasData = array_key_exists('data', $attributes);
+        $hasUnit = array_key_exists('unit', $attributes);
+
+        if ($hasData && $attributes['data'] === null) {
+            throw ValidationException::withMessages([
+                'data' => ['The data field cannot be set to null.'],
+            ]);
+        }
+        if ($hasData) {
+            $this->validateData($attributes['data']);
+        }
+        if ($hasUnit) {
+            $this->validateUnit($attributes['unit']);
+        }
+
+        // Only re-derive data_mm when actual values arrive. A unit-only
+        // patch with no new data is a no-op since storage is already mm
+        // and no values changed.
+        $dataChanged = false;
+        if ($hasData) {
+            $unit = $hasUnit ? $attributes['unit'] : 'cm';
+            $newDataMm = $this->converter->payloadToMm($attributes['data'], $unit);
+            $changes['data_mm'] = $newDataMm;
+            $changes['confirmed_at'] = Carbon::now();
+            $dataChanged = true;
+
+            if (is_array($measurement->ai_baseline_mm)) {
+                $changes['manual_overrides_mm'] = $this->computeOverrides(
+                    $measurement->ai_baseline_mm,
+                    $newDataMm,
+                );
+            }
         }
 
         if ($changes === []) {
             return $measurement;
         }
 
-        $measurement->update($changes);
-        $measurement->refresh();
+        return DB::transaction(function () use ($measurement, $changes, $dataChanged): Measurement {
+            $measurement->update($changes);
+            $measurement->refresh();
 
-        return $measurement;
+            // Snapshot only when the body values actually moved — label-only
+            // edits aren't a measurement-state change.
+            if ($dataChanged) {
+                $this->recordSnapshot(
+                    $measurement,
+                    is_array($measurement->ai_baseline_mm)
+                        ? 'manual_override'
+                        : 'manual_entry',
+                );
+            }
+
+            return $measurement;
+        });
+    }
+
+    /**
+     * Discard a single manual override on an AI-extracted measurement and
+     * snap that one field back to the AI baseline value. The rest of the
+     * profile is untouched. Used by S2's "reset to AI" UI.
+     *
+     * @throws ValidationException When the row has no AI baseline (manual
+     *                             rows can't reset because there's nothing
+     *                             to reset to).
+     */
+    public function resetFieldToBaseline(
+        Measurement $measurement,
+        string $section,
+        string $field,
+    ): Measurement {
+        $baseline = $measurement->ai_baseline_mm;
+        if (! is_array($baseline)) {
+            throw ValidationException::withMessages([
+                'measurement' => ['This measurement has no AI baseline to reset to.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($measurement, $section, $field, $baseline): Measurement {
+            $baselineValue = $baseline[$section][$field] ?? null;
+
+            // Update data_mm[section][field] back to the baseline value
+            $dataMm = $measurement->data_mm ?? [];
+            if (! isset($dataMm[$section]) || ! is_array($dataMm[$section])) {
+                $dataMm[$section] = [];
+            }
+            $dataMm[$section][$field] = $baselineValue;
+            $measurement->data_mm = $dataMm;
+
+            // Drop the entry from manual_overrides_mm; if the section is
+            // now empty, drop the section too so the sparse map stays tidy.
+            $overrides = $measurement->manual_overrides_mm ?? [];
+            if (isset($overrides[$section][$field])) {
+                unset($overrides[$section][$field]);
+                if ($overrides[$section] === []) {
+                    unset($overrides[$section]);
+                }
+            }
+            $measurement->manual_overrides_mm = $overrides;
+
+            $measurement->confirmed_at = Carbon::now();
+            $measurement->save();
+            $measurement->refresh();
+
+            $this->recordSnapshot($measurement, 'reset_to_baseline');
+
+            return $measurement;
+        });
+    }
+
+    /**
+     * Append a history row capturing the measurement's current state.
+     * Called from create / update (when data changed) / reset / applyRescan
+     * — wherever `data_mm` meaningfully moves. Pre-S4 measurements get a
+     * single backfilled snapshot from the migration, so every row has at
+     * least one history entry from day one.
+     */
+    public function recordSnapshot(
+        Measurement $measurement,
+        string $sourceKind,
+        ?string $notes = null,
+    ): MeasurementSnapshot {
+        return MeasurementSnapshot::create([
+            'measurement_id' => $measurement->id,
+            'data_mm' => $measurement->data_mm ?? [],
+            'source_kind' => $sourceKind,
+            'notes' => $notes,
+            'recorded_at' => Carbon::now(),
+        ]);
+    }
+
+    /**
+     * Compare an existing baseline (typically the latest confirmed
+     * `data_mm`) against a freshly proposed payload (typically a new AI
+     * scan), classifying every per-field delta into one of three tiers:
+     *
+     *   - auto:   |Δ| < RESCAN_AUTO_THRESHOLD_MM — silently accept
+     *   - prompt: auto ≤ |Δ| < RESCAN_REJECT_THRESHOLD_MM — ask the user
+     *   - reject: |Δ| ≥ reject — almost certainly an AI failure; refuse
+     *
+     * Fields that didn't change are omitted from the result. Fields that
+     * are null in baseline but have a value in proposed (or vice versa)
+     * are treated as a "prompt" tier with `delta_mm = null` so the UI
+     * surfaces them for explicit confirmation.
+     *
+     * @param  array<string, array<string, int|null>>  $baseline
+     * @param  array<string, array<string, int|null>>  $proposed
+     * @return list<array{section: string, field: string, baselineMm: int|null, proposedMm: int|null, deltaMm: int|null, tier: string}>
+     */
+    public function compareDataMm(array $baseline, array $proposed): array
+    {
+        $deltas = [];
+        $sections = array_unique([
+            ...array_keys($baseline),
+            ...array_keys($proposed),
+        ]);
+
+        foreach ($sections as $section) {
+            $baseSection = $baseline[$section] ?? [];
+            $propSection = $proposed[$section] ?? [];
+            $fields = array_unique([
+                ...array_keys($baseSection),
+                ...array_keys($propSection),
+            ]);
+
+            foreach ($fields as $field) {
+                $base = $baseSection[$field] ?? null;
+                $prop = $propSection[$field] ?? null;
+
+                if ($base === $prop) {
+                    continue;
+                }
+
+                if ($base === null || $prop === null) {
+                    $deltas[] = [
+                        'section' => $section,
+                        'field' => $field,
+                        'baselineMm' => $base,
+                        'proposedMm' => $prop,
+                        'deltaMm' => null,
+                        'tier' => self::TIER_PROMPT,
+                    ];
+
+                    continue;
+                }
+
+                $delta = $prop - $base;
+                $abs = abs($delta);
+                $tier = match (true) {
+                    $abs < self::RESCAN_AUTO_THRESHOLD_MM => self::TIER_AUTO,
+                    $abs < self::RESCAN_REJECT_THRESHOLD_MM => self::TIER_PROMPT,
+                    default => self::TIER_REJECT,
+                };
+
+                $deltas[] = [
+                    'section' => $section,
+                    'field' => $field,
+                    'baselineMm' => $base,
+                    'proposedMm' => $prop,
+                    'deltaMm' => $delta,
+                    'tier' => $tier,
+                ];
+            }
+        }
+
+        return $deltas;
+    }
+
+    /**
+     * Apply a re-scan to an existing measurement profile. The proposed
+     * payload is converted to mm, diffed against the current state, and
+     * applied in tiers:
+     *
+     *   - auto   → applied silently
+     *   - prompt → applied only if the section/field is in `confirmedFields`
+     *   - reject → never applied (the response surfaces them so the UI can
+     *              show "this looks unrealistic, please re-scan")
+     *
+     * Returns a structured result the resolver hands back to the client
+     * so the UI can render the per-field tier breakdown.
+     *
+     * @param  array<string, mixed>  $proposedData  Raw input (cm/inches per `unit`)
+     * @param  list<array{section: string, field: string}>  $confirmedFields
+     * @return array{measurement: Measurement, deltas: list<array<string, mixed>>, applied: list<array{section: string, field: string}>, rejected: list<array{section: string, field: string}>}
+     */
+    public function applyRescan(
+        Measurement $measurement,
+        array $proposedData,
+        string $unit,
+        array $confirmedFields = [],
+    ): array {
+        $this->validateData($proposedData);
+        $this->validateUnit($unit);
+
+        $proposedMm = $this->converter->payloadToMm($proposedData, $unit);
+        $baselineMm = $measurement->data_mm ?? [];
+        $deltas = $this->compareDataMm($baselineMm, $proposedMm);
+
+        // Index confirmedFields for O(1) lookup.
+        $confirmKeys = [];
+        foreach ($confirmedFields as $cf) {
+            if (isset($cf['section'], $cf['field'])) {
+                $confirmKeys["{$cf['section']}.{$cf['field']}"] = true;
+            }
+        }
+
+        $applied = [];
+        $rejected = [];
+        $newDataMm = $baselineMm;
+
+        foreach ($deltas as $d) {
+            $key = "{$d['section']}.{$d['field']}";
+
+            if ($d['tier'] === self::TIER_REJECT) {
+                $rejected[] = ['section' => $d['section'], 'field' => $d['field']];
+
+                continue;
+            }
+
+            $shouldApply = $d['tier'] === self::TIER_AUTO
+                || isset($confirmKeys[$key]);
+
+            if (! $shouldApply) {
+                continue;
+            }
+
+            if (! isset($newDataMm[$d['section']]) || ! is_array($newDataMm[$d['section']])) {
+                $newDataMm[$d['section']] = [];
+            }
+            $newDataMm[$d['section']][$d['field']] = $d['proposedMm'];
+            $applied[] = ['section' => $d['section'], 'field' => $d['field']];
+        }
+
+        // No changes? Skip the write entirely — the rescan was either all
+        // unchanged or all rejected/un-confirmed.
+        if ($applied === []) {
+            return [
+                'measurement' => $measurement,
+                'deltas' => $deltas,
+                'applied' => [],
+                'rejected' => $rejected,
+            ];
+        }
+
+        $updated = DB::transaction(function () use ($measurement, $newDataMm): Measurement {
+            $measurement->data_mm = $newDataMm;
+
+            // Recompute manual_overrides_mm relative to the AI baseline,
+            // if any. Re-scan changes are NOT human overrides (they came
+            // from the camera), but they DO move data_mm away from the
+            // original AI baseline, so the diff naturally widens.
+            if (is_array($measurement->ai_baseline_mm)) {
+                $measurement->manual_overrides_mm = $this->computeOverrides(
+                    $measurement->ai_baseline_mm,
+                    $newDataMm,
+                );
+            }
+
+            $measurement->confirmed_at = Carbon::now();
+            $measurement->save();
+            $measurement->refresh();
+
+            $this->recordSnapshot($measurement, 'rescan_applied');
+
+            return $measurement;
+        });
+
+        return [
+            'measurement' => $updated,
+            'deltas' => $deltas,
+            'applied' => $applied,
+            'rejected' => $rejected,
+        ];
+    }
+
+    /**
+     * Compute the sparse field-level diff between an AI baseline and the
+     * current `data_mm`. Only fields whose values differ end up in the
+     * result — empty sections are dropped. Both arguments are mm-integer
+     * payloads of the shape `{section: {field: int|null}}`.
+     *
+     * @param  array<string, array<string, int|null>>  $baseline
+     * @param  array<string, array<string, int|null>>  $current
+     * @return array<string, array<string, int|null>>
+     */
+    public function computeOverrides(array $baseline, array $current): array
+    {
+        $overrides = [];
+        $sections = array_unique([...array_keys($baseline), ...array_keys($current)]);
+
+        foreach ($sections as $section) {
+            $baseSection = $baseline[$section] ?? [];
+            $currSection = $current[$section] ?? [];
+            $sectionOverrides = [];
+            $fields = array_unique([...array_keys($baseSection), ...array_keys($currSection)]);
+
+            foreach ($fields as $field) {
+                $baseValue = $baseSection[$field] ?? null;
+                $currValue = $currSection[$field] ?? null;
+                if ($baseValue !== $currValue) {
+                    $sectionOverrides[$field] = $currValue;
+                }
+            }
+
+            if ($sectionOverrides !== []) {
+                $overrides[$section] = $sectionOverrides;
+            }
+        }
+
+        return $overrides;
     }
 
     /**
@@ -98,14 +515,31 @@ class MeasurementService
         // so a mid-flight failure can't leave the row in a half-purged
         // state (data wiped but row still active, or default-flag stranded
         // on the dying row). (B-LV-02)
-        return DB::transaction(function () use ($measurement): bool {
+        // Capture the ImageKit public ID BEFORE the transaction wipes the
+        // row — the cleanup call lives outside the DB transaction so a
+        // network blip on ImageKit doesn't roll back the deletion. We
+        // accept the small risk of an orphaned ImageKit asset over the
+        // larger risk of leaving the user with un-deletable PII.
+        $photoPublicId = $measurement->photo_public_id;
+
+        $deleted = DB::transaction(function () use ($measurement): bool {
             $wasDefault = $measurement->is_default;
             $userId = $measurement->user_id;
 
+            // Wipe every column that holds body-measurement PII. S2.5c also
+            // clears the photo references (the asset itself is deleted from
+            // ImageKit AFTER the transaction below). ai_baseline_mm bypasses
+            // fillable so set it via property accessor. (B-LV-05)
             $measurement->update([
-                'data' => [],
+                'data_mm' => [],
+                'manual_overrides_mm' => [],
+                'landmarks_normalized' => null,
+                'photo_url' => null,
+                'photo_public_id' => null,
                 'label' => '[deleted]',
             ]);
+            $measurement->ai_baseline_mm = null;
+            $measurement->save();
             $measurement->delete();
 
             // Reassign default to the most recent profile if the deleted one was default
@@ -119,6 +553,23 @@ class MeasurementService
 
             return true;
         });
+
+        // Best-effort ImageKit cleanup. A failure here logs but doesn't
+        // re-throw — the row is already wiped + soft-deleted, and the
+        // photo's public ID is gone too, so a leftover ImageKit asset is
+        // an orphan we can sweep with a future retention task.
+        if ($photoPublicId) {
+            try {
+                $this->imageKit->delete($photoPublicId);
+            } catch (\Throwable $e) {  // noqa: BLE001 — defence in depth
+                Log::warning('ImageKit cleanup failed for deleted measurement', [
+                    'public_id' => $photoPublicId,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $deleted;
     }
 
     /**
@@ -152,6 +603,22 @@ class MeasurementService
             ->orderByDesc('is_default')
             ->latest()
             ->get();
+    }
+
+    /**
+     * Reject unit strings the converter doesn't support, BEFORE the
+     * converter's InvalidArgumentException leaks to the GraphQL layer
+     * as a generic 500. (S-13)
+     *
+     * @throws ValidationException
+     */
+    private function validateUnit(string $unit): void
+    {
+        if (! in_array($unit, ['cm', 'inches'], true)) {
+            throw ValidationException::withMessages([
+                'unit' => ["Unit must be 'cm' or 'inches'."],
+            ]);
+        }
     }
 
     /**

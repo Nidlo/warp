@@ -1,8 +1,18 @@
 type MeasurementType {
     id: ID!
     label: String!
-    unit: String!
-    data: JSON!
+    "Canonical mm-integer measurement payload. {section: {field: int|null}}. Single source of truth post-S1c."
+    dataMm: JSON! @rename(attribute: "data_mm")
+    "Frozen AI extraction snapshot in mm. NULL for non-AI sources."
+    aiBaselineMm: JSON @rename(attribute: "ai_baseline_mm")
+    "Sparse map of human edits relative to `aiBaselineMm`. Empty {} when nothing has been corrected."
+    manualOverridesMm: JSON! @rename(attribute: "manual_overrides_mm")
+    "User-corrected MediaPipe landmark coordinates from the editable overlay (S2.5b). Null on manual rows or when the user didn't open the editor. Shape: `{<name>: {x, y, visibility}}` with normalised 0-1 coords."
+    landmarksNormalized: JSON @rename(attribute: "landmarks_normalized")
+    "Persisted ImageKit URL of the AI-extracted source photo (S2.5c). Null on manual rows or when the upload failed. Use with `landmarksNormalized` to re-render the editable overlay on revisits."
+    photoUrl: String @rename(attribute: "photo_url")
+    "When the user (or designer) last confirmed the values."
+    confirmedAt: DateTime @rename(attribute: "confirmed_at")
     source: String!
     isDefault: Boolean! @rename(attribute: "is_default")
     createdAt: DateTime! @rename(attribute: "created_at")
@@ -14,10 +24,74 @@ input CreateMeasurementInput {
     unit: String
     data: JSON!
     source: String
+    "User-corrected landmark coordinates captured from the editable LandmarkOverlay (S2.5b). Optional. Persisted as-is."
+    landmarks: JSON
+    "ImageKit URL of the source photo (S2.5c). Returned by `extractAiMeasurements`; pass through verbatim on save."
+    photoUrl: String
+    "ImageKit public ID for the source photo (S2.5c) — needed for right-to-be-forgotten asset cleanup."
+    photoPublicId: String
 }
 
 input UpdateMeasurementInput {
     label: String
     unit: String
     data: JSON
+}
+
+"One row of per-measurement history. Captured every time the canonical `data_mm` payload meaningfully changes."
+type MeasurementSnapshotType {
+    id: ID!
+    "Frozen mm-integer payload at the moment this snapshot was recorded."
+    dataMm: JSON! @rename(attribute: "data_mm")
+    "What caused this snapshot: ai_extraction | manual_entry | manual_override | reset_to_baseline | rescan_applied."
+    sourceKind: String! @rename(attribute: "source_kind")
+    notes: String
+    recordedAt: DateTime! @rename(attribute: "recorded_at")
+}
+
+"Per-field outcome of a re-scan diff. `tier` is one of auto | prompt | reject."
+type MeasurementFieldDelta {
+    section: String!
+    field: String!
+    baselineMm: Int
+    proposedMm: Int
+    deltaMm: Int
+    tier: String!
+}
+
+"Pointer to a section/field. Used by the client to confirm specific prompt-tier deltas."
+input MeasurementFieldRefInput {
+    section: String!
+    field: String!
+}
+
+input ApplyRescanInput {
+    "Proposed measurement payload, in `unit`. Same shape as CreateMeasurementInput.data."
+    data: JSON!
+    "Storage unit of `data`. Defaults to the measurement's stored unit."
+    unit: String
+    "Prompt-tier fields the user has explicitly accepted. Auto-tier fields apply unconditionally; reject-tier never applies."
+    confirmedFields: [MeasurementFieldRefInput!]
+}
+
+"Echoes a section/field pointer back in the rescan result."
+type MeasurementFieldRef {
+    section: String!
+    field: String!
+}
+
+"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). `photoUrl` is the ImageKit URL of the front image (null when ImageKit wasn't configured or the upload failed)."
+type ExtractAiMeasurementsResult {
+    data: JSON!
+    landmarks: JSON
+    photoUrl: String
+    photoPublicId: String
+}
+
+"Result of an applied re-scan: the (possibly updated) measurement, full per-field diff, and which fields were applied vs rejected."
+type ApplyRescanResult {
+    measurement: MeasurementType!
+    deltas: [MeasurementFieldDelta!]!
+    applied: [MeasurementFieldRef!]!
+    rejected: [MeasurementFieldRef!]!
 }

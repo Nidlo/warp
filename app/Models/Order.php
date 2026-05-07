@@ -115,6 +115,11 @@ class Order extends Model
         return $this->hasMany(OrderMaterial::class);
     }
 
+    public function garmentEases(): HasMany
+    {
+        return $this->hasMany(OrderGarmentEase::class);
+    }
+
     public function conversation(): HasOne
     {
         return $this->hasOne(Conversation::class);

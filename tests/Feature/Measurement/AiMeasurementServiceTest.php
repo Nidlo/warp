@@ -157,3 +157,69 @@ it('ignores non-numeric values in the API response', function () {
     expect($result['data']['upper_body']['shoulder'])->toBeNull();
     expect($result['data']['upper_body']['waist'])->toBe(82.3);
 });
+
+it('surfaces top-level landmarks when the upstream service returns them (S2.5)', function () {
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => ['waist' => 82.3],
+            'landmarks' => [
+                'left_shoulder' => ['x' => 0.35, 'y' => 0.21, 'visibility' => 0.92],
+                'right_shoulder' => ['x' => 0.65, 'y' => 0.21, 'visibility' => 0.91],
+                'left_hip' => ['x' => 0.40, 'y' => 0.55, 'visibility' => 0.78],
+            ],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['success'])->toBeTrue();
+    expect($result['landmarks'])->toBeArray();
+    expect($result['landmarks']['left_shoulder']['x'])->toBe(0.35);
+    expect($result['landmarks']['left_shoulder']['visibility'])->toBe(0.92);
+    expect($result['landmarks'])->toHaveCount(3);
+});
+
+it('returns null landmarks when the legacy service omits them', function () {
+    // Legacy Live-Measurements-Api response shape — measurements only.
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => ['waist' => 82.3],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['success'])->toBeTrue();
+    expect($result['landmarks'])->toBeNull();
+});
+
+it('drops malformed landmark entries silently', function () {
+    Http::fake([
+        '*/upload_images' => Http::response([
+            'measurements' => [],
+            'landmarks' => [
+                'good_one' => ['x' => 0.5, 'y' => 0.5, 'visibility' => 0.9],
+                'no_y' => ['x' => 0.4],
+                'wrong_type' => 'not-a-dict',
+                'visibility_missing' => ['x' => 0.3, 'y' => 0.6],
+            ],
+        ]),
+    ]);
+
+    $service = app(AiMeasurementService::class);
+    $result = $service->extractMeasurements(
+        UploadedFile::fake()->image('front.jpg', 640, 480),
+    );
+
+    expect($result['landmarks'])->toHaveCount(2);
+    expect($result['landmarks'])->toHaveKey('good_one');
+    expect($result['landmarks'])->toHaveKey('visibility_missing');
+    // visibility_missing defaulted to 0.0 since the field was absent
+    expect($result['landmarks']['visibility_missing']['visibility'])->toBe(0.0);
+});

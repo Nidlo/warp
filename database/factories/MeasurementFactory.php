@@ -20,27 +20,30 @@ class MeasurementFactory extends Factory
      */
     public function definition(): array
     {
+        // Random sensible adult measurements in canonical mm — legacy
+        // `data` + `unit` columns were dropped in S1c.
         return [
             'user_id' => User::factory(),
             'label' => fake()->randomElement(['My Body', 'Formal', 'Casual', 'Wedding']).' '.fake()->numberBetween(1, 100),
-            'unit' => 'cm',
-            'data' => [
+            'data_mm' => [
                 'upper_body' => [
-                    'shoulder' => fake()->randomFloat(1, 35, 55),
-                    'bust' => fake()->randomFloat(1, 75, 120),
-                    'waist' => fake()->randomFloat(1, 60, 100),
-                    'neck' => fake()->randomFloat(1, 30, 45),
+                    'shoulder' => fake()->numberBetween(350, 550),
+                    'bust' => fake()->numberBetween(750, 1200),
+                    'waist' => fake()->numberBetween(600, 1000),
+                    'neck' => fake()->numberBetween(300, 450),
                 ],
                 'lower_body' => [
-                    'hips' => fake()->randomFloat(1, 80, 130),
-                    'inseam' => fake()->randomFloat(1, 65, 90),
+                    'hips' => fake()->numberBetween(800, 1300),
+                    'inseam' => fake()->numberBetween(650, 900),
                 ],
                 'vertical' => [
-                    'full_height' => fake()->randomFloat(1, 150, 195),
+                    'full_height' => fake()->numberBetween(1500, 1950),
                 ],
             ],
+            'manual_overrides_mm' => [],
             'source' => 'manual',
             'is_default' => false,
+            'confirmed_at' => now(),
         ];
     }
 

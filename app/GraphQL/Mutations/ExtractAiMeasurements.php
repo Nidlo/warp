@@ -17,7 +17,7 @@ final readonly class ExtractAiMeasurements
 
     /**
      * @param  array{frontImage: \Illuminate\Http\UploadedFile, sideImage?: \Illuminate\Http\UploadedFile, heightCm?: float}  $args
-     * @return array<string, mixed>
+     * @return array{data: array<string, mixed>, landmarks: array<string, array<string, float>>|null}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -40,6 +40,11 @@ final readonly class ExtractAiMeasurements
             ]);
         }
 
-        return $result['data'];
+        return [
+            'data' => $result['data'],
+            'landmarks' => $result['landmarks'] ?? null,
+            'photoUrl' => $result['photo_url'] ?? null,
+            'photoPublicId' => $result['photo_public_id'] ?? null,
+        ];
     }
 }
