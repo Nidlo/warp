@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Fitscan;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -64,7 +66,58 @@ class FitscanService
                 'error' => null,
             ];
         } catch (Throwable $e) {
-            return $this->unreachable($e->getMessage());
+            return $this->unreachable($this->bucketException($e, $base, 'celery_status'));
+        }
+    }
+
+    /**
+     * QA-AD-RPT-006 — Trailing-window usage stats: measurements/day,
+     * avg + p95 latency, error rate, error breakdown. Returns the
+     * sentinel `reachable: false` shape with the error message on any
+     * HTTP / network failure so the report page never has to render
+     * `null` cells.
+     *
+     * @return array<string, mixed>
+     */
+    public function usage(int $days = 30): array
+    {
+        $base = (string) config('services.fitscan.url');
+        $key = (string) config('services.fitscan.admin_api_key');
+        $timeout = (int) config('services.fitscan.timeout', 5);
+
+        if ($base === '' || $key === '') {
+            return $this->unreachableUsage('Fitscan URL or admin key not configured.');
+        }
+
+        try {
+            $response = Http::withHeaders(['X-Admin-API-Key' => $key])
+                ->timeout($timeout)
+                ->acceptJson()
+                ->get(rtrim($base, '/').'/api/v1/admin/usage', [
+                    'days' => max(1, min($days, 365)),
+                ]);
+
+            if (! $response->successful()) {
+                return $this->unreachableUsage('Fitscan returned HTTP '.$response->status());
+            }
+
+            $body = $response->json();
+
+            return [
+                'reachable' => true,
+                'from' => (string) ($body['from'] ?? ''),
+                'until' => (string) ($body['until'] ?? ''),
+                'total_measurements' => (int) ($body['total_measurements'] ?? 0),
+                'successful_measurements' => (int) ($body['successful_measurements'] ?? 0),
+                'error_rate' => (float) ($body['error_rate'] ?? 0.0),
+                'avg_latency_ms' => isset($body['avg_latency_ms']) ? (int) $body['avg_latency_ms'] : null,
+                'p95_latency_ms' => isset($body['p95_latency_ms']) ? (int) $body['p95_latency_ms'] : null,
+                'by_day' => array_values($body['by_day'] ?? []),
+                'by_error_kind' => array_values($body['by_error_kind'] ?? []),
+                'error' => null,
+            ];
+        } catch (Throwable $e) {
+            return $this->unreachableUsage($this->bucketException($e, $base, 'usage'));
         }
     }
 
@@ -84,5 +137,59 @@ class FitscanService
             'checked_at' => null,
             'error' => $error,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function unreachableUsage(string $error): array
+    {
+        return [
+            'reachable' => false,
+            'from' => '',
+            'until' => '',
+            'total_measurements' => 0,
+            'successful_measurements' => 0,
+            'error_rate' => 0.0,
+            'avg_latency_ms' => null,
+            'p95_latency_ms' => null,
+            'by_day' => [],
+            'by_error_kind' => [],
+            'error' => $error,
+        ];
+    }
+
+    /**
+     * S-13 / B-LV-10 — bucket a Throwable into a stable category sentinel
+     * so the Filament admin UI never renders raw exception text (path
+     * leaks, library version disclosures, etc.). The full exception
+     * lands in the structured log for incident triage.
+     *
+     * Categories are kept short + ops-readable: an admin glancing at the
+     * page should see "Connection refused — Fitscan is down or the URL
+     * is wrong" rather than `cURL error 7: Failed to connect to ...`.
+     */
+    private function bucketException(Throwable $e, string $base, string $probe): string
+    {
+        Log::warning('Fitscan probe failed', [
+            'probe' => $probe,
+            'base_url' => $base,
+            'exception' => $e::class,
+            'message' => $e->getMessage(),
+        ]);
+
+        if ($e instanceof ConnectionException) {
+            return 'Connection refused — Fitscan is unreachable at the configured URL.';
+        }
+
+        $message = $e->getMessage();
+
+        return match (true) {
+            str_contains($message, 'cURL error 6') => 'DNS resolution failed — check FITSCAN_URL.',
+            str_contains($message, 'cURL error 7') => 'Connection refused — Fitscan is down or the URL is wrong.',
+            str_contains($message, 'cURL error 28') => 'Request timed out — Fitscan took too long to respond.',
+            str_contains($message, 'SSL') => 'TLS handshake failed — verify the certificate at FITSCAN_URL.',
+            default => 'Fitscan request failed. See backend logs for the underlying error.',
+        };
     }
 }
