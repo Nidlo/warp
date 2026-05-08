@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Models\Country;
 use App\Models\User;
+use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Redis;
 
@@ -241,6 +243,28 @@ it('persists the session cookie so a follow-up Me query authenticates', function
     expect($me->json('data.me.phone'))->toBe('+233557560032');
     expect($me->json('data.me.isOnboarded'))->toBeFalse();
     expect($me->json('data.me.isDesigner'))->toBeFalse();
+});
+
+it('AuthService::loginSession works when Sanctum is the active guard', function () {
+    // Lighthouse's AttemptAuthentication middleware calls Auth::shouldUse()
+    // with the configured `lighthouse.guards` list (sanctum, in this app).
+    // That makes the AuthManager's bare default-guard return RequestGuard,
+    // which has no login() method. loginSession() must explicitly target
+    // the `web` SessionGuard or verifyOtp blows up at runtime with
+    // "Internal server error" while passing every test that goes through
+    // the controller without the same active-guard state.
+    Auth::shouldUse('sanctum');
+
+    $user = User::create([
+        'phone' => '+233557560032',
+        'phone_verified_at' => now(),
+        'is_verified' => true,
+    ]);
+
+    $token = app(AuthService::class)->loginSession($user);
+
+    expect($token)->not()->toBeEmpty();
+    expect(Auth::guard('web')->user()?->id)->toBe($user->id);
 });
 
 it('lets a new user immediately call becomeDesigner after verifyOtp', function () {

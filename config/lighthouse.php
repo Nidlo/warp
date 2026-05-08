@@ -33,7 +33,9 @@ return [
             // Sanctum SPA authentication: detects requests from stateful domains
             // and pipes them through session/cookie/CSRF middleware. Requests from
             // non-stateful domains fall through to Bearer token auth as before.
-            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+            // Custom subclass that respects SESSION_SAME_SITE env (vendor hardcodes
+            // 'lax' which breaks cross-scheme/cross-subdomain SPA cookies).
+            \App\Http\Middleware\StatefulFrontendRequests::class,
 
             // Global IP-based rate limit: 120 requests per minute.
             \Illuminate\Routing\Middleware\ThrottleRequests::class.':120,1',

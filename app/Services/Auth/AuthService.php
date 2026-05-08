@@ -224,8 +224,14 @@ class AuthService
      */
     public function loginSession(User $user): ?string
     {
-        // Start session-based auth (sets httpOnly cookie)
-        Auth::login($user);
+        // Use the `web` guard explicitly. The bare `Auth::login` call goes
+        // through the AuthManager's default guard, which Lighthouse's
+        // AttemptAuthentication middleware swaps to `sanctum` for the
+        // duration of the GraphQL request (config/lighthouse.php:guards).
+        // The sanctum guard is a RequestGuard and has no login() method —
+        // calling it throws BadMethodCallException and surfaces to the FE
+        // as "Internal server error" on verifyOtp / socialLogin.
+        Auth::guard('web')->login($user);
         Session::regenerate();
 
         // Also issue a token for backward compatibility with clients
