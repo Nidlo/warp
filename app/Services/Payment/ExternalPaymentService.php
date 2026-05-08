@@ -40,6 +40,27 @@ class ExternalPaymentService
             ]);
         }
 
+        // M-8 - guard against accidental double-entry. If the same client
+        // logged the same amount on the same order in the last hour, treat
+        // the second submission as a duplicate. Rejected/cancelled records
+        // don't count, so a user who legitimately re-tries after rejection
+        // can still log the new attempt.
+        $duplicate = ExternalPayment::where('order_id', $order->id)
+            ->where('recorded_by', $recorder->id)
+            ->where('amount', $amountInPesewas)
+            ->whereIn('status', [
+                ExternalPaymentStatus::Pending,
+                ExternalPaymentStatus::Confirmed,
+            ])
+            ->where('created_at', '>=', now()->subHour())
+            ->first();
+        if ($duplicate !== null) {
+            throw ValidationException::withMessages([
+                'amount' => 'A matching payment was already recorded in the last hour. '
+                    .'Edit the existing record if details changed.',
+            ]);
+        }
+
         return ExternalPayment::create([
             'order_id' => $order->id,
             'recorded_by' => $recorder->id,

@@ -1,0 +1,6 @@
+extend type Query {
+    "The authenticated user's cached style profile (null until they generate one)."
+    myStyleProfile: StyleProfile
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyStyleProfile")
+}

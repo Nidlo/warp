@@ -65,6 +65,9 @@ return [
         // (separate from the per-tenant X-API-Key). Must match
         // FITSCAN_ADMIN_API_KEY on the fitscan service side.
         'admin_api_key' => env('FITSCAN_ADMIN_API_KEY'),
+        // Per-tenant key for the public /api/v1/* endpoints (measurement,
+        // style classification). Issued from Fitscan's `/api/v1/keys/register`.
+        'api_key' => env('FITSCAN_API_KEY'),
     ],
 
 ];

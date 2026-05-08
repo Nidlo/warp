@@ -93,14 +93,15 @@ it('allows designer to edit garment type in blueprint', function () use ($update
     expect($data['blueprint']['garment_type'])->toBe('kaba_and_slit');
 });
 
-it('allows designer to update budget range', function () use ($updateOrderMutation) {
+it('allows designer to update budget range on a still-pending order', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
+    // Pending + no confirmed_price = pricing still negotiable.
     $order = Order::factory()->create([
         'designer_id' => $designer->id,
         'is_internal' => true,
         'client_id' => null,
-        'status' => 'confirmed',
-        'confirmed_price' => 50000,
+        'status' => 'pending',
+        'confirmed_price' => null,
         'budget_min' => 40000,
         'budget_max' => 50000,
     ]);
@@ -325,12 +326,14 @@ it('allows designer to attach measurement', function () use ($updateOrderMutatio
 
 it('creates audit trail on every edit', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
+    // Pending + no confirmed_price so the budget edit is allowed under
+    // the H-4 pricing-lock rule.
     $order = Order::factory()->create([
         'designer_id' => $designer->id,
         'is_internal' => true,
         'client_id' => null,
-        'status' => 'confirmed',
-        'confirmed_price' => 30000,
+        'status' => 'pending',
+        'confirmed_price' => null,
         'budget_min' => 25000,
         'budget_max' => 30000,
     ]);
@@ -351,8 +354,8 @@ it('creates audit trail on every edit', function () use ($updateOrderMutation) {
     expect($updates)->toHaveCount(1);
 
     $update = $updates->first();
-    expect($update->from_status)->toBe(OrderStatus::Confirmed)
-        ->and($update->to_status)->toBe(OrderStatus::Confirmed)
+    expect($update->from_status)->toBe(OrderStatus::Pending)
+        ->and($update->to_status)->toBe(OrderStatus::Pending)
         ->and($update->notes)->toContain('Budget updated')
         ->and($update->notes)->toContain('Notes updated')
         ->and($update->updated_by)->toBe($designer->id);
@@ -526,3 +529,60 @@ it('rejects every non-notes field a client tries to send (BE-ORDER-09)', functio
     expect($fresh->budget_max)->toBe($beforeBudgetMax);
     expect($fresh->blueprint)->toEqual($beforeBlueprint);
 })->with('clientForbiddenInputs');
+
+// --- Pricing lock once order is confirmed (audit H-4) ---
+
+it('locks budget edits once an order has a confirmed_price', function () use ($updateOrderMutation) {
+    $designer = makeDesigner();
+    $order = Order::factory()->create([
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_id' => null,
+        'status' => 'confirmed',
+        'confirmed_price' => 50000,
+        'budget_min' => 40000,
+        'budget_max' => 60000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $updateOrderMutation,
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'budgetMax' => 90000,
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+
+    $fresh = $order->fresh();
+    expect($fresh->budget_max)->toBe(60000);
+});
+
+it('still allows non-pricing edits on confirmed orders', function () use ($updateOrderMutation) {
+    $designer = makeDesigner();
+    $order = Order::factory()->create([
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_id' => null,
+        'status' => 'confirmed',
+        'confirmed_price' => 50000,
+        'notes' => 'before',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $updateOrderMutation,
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'notes' => 'after',
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $data = $response->json('data.updateOrder');
+    expect($data['notes'])->toBe('after');
+});

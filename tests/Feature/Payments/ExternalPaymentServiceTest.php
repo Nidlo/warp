@@ -168,3 +168,56 @@ it('records external payment with proof images', function () {
     expect($payment->proof_images)->toHaveCount(2)
         ->and($payment->proof_images[0]['url'])->toBe('https://ik.imagekit.io/snad/proof1.jpg');
 });
+
+it('rejects a duplicate external payment within the 1-hour window (M-8)', function () {
+    $client = User::factory()->client()->create();
+    $order = Order::factory()->create(['client_id' => $client->id]);
+
+    $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 50000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: now()->toDateString(),
+    );
+
+    expect(fn () => $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 50000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: now()->toDateString(),
+    ))->toThrow(ValidationException::class, 'matching payment was already recorded');
+
+    expect(ExternalPayment::where('order_id', $order->id)->count())->toBe(1);
+});
+
+it('allows re-recording the same amount after the rejected attempt is dismissed', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $first = $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 50000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: now()->toDateString(),
+    );
+
+    // Designer rejects -> the duplicate guard should ignore rejected rows.
+    $this->service->rejectPayment($first, $designer, 'Wrong amount');
+
+    $second = $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 50000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: now()->toDateString(),
+    );
+
+    expect($second->id)->not->toBe($first->id);
+});

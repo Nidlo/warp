@@ -49,6 +49,23 @@ final readonly class UpdateOrder
             ]);
         }
 
+        // Once a price has been confirmed (designer accepted, client may
+        // already have paid a deposit), the budget envelope and confirmed
+        // price are locked. Re-negotiation flows through the counter-offer
+        // path, not silent edits — otherwise a designer could escalate the
+        // bill after the deposit is in.
+        $budgetTouched = array_key_exists('budgetMin', $input)
+            || array_key_exists('budgetMax', $input)
+            || array_key_exists('confirmedPrice', $input);
+        if ($budgetTouched && $order->confirmed_price !== null) {
+            throw ValidationException::withMessages([
+                'orderId' => [
+                    'Pricing is locked once the order is confirmed. '
+                    .'Use the counter-offer flow to renegotiate.',
+                ],
+            ]);
+        }
+
         // Client can only edit notes
         if ($isClient && ! $isDesigner) {
             $allowedForClient = ['orderId', 'notes'];

@@ -6,6 +6,7 @@ namespace App\Services\Notification;
 
 use App\Enums\NotificationType;
 use App\Events\NotificationCreated;
+use App\Jobs\SendPushNotification;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\Sms\SmsService;
@@ -14,7 +15,6 @@ use Illuminate\Support\Facades\Log;
 class NotificationService
 {
     public function __construct(
-        private readonly FcmService $fcm,
         private readonly SmsService $sms,
     ) {}
 
@@ -74,21 +74,23 @@ class NotificationService
         return $notification;
     }
 
+    /**
+     * Dispatch FCM delivery to a queue so a slow FCM API call doesn't
+     * block the GraphQL request that created the notification.
+     */
     private function sendPush(User $user, string $title, string $body, array $data, ?string $actionUrl): void
     {
-        try {
-            $pushData = $data;
-            if ($actionUrl) {
-                $pushData['click_action'] = $actionUrl;
-            }
-
-            $this->fcm->send($user->fcm_token, $title, $body, $pushData);
-        } catch (\Throwable $e) {
-            Log::warning('FCM push failed', [
-                'user_id' => $user->id,
-                'error' => $e->getMessage(),
-            ]);
+        $token = $user->fcm_token;
+        if ($token === null) {
+            return;
         }
+
+        $pushData = $data;
+        if ($actionUrl !== null) {
+            $pushData['click_action'] = $actionUrl;
+        }
+
+        SendPushNotification::dispatch($token, $title, $body, $pushData);
     }
 
     private function sendSms(User $user, string $title, string $body): void

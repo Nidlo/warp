@@ -1,0 +1,6 @@
+extend type Mutation {
+    "Generate (or regenerate) the authenticated user's style profile from a saved measurement."
+    generateStyleProfile(measurementId: ID!): StyleProfile!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\GenerateStyleProfile")
+}

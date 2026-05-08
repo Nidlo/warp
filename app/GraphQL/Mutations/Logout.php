@@ -22,6 +22,15 @@ final readonly class Logout
         $user = auth()->user();
         $this->authService->revokeAllTokens($user);
 
+        // Clear the device's FCM token so the next sign-in on this device
+        // doesn't inherit pushes meant for the previous user. Without this,
+        // logging out + logging in as someone else on a shared device would
+        // still receive the previous user's notifications until their token
+        // refreshes naturally.
+        if ($user->fcm_token !== null) {
+            $user->update(['fcm_token' => null]);
+        }
+
         return true;
     }
 }
