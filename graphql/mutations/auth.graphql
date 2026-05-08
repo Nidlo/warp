@@ -1,7 +1,7 @@
 extend type Mutation {
-    "Request a one-time password sent via SMS."
+    "Request a one-time password sent via SMS. Per-IP backstop is generous (30/hr) — the binding constraint is the per-phone limiter in `RequestOtp` resolver (3/hr), which is what stops SMS-budget burn and SMS-bombing of a single target. (BE-H7)"
     requestOtp(phone: String!): OtpResponse!
-        @throttle(maxAttempts: 5, decayMinutes: 60)
+        @throttle(maxAttempts: 30, decayMinutes: 60)
         @field(resolver: "App\\GraphQL\\Mutations\\RequestOtp")
 
     "Verify the OTP code and authenticate the user. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21)."
