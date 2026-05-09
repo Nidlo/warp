@@ -198,6 +198,107 @@ it('acks unhandled txstatus values without throwing (BE-PAY-17)', function () {
     expect($payment->fresh()->status->value)->toBe('pending');
 });
 
+it('handles Moolre webhook idempotently when a failed event replays (BE-H1)', function () {
+    // Same provider event_id arriving twice on a payment that's already
+    // Failed must NOT re-fire failure side-effects (PaymentStatusChanged
+    // dispatches, refund attempts, etc.). The event_id is recorded on
+    // the first delivery and short-circuited on the second.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+    $payment = Payment::factory()->deposit()->moolre()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $payload = moolreWebhookPayload(2, $payment->reference, ['transactionid' => 'mlr-fail-evt-1']);
+
+    $first = $this->postJson('/api/webhooks/moolre', $payload);
+    $first->assertOk();
+
+    $payment->refresh();
+    expect($payment->status->value)->toBe('failed');
+    $appliedAfterFirst = $payment->metadata['applied_event_ids'] ?? [];
+
+    $second = $this->postJson('/api/webhooks/moolre', $payload);
+    $second->assertOk();
+
+    $payment->refresh();
+    expect($payment->status->value)->toBe('failed')
+        ->and($payment->metadata['applied_event_ids'] ?? [])->toEqual($appliedAfterFirst);
+});
+
+it('rejects an out-of-order success after the payment is already failed (BE-H1)', function () {
+    // canTransition only permits Pending→Success, Pending→Failed,
+    // Success→Refunded. A success arriving for a Failed payment without
+    // the locally-expired marker is suspicious (gateway out-of-order
+    // delivery, or a misrouted webhook) — log + ack 200, do not flip.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+    $payment = Payment::factory()->deposit()->failed()->moolre()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'provider_status' => 'declined', // gateway-reported failure, not local expiry
+    ]);
+
+    $response = $this->postJson(
+        '/api/webhooks/moolre',
+        moolreWebhookPayload(1, $payment->reference, ['transactionid' => 'mlr-late-ok']),
+    );
+
+    $response->assertOk();
+    $payment->refresh();
+
+    expect($payment->status->value)->toBe('failed')
+        ->and($payment->paid_at)->toBeNull();
+});
+
+it('rejects an out-of-order failed after the payment is already success (BE-H1)', function () {
+    // The audit's H1 specifically called out: a charge.failed arriving
+    // after charge.success would otherwise re-mark Success as Failed
+    // because isFailed() is false at that point. canTransition blocks
+    // Success→Failed entirely.
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Confirmed,
+        'confirmed_price' => 50000,
+    ]);
+    $payment = Payment::factory()->deposit()->success()->moolre()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $response = $this->postJson(
+        '/api/webhooks/moolre',
+        moolreWebhookPayload(2, $payment->reference, ['transactionid' => 'mlr-late-fail']),
+    );
+
+    $response->assertOk();
+    $payment->refresh();
+
+    expect($payment->status->value)->toBe('success');
+});
+
 it('rejects Moolre webhook with non-JSON content type (BE-H14)', function () {
     // Replay attack with form-encoded body — Moolre's secret-field check might
     // pass on a misencoded payload, but the request never reaches the verifier.
