@@ -70,25 +70,8 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
-      - name: Copy environment file
-        run: cp .env.example .env.testing
-
-      - name: Configure testing environment
-        run: |
-          sed -i 's/DB_HOST=.*/DB_HOST=127.0.0.1/' .env.testing
-          sed -i 's/DB_PORT=.*/DB_PORT=5432/' .env.testing
-          sed -i 's/DB_DATABASE=.*/DB_DATABASE=stitchhub_testing/' .env.testing
-          sed -i 's/DB_USERNAME=.*/DB_USERNAME=stitchhub/' .env.testing
-          sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=secret/' .env.testing
-          sed -i 's/REDIS_HOST=.*/REDIS_HOST=127.0.0.1/' .env.testing
-          sed -i 's/CACHE_STORE=.*/CACHE_STORE=redis/' .env.testing
-          sed -i 's/QUEUE_CONNECTION=.*/QUEUE_CONNECTION=sync/' .env.testing
-          # Match local .env.testing — without these overrides CI inherits
-          # .env.example's redis-backed encrypted sessions, which break CSRF
-          # validation across requests in admin/Filament tests (HTTP 419).
-          sed -i 's/SESSION_DRIVER=.*/SESSION_DRIVER=array/' .env.testing
-          sed -i 's/SESSION_ENCRYPT=.*/SESSION_ENCRYPT=false/' .env.testing
-          sed -i 's/MAIL_MAILER=.*/MAIL_MAILER=array/' .env.testing
+      - name: Copy testing environment
+        run: cp .env.testing.example .env.testing
 
       - name: Generate application key
         run: php artisan key:generate --env=testing
