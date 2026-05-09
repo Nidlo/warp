@@ -439,7 +439,7 @@ The full admin task catalog lives in [ROADMAP_ADMIN.md](ROADMAP_ADMIN.md). Tasks
 
 ## Phase 14 — Production launch
 
-- [⬜] **BE-NIDLO-LAUNCH-01** — Sentry verified end-to-end with release tracking + source-maps for stack-trace symbolication. PII scrubbed.
+- [⬜] **BE-NIDLO-LAUNCH-01** — Sentry verified end-to-end with release tracking + source-maps for stack-trace symbolication. PII scrubbed. Verification one-liner: `php artisan sentry:smoke-test` (exits 0 with friendly skip when DSN unset; fires a tagged event when DSN set so the operator can confirm it lands in the dashboard within ~30s). Mirror exists on fitscan (`make sentry-smoke`).
 - [⬜] **BE-NIDLO-LAUNCH-02** — Backblaze B2 buckets created + retention policies (7y for receipts, 90d for raw uploads). Disk config + tests.
 - [⬜] **BE-NIDLO-LAUNCH-03** — Deploy pipeline auto-runs `php artisan migrate --force` + `lighthouse:clear-cache` + `optimize` + `queue:restart` + `reverb:restart`. Currently scripts in `deploy/` are manual.
 - [⬜] **BE-NIDLO-LAUNCH-04** — Postgres backups: daily `pg_dump` + offsite copy + monthly restore drill. Currently no formal strategy.
