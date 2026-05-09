@@ -91,12 +91,12 @@ final class HealthController extends Controller
     {
         // Reverb is only configured when REVERB_APP_ID is set; otherwise the
         // realtime path is intentionally inactive (e.g. local dev without WS).
-        if (empty(env('REVERB_APP_ID'))) {
+        if (empty(config('broadcasting.connections.reverb.app_id'))) {
             return 'skipped';
         }
 
-        $host = env('REVERB_HOST', '127.0.0.1');
-        $port = (int) env('REVERB_PORT', 8080);
+        $host = config('broadcasting.connections.reverb.options.host') ?: '127.0.0.1';
+        $port = (int) (config('broadcasting.connections.reverb.options.port') ?: 8080);
 
         try {
             $errno = 0;
