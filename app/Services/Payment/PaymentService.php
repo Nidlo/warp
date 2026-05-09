@@ -335,6 +335,15 @@ class PaymentService
         }
 
         if (! $this->canTransition($payment->status, PaymentStatus::Success)) {
+            // BE-NIDLO-PAY-M2 — late success on a payment we already swept as
+            // expired. The user completed the USSD push / OTP flow AFTER our
+            // 6-min stale-pending sweep gave up, so the gateway debited them
+            // but we won't credit the order. Auto-refund the gateway charge
+            // so the user gets their money back instead of a silent loss.
+            if ($this->wasLocallyExpired($payment)) {
+                return $this->autoRefundLateSuccess($payment, $data);
+            }
+
             Log::warning('Webhook: rejected out-of-order success transition', [
                 'reference' => $reference,
                 'current_status' => $payment->status->value,
@@ -647,6 +656,12 @@ class PaymentService
      * Payments older than 6 minutes are considered stale - this aligns with
      * the frontend MoMo polling window (5 min) plus a 1-min grace buffer so
      * a payment can't flip to "Failed" while the user is still polling.
+     *
+     * BE-NIDLO-PAY-M2 — `provider_status='expired'` is the load-bearing marker
+     * that distinguishes "we gave up locally" from "the gateway told us it
+     * failed". The auto-refund branch in handlePaymentSuccess keys on this
+     * exact value to detect a late completion that should be refunded rather
+     * than silently retained.
      */
     private function expireStalePendingPayments(Order $order, PaymentType $type): void
     {
@@ -658,6 +673,65 @@ class PaymentService
                 'status' => PaymentStatus::Failed,
                 'provider_status' => 'expired',
             ]);
+    }
+
+    private function wasLocallyExpired(Payment $payment): bool
+    {
+        return $payment->isFailed() && $payment->provider_status === 'expired';
+    }
+
+    /**
+     * BE-NIDLO-PAY-M2 — handle a late success webhook for a payment we
+     * already swept as expired. The gateway debited the user; we won't
+     * credit the order. Refund the gateway charge so the user is whole.
+     *
+     * Status stays Failed (we don't fold this back into the live order
+     * flow) and PaymentStatusChanged is NOT dispatched (so the instant-
+     * payout listener can't accidentally fire for a charge we're rolling
+     * back). The audit trail lives in `metadata.late_success_auto_refund`
+     * so finance can reconcile.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function autoRefundLateSuccess(Payment $payment, array $data): Payment
+    {
+        $eventId = $this->extractProviderEventId($data);
+
+        Log::warning('Late success webhook on locally-expired payment — auto-refunding', [
+            'payment_id' => $payment->id,
+            'reference' => $payment->reference,
+            'provider' => $payment->provider->value,
+            'event_id' => $eventId,
+            'amount_pesewas' => $payment->amount,
+        ]);
+
+        $response = $this->gatewayManager->initiateRefund(
+            $payment->provider,
+            $payment->reference,
+        );
+
+        if (! $response->success) {
+            Log::error('Auto-refund of late-success payment failed — manual intervention required', [
+                'payment_id' => $payment->id,
+                'reference' => $payment->reference,
+                'provider' => $payment->provider->value,
+                'event_id' => $eventId,
+                'gateway_message' => $response->message,
+            ]);
+        }
+
+        $payment->update([
+            'metadata' => $this->mergeMetadata($payment, $data, [
+                'late_success_auto_refund' => [
+                    'triggered_at' => now()->toIso8601String(),
+                    'event_id' => $eventId,
+                    'refund_succeeded' => $response->success,
+                    'gateway_message' => $response->message,
+                ],
+            ]),
+        ]);
+
+        return $payment->refresh();
     }
 
     private function dispatchPaymentStatusChanged(Payment $payment): void
