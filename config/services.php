@@ -58,6 +58,19 @@ return [
         'private_key' => env('APPLE_PRIVATE_KEY'),
     ],
 
+    /*
+    | BE-NIDLO-NOTIF-08 — Resend transactional email. Empty key in dev
+    | makes ResendMailer no-op so the rest of the notification pipeline
+    | (in-app, push, SMS) keeps working without a Resend account. The
+    | production sender identity lives at noreply@<APP_DOMAIN> and must
+    | match the DKIM-verified domain in Resend.
+    */
+    'resend' => [
+        'key' => env('RESEND_API_KEY'),
+        'from_address' => env('MAIL_FROM_ADDRESS', 'noreply@nidlo.test'),
+        'from_name' => env('MAIL_FROM_NAME', 'Nidlo'),
+    ],
+
     'fitscan' => [
         'url' => env('FITSCAN_URL', 'http://localhost:8008'),
         'timeout' => (int) env('FITSCAN_TIMEOUT', 30),

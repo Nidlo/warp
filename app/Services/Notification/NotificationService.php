@@ -16,6 +16,8 @@ class NotificationService
 {
     public function __construct(
         private readonly SmsService $sms,
+        private readonly ResendMailer $mailer,
+        private readonly NotificationEmailComposer $emailComposer,
     ) {}
 
     /**
@@ -59,6 +61,14 @@ class NotificationService
         // 4. SMS fallback — only for dormant users (no activity in 30 min)
         if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
             $this->sendSms($user, $title, $body);
+        }
+
+        // 4b. Transactional email via Resend. No dormant-only gate here —
+        // email is the operationally important channel (security alerts,
+        // payment receipts) that the user expects regardless of recent
+        // activity. Skipped silently when the user has no email on file.
+        if ($user->email !== null && $user->wantsChannel($type, 'email')) {
+            $this->sendEmail($user, $type, $title, $body, $data, $actionUrl);
         }
 
         // 5. Broadcast for real-time badge update
@@ -110,6 +120,36 @@ class NotificationService
         } catch (\Throwable $e) {
             Log::warning('SMS notification failed', [
                 'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function sendEmail(
+        User $user,
+        NotificationType $type,
+        string $title,
+        string $body,
+        array $data,
+        ?string $actionUrl,
+    ): void {
+        try {
+            $payload = $this->emailComposer->compose($user, $type, $title, $body, $data, $actionUrl);
+            $this->mailer->send(
+                toAddress: (string) $user->email,
+                subject: $payload['subject'],
+                html: $payload['html'],
+                unsubscribeUrl: $payload['unsubscribeUrl'],
+            );
+        } catch (\Throwable $e) {
+            // Email is fire-and-forget — a Resend hiccup must not roll
+            // back the in-app notification row. Swallow + log.
+            Log::warning('Email notification failed', [
+                'user_id' => $user->id,
+                'type' => $type->value,
                 'error' => $e->getMessage(),
             ]);
         }

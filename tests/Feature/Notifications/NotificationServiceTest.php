@@ -6,7 +6,9 @@ use App\Enums\NotificationType;
 use App\Jobs\SendPushNotification;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\Notification\NotificationEmailComposer;
 use App\Services\Notification\NotificationService;
+use App\Services\Notification\ResendMailer;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -17,8 +19,14 @@ uses(RefreshDatabase::class);
 function createNotificationService(?SmsService $sms = null): NotificationService
 {
     $sms ??= Mockery::mock(SmsService::class)->shouldIgnoreMissing();
+    // BE-NIDLO-NOTIF-08 — NotificationService now takes a ResendMailer
+    // + NotificationEmailComposer too. Tests that don't care about the
+    // email branch get a no-op mailer (real composer is fine; it just
+    // renders Blade — no external calls).
+    $mailer = Mockery::mock(ResendMailer::class)->shouldIgnoreMissing();
+    $composer = app(NotificationEmailComposer::class);
 
-    return new NotificationService($sms);
+    return new NotificationService($sms, $mailer, $composer);
 }
 
 it('creates a DB notification record', function () {
@@ -84,7 +92,9 @@ it('sends SMS when user is dormant and SMS enabled', function () {
     $user = User::factory()->client()->create([
         'phone' => '+233200000001',
         'last_active_at' => now()->subHour(), // dormant
-        'notification_preferences' => null, // defaults: push + sms
+        // Use a type whose defaults still include sms (PaymentReceived
+        // is on the multi-channel monetary tier per BE-NIDLO-NOTIF-09).
+        'notification_preferences' => null,
     ]);
 
     $sms = Mockery::mock(SmsService::class);
@@ -92,36 +102,39 @@ it('sends SMS when user is dormant and SMS enabled', function () {
         ->once()
         ->with('+233200000001', Mockery::type('string'));
 
-    $service = new NotificationService($sms);
-    $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
+    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
+    $service->send($user, NotificationType::PaymentReceived, 'Payment received', 'GHS 500 in.');
 });
 
-it('sends SMS on OrderStatusChanged for a dormant client (BE-NOTIF-12)', function () {
+it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function () {
     // Key Ghana use case: client without the app open / installed should
-    // still get an SMS when their order's status changes. The dormancy
-    // gate (last_active_at > 30 min ago) is what triggers SMS — push
-    // alone won't reach a signed-out browser.
+    // still get an SMS for the highest-stakes monetary events. The
+    // dormancy gate (last_active_at > 30 min ago) is what triggers SMS
+    // — push alone won't reach a signed-out browser. Switched from
+    // OrderStatusChanged to PaymentReceived after BE-NIDLO-NOTIF-09
+    // pulled SMS out of the order-status default channel set (now
+    // email + push) and reserved SMS for payments + payouts only.
     Event::fake();
     Queue::fake();
     $user = User::factory()->client()->create([
         'phone' => '+233241000900',
         'last_active_at' => now()->subDay(), // dormant
-        'notification_preferences' => null,  // defaults: push + sms enabled
+        'notification_preferences' => null,
     ]);
 
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldReceive('send')
         ->once()
         ->with('+233241000900', Mockery::on(fn ($msg) => str_contains($msg, 'Nidlo:')
-            && str_contains((string) $msg, 'Order Sewing')
+            && str_contains((string) $msg, 'Payment received')
         ));
 
-    $service = new NotificationService($sms);
+    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
     $service->send(
         $user,
-        NotificationType::OrderStatusChanged,
-        'Order Sewing',
-        'Your order is now being sewn.',
+        NotificationType::PaymentReceived,
+        'Payment received',
+        'GHS 250 just landed.',
     );
 });
 
@@ -137,7 +150,7 @@ it('does not send SMS when user is active', function () {
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldNotReceive('send');
 
-    $service = new NotificationService($sms);
+    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
     $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
 });
 
@@ -156,7 +169,7 @@ it('suppresses push and SMS during quiet hours but still creates DB record', fun
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldNotReceive('send');
 
-    $service = new NotificationService($sms);
+    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
     $notification = $service->send($user, NotificationType::OrderCreated, 'Test', 'Body');
 
     Queue::assertNotPushed(SendPushNotification::class);

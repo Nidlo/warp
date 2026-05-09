@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\NotificationType;
+use App\Models\AuditLog;
+use App\Models\User;
+use App\Services\Notification\NotificationEmailComposer;
+use App\Services\Notification\NotificationService;
+use App\Services\Notification\ResendMailer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    config([
+        'services.resend.key' => 'test-resend-key',
+        'services.resend.from_address' => 'noreply@nidlo.test',
+        'services.resend.from_name' => 'Nidlo',
+    ]);
+});
+
+// ── ResendMailer no-op safety ──────────────────────────────────────
+
+it('ResendMailer is a no-op when RESEND_API_KEY is empty (dev path)', function (): void {
+    config(['services.resend.key' => '']);
+
+    $result = app(ResendMailer::class)->send('a@b.test', 'Hi', '<p>hi</p>');
+
+    expect($result)->toBeNull();
+});
+
+// ── NotificationService email branch — toggle on / off ─────────────
+
+it('dispatches email via the mailer when wantsChannel(email) is true', function (): void {
+    $user = User::factory()->create([
+        'email' => 'bobble@example.com',
+        'last_active_at' => now(),
+        'notification_preferences' => [
+            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => false, 'sms' => false],
+        ],
+    ]);
+
+    $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->shouldReceive('send')->once()->withArgs(function (string $to, string $subject, string $html, ?string $unsubUrl) {
+        expect($to)->toBe('bobble@example.com');
+        expect($subject)->toBe('Payment confirmed');
+        expect($html)->toContain('Nidlo');
+        expect($unsubUrl)->toContain('/notifications/unsubscribe/');
+        expect($unsubUrl)->toContain('signature=');
+
+        return true;
+    });
+    app()->instance(ResendMailer::class, $mailer);
+
+    app(NotificationService::class)->send(
+        $user,
+        NotificationType::PaymentConfirmed,
+        'Your payment is confirmed',
+        'GHS 250 has cleared.',
+    );
+});
+
+it('skips email dispatch when wantsChannel(email) is false', function (): void {
+    $user = User::factory()->create([
+        'email' => 'silent@example.com',
+        'last_active_at' => now(),
+        'notification_preferences' => [
+            NotificationType::OrderStatusChanged->value => ['email' => false, 'push' => false, 'sms' => false],
+        ],
+    ]);
+
+    $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->shouldNotReceive('send');
+    app()->instance(ResendMailer::class, $mailer);
+
+    app(NotificationService::class)->send(
+        $user,
+        NotificationType::OrderStatusChanged,
+        'Order moved',
+        'Now in Cutting.',
+    );
+});
+
+it('skips email dispatch when the user has no email on file', function (): void {
+    $user = User::factory()->create([
+        'email' => null,
+        'last_active_at' => now(),
+        'notification_preferences' => [],
+    ]);
+
+    $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->shouldNotReceive('send');
+    app()->instance(ResendMailer::class, $mailer);
+
+    app(NotificationService::class)->send(
+        $user,
+        NotificationType::PaymentConfirmed,
+        'No email on file',
+        'But we still create the in-app row.',
+    );
+});
+
+it('does not blow up in send() if Resend throws (in-app row still created)', function (): void {
+    $user = User::factory()->create([
+        'email' => 'flake@example.com',
+        'last_active_at' => now(),
+        'notification_preferences' => [
+            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => false, 'sms' => false],
+        ],
+    ]);
+
+    $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->shouldReceive('send')->once()->andThrow(new RuntimeException('resend down'));
+    app()->instance(ResendMailer::class, $mailer);
+
+    $notification = app(NotificationService::class)->send(
+        $user,
+        NotificationType::PaymentConfirmed,
+        'Try',
+        'Body',
+    );
+
+    expect($notification)->not->toBeNull();
+    expect($user->notifications()->count())->toBe(1);
+});
+
+// ── NotificationType::defaultChannels rebalance ────────────────────
+
+it('puts email + sms on the highest-stakes monetary types by default', function (): void {
+    expect(NotificationType::PaymentReceived->defaultChannels())
+        ->toContain('email')->toContain('sms')->toContain('push');
+    expect(NotificationType::PayoutProcessed->defaultChannels())
+        ->toContain('email')->toContain('sms')->toContain('push');
+});
+
+it('puts email + push on operational types by default (no sms spam)', function (): void {
+    foreach ([
+        NotificationType::OrderCreated,
+        NotificationType::OrderStatusChanged,
+        NotificationType::VerificationApproved,
+        NotificationType::DisputeResolved,
+    ] as $type) {
+        expect($type->defaultChannels())
+            ->toContain('email')->toContain('push')->not->toContain('sms');
+    }
+});
+
+it('keeps MessageReceived on push only (too chatty for email/sms)', function (): void {
+    expect(NotificationType::MessageReceived->defaultChannels())->toBe(['push']);
+});
+
+// ── Unsubscribe route ──────────────────────────────────────────────
+
+it('flips every type email-pref to false when the signed unsubscribe URL is hit', function (): void {
+    $user = User::factory()->create([
+        'email' => 'unsubme@example.com',
+        'notification_preferences' => [
+            NotificationType::OrderCreated->value => ['email' => true, 'push' => true],
+            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => true],
+        ],
+    ]);
+
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+
+    $this->get($url)->assertSuccessful();
+
+    $fresh = $user->fresh();
+    foreach (NotificationType::cases() as $type) {
+        expect($fresh->notification_preferences[$type->value]['email'])->toBeFalse();
+    }
+});
+
+it('audit-logs notification.unsubscribed_via_email with the count of channels turned off', function (): void {
+    $user = User::factory()->create([
+        'email' => 'audit@example.com',
+        'notification_preferences' => [
+            NotificationType::OrderCreated->value => ['email' => true],
+            NotificationType::PaymentConfirmed->value => ['email' => true],
+        ],
+    ]);
+
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+    $this->get($url);
+
+    $log = AuditLog::query()->where('action', 'notification.unsubscribed_via_email')->first();
+    expect($log)->not->toBeNull();
+    expect($log->subject_id)->toBe($user->id);
+    expect($log->metadata['channels_off'])->toBeGreaterThanOrEqual(2);
+    expect($log->metadata['source'])->toBe('email_link');
+});
+
+it('rejects an unsubscribe URL with a tampered signature with 403', function (): void {
+    $user = User::factory()->create();
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+
+    // Strip the signature query param entirely → middleware should 403.
+    $tampered = preg_replace('/(\?|&)signature=[^&]+/', '', $url);
+
+    $this->get($tampered)->assertForbidden();
+});
+
+it('also accepts POST for RFC 8058 List-Unsubscribe-Post=One-Click', function (): void {
+    $user = User::factory()->create([
+        'email' => 'oneclick@example.com',
+        'notification_preferences' => [
+            NotificationType::OrderCreated->value => ['email' => true],
+        ],
+    ]);
+
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+    $this->post($url)->assertSuccessful();
+
+    expect($user->fresh()->notification_preferences[NotificationType::OrderCreated->value]['email'])->toBeFalse();
+});
+
+// ── NotificationEmailComposer ──────────────────────────────────────
+
+it('composes the email payload with subject + html + unsubscribe url', function (): void {
+    $user = User::factory()->create(['email' => 'composer@example.com']);
+    $payload = app(NotificationEmailComposer::class)->compose(
+        $user,
+        NotificationType::OrderCreated,
+        'New order from Ama',
+        'A 2-piece Kaba & Slit, due 2026-06-15.',
+        ['order_id' => 'abc'],
+        'http://stitchhub.test:3000/orders/abc',
+    );
+
+    expect($payload['subject'])->toBe('New order on Nidlo');
+    expect($payload['html'])->toContain('A 2-piece Kaba');
+    expect($payload['html'])->toContain('Nidlo');
+    expect($payload['html'])->toContain('http://stitchhub.test:3000/orders/abc');
+    expect($payload['unsubscribeUrl'])->toContain('/notifications/unsubscribe/');
+});

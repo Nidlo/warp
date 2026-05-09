@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\LogoutOtherDevicesController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\Notifications\UnsubscribeController;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -58,3 +59,13 @@ Route::post('/admin/impersonate/{user}', [ImpersonationController::class, 'start
 Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationController::class, 'stop'])
     ->middleware(['web', 'auth'])
     ->name('admin.impersonate.stop');
+
+// QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 — One-click unsubscribe link
+// stamped into every transactional email's footer + List-Unsubscribe
+// header. URL is signed via URL::signedRoute so the route doesn't need
+// auth (the recipient isn't logged into the panel when reading their
+// inbox). Both GET and POST accepted: GET for the in-email link, POST
+// for RFC 8058 List-Unsubscribe-Post=One-Click that Gmail/Outlook fire.
+Route::match(['get', 'post'], '/notifications/unsubscribe/{user}', UnsubscribeController::class)
+    ->middleware(['web', 'signed'])
+    ->name('notifications.unsubscribe');

@@ -22,15 +22,24 @@ enum NotificationType: string
     /**
      * Default channels for this notification type.
      *
+     * BE-NIDLO-NOTIF-09 — rebalanced for Resend rollout. Email is on
+     * by default for the operationally important types (orders,
+     * payments, payouts, verification, disputes) since a logged-out
+     * user checking their email expects to see them. SMS is reserved
+     * for the highest-stakes monetary events (payment received,
+     * payout processed) where the user wants the multi-channel
+     * confirmation even if their phone is dead. Messages stay
+     * push-only — too chatty for email/SMS.
+     *
      * @return array<string>
      */
     public function defaultChannels(): array
     {
         return match ($this) {
-            // Messages have their own real-time — push only by default
             self::MessageReceived => ['push'],
-            // All other types get both push and SMS
-            default => ['push', 'sms'],
+            self::PaymentReceived,
+            self::PayoutProcessed => ['push', 'email', 'sms'],
+            default => ['push', 'email'],
         };
     }
 
