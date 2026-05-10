@@ -31,7 +31,9 @@ it('renders the enrollment form with a fresh QR + secret for an unenrolled admin
 
     expect($secret)->toBeString();
     expect(strlen($secret))->toBeGreaterThan(15);
-    expect($qr)->toContain('<svg');
+    // QR shape is renderer-dependent (SVG markup vs PNG data URL); see
+    // TwoFactorServiceTest for the explanation.
+    expect($qr)->toMatch('/<svg|data:image\/[a-z+]+;base64,/');
 });
 
 it('verifies a valid TOTP and enables 2FA with 8 fresh recovery codes', function (): void {
