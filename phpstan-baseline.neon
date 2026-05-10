@@ -1,0 +1,73 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Auth\\EnableTwoFactor\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Filament/Pages/Auth/EnableTwoFactor.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\DailyRevenuePage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/DailyRevenuePage.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\DesignerLeaderboardPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\FitscanUsagePage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/FitscanUsagePage.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\GeographicDistributionPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/GeographicDistributionPage.php
+
+		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\OnboardingFunnelPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/OnboardingFunnelPage.php
+
+		-
+			message: '#^Variable \$previousName on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.variable
+			count: 1
+			path: app/Filament/Resources/WalletAccountResource/Pages/ViewWalletAccount.php
+
+		-
+			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 2
+			path: app/GraphQL/Mutations/UpdateNotificationPreferences.php
+
+		-
+			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 2
+			path: app/GraphQL/Queries/MyNotificationPreferences.php
+
+		-
+			message: '#^Variable \$profile in empty\(\) is never defined\.$#'
+			identifier: empty.variable
+			count: 1
+			path: app/GraphQL/Queries/MyStyleProfile.php
+
+		-
+			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 1
+			path: app/Models/User.php
+
+		-
+			message: '#^Static method Redis\:\:eval\(\) invoked with 4 parameters, 1\-3 required\.$#'
+			identifier: arguments.count
+			count: 1
+			path: app/Services/Auth/OtpService.php

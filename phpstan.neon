@@ -1,7 +1,11 @@
 includes:
     - vendor/larastan/larastan/extension.neon
+    - phpstan-baseline.neon
 
 parameters:
     paths:
         - app/
-    level: 0
+    # Ratcheted from 0 → 1 (2026-05-10). Level 2 jumps from 16 → 168
+    # errors so it'll need a focused sprint before the next bump.
+    # The baseline locks the 16 known issues; CI fails on any NEW error.
+    level: 1
