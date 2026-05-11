@@ -1,6 +1,60 @@
 parameters:
 	ignoreErrors:
 		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$amount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$balanceInt\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 4
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:deposit\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:forceWithdraw\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:withdraw\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/RefundUnclaimedPayments.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Events/NotificationCreated.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Events/PaymentStatusChanged.php
+
+		-
+			message: '#^Cannot call method toISOString\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Events/PaymentStatusChanged.php
+
+		-
 			message: '#^Access to an undefined property App\\Filament\\Pages\\Auth\\EnableTwoFactor\:\:\$form\.$#'
 			identifier: property.notFound
 			count: 3
@@ -13,8 +67,38 @@ parameters:
 			path: app/Filament/Pages/Reports/DailyRevenuePage.php
 
 		-
+			message: '#^Access to an undefined property App\\Models\\Payment\:\:\$bucket\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/Reports/DailyRevenuePage.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Payout\:\:\$bucket\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/DailyRevenuePage.php
+
+		-
 			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\DesignerLeaderboardPage\:\:\$form\.$#'
 			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$country_code\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designerProfile\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
+
+		-
+			message: '#^Cannot call method lessThanOrEqualTo\(\) on string\.$#'
+			identifier: method.nonObject
 			count: 1
 			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
 
@@ -37,10 +121,124 @@ parameters:
 			path: app/Filament/Pages/Reports/OnboardingFunnelPage.php
 
 		-
+			message: '#^Cannot call method toIso8601String\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 2
+			path: app/Filament/Resources/AuditLogResource/Pages/ListAuditLogs.php
+
+		-
+			message: '#^Comparison operation "\>" between \*NEVER\* and 0 results in an error\.$#'
+			identifier: greater.invalid
+			count: 2
+			path: app/Filament/Resources/DesignerProfileResource/Pages/ViewDesignerProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$data\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/OrderResource.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Filament/Resources/OrderResource/Pages/ViewOrder.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/OrderResource/RelationManagers/OrderUpdatesRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Resources/OrderResource/RelationManagers/OrderUpdatesRelationManager.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Resources/OrderResource/RelationManagers/OrderUpdatesRelationManager.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasRole\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Filament/Resources/OrderResource/RelationManagers/OrderUpdatesRelationManager.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Filament/Resources/PaymentResource/Pages/ViewPayment.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 3
+			path: app/Filament/Resources/PayoutResource/Pages/ViewPayout.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Filament/Resources/RefundResource/Pages/ViewRefund.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 3
+			path: app/Filament/Resources/VerificationDocumentResource/Pages/ViewVerificationDocument.php
+
+		-
 			message: '#^Variable \$previousName on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.variable
 			count: 1
 			path: app/Filament/Resources/WalletAccountResource/Pages/ViewWalletAccount.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Payment\:\:\$refunded\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Widgets/FraudSignalsWidget.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Payment\:\:\$total\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Filament/Widgets/FraudSignalsWidget.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Measurement\:\:\$unit\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Mutations/ApplyMeasurementRescan.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Mutations/RemoveMaterial.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$portfolio_images\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Mutations/RemovePortfolioImage.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Mutations/TogglePurchased.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:recalculateCompleteness\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/GraphQL/Mutations/UpdateAvatar.php
 
 		-
 			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
@@ -49,16 +247,220 @@ parameters:
 			path: app/GraphQL/Mutations/UpdateNotificationPreferences.php
 
 		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/GraphQL/Mutations/UpdateOrder.php
+
+		-
+			message: '#^Cannot call method toDateString\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/GraphQL/Mutations/UpdateOrder.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/ConversationMessages.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$avatar_url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$city\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designerProfile\.$#'
+			identifier: property.notFound
+			count: 5
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$first_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$last_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/Designers.php
+
+		-
 			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 2
 			path: app/GraphQL/Queries/MyNotificationPreferences.php
 
 		-
-			message: '#^Variable \$profile in empty\(\) is never defined\.$#'
-			identifier: empty.variable
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$quantity\.$#'
+			identifier: property.notFound
 			count: 1
-			path: app/GraphQL/Queries/MyStyleProfile.php
+			path: app/GraphQL/Queries/OrderProfitSummary.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$unit_cost\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/OrderProfitSummary.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/PaymentByReference.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/PaymentByReference.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/PaymentStatus.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Queries/PaymentStatus.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/GraphQL/Types/ConversationUnreadCount.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Contracts\\Auth\\Authenticatable\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/GraphQL/Types/UserPrivateField.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Listeners/CreateMessageNotification.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Listeners/CreateReviewNotification.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$avatar_url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/DesignerProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$city\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/DesignerProfile.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Models/DesignerProfile.php
+
+		-
+			message: '#^Comparison operation "\>" between \*NEVER\* and 0 results in an error\.$#'
+			identifier: greater.invalid
+			count: 1
+			path: app/Models/DesignerProfile.php
+
+		-
+			message: '#^Comparison operation "\>\=" between \*NEVER\* and 3 results in an error\.$#'
+			identifier: greaterOrEqual.invalid
+			count: 1
+			path: app/Models/DesignerProfile.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Models/ExternalPayment.php
+
+		-
+			message: '#^Cannot call method label\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 2
+			path: app/Models/ExternalPayment.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Models/Notification.php
+
+		-
+			message: '#^Cannot call method icon\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Models/Notification.php
+
+		-
+			message: '#^Cannot call method label\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Models/Notification.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Models/Order.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Models/OrderUpdate.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 4
+			path: app/Models/Payment.php
+
+		-
+			message: '#^Cannot call method isMomo\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Models/Payment.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Models/Payout.php
 
 		-
 			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
@@ -67,7 +469,211 @@ parameters:
 			path: app/Models/User.php
 
 		-
-			message: '#^Static method Redis\:\:eval\(\) invoked with 4 parameters, 1\-3 required\.$#'
-			identifier: arguments.count
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Models/WalletAccount.php
+
+		-
+			message: '#^Cannot call method label\(\) on string\.$#'
+			identifier: method.nonObject
 			count: 1
-			path: app/Services/Auth/OtpService.php
+			path: app/Models/WalletAccount.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Dispute/DisputeService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Dispute/DisputeService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Dispute/DisputeService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$ai_baseline_mm\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Measurement/MeasurementService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Messaging/MessageService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Notification/NotificationService.php
+
+		-
+			message: '#^Cannot call method lt\(\) on string\.$#'
+			identifier: method.nonObject
+			count: 1
+			path: app/Services/Notification/NotificationService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Order\:\:\$reference\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Order/OrderNotificationService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Order/OrderNotificationService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$phone\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Order/OrderNotificationService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:forceWithdraw\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Order/OrderRefundClawbackService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Order/OrderService.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 2
+			path: app/Services/Order/OrderService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Payment/ExternalPaymentService.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Services/Payment/ExternalPaymentService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Order\:\:\$payment_summary\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Payment/PaymentService.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 8
+			path: app/Services/Payment/PaymentService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$balanceInt\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 6
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$primaryWalletAccount\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:deposit\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:withdraw\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Services/Payment/PayoutService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:acceptingOrders\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Profile/DesignerSearchService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:searchable\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Profile/DesignerSearchService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:recalculateCompleteness\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Profile/ProfileService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Review\:\:\$average\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Review/ReviewService.php
+
+		-
+			message: '#^Access to an undefined property App\\Models\\Review\:\:\$total\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Review/ReviewService.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Wallet/WalletService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:designerOrders\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Wallet/WalletService.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:walletAccounts\(\)\.$#'
+			identifier: method.notFound
+			count: 4
+			path: app/Services/Wallet/WalletService.php
+
+		-
+			message: '#^Cannot access property \$value on string\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Services/Wallet/WalletService.php

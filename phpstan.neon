@@ -5,7 +5,9 @@ includes:
 parameters:
     paths:
         - app/
-    # Ratcheted from 0 → 1 (2026-05-10). Level 2 jumps from 16 → 168
-    # errors so it'll need a focused sprint before the next bump.
-    # The baseline locks the 16 known issues; CI fails on any NEW error.
-    level: 1
+    # Ratcheted 0 → 1 → 2 (2026-05-10). Level 2 baselines 166 errors,
+    # mostly Eloquent property typing (model `casts()` not picked up by
+    # Larastan without `@property` annotations or laravel-ide-helper).
+    # The baseline locks them in; CI fails on any NEW level-2 error so
+    # new code can't add to the pile. Level 3 next — a focused sprint.
+    level: 2

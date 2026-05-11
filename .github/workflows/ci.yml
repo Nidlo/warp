@@ -15,6 +15,13 @@ on:
     branches: [development, staging, production]
   workflow_call:
 
+# One run per workflow per branch. Cancel an older in-progress run if a
+# new push lands — except on production, where we let runs finish so a
+# late deploy doesn't get killed mid-way.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/production' }}
+
 jobs:
   test:
     name: Tests (PHP ${{ matrix.php }})
@@ -51,7 +58,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -91,7 +98,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
