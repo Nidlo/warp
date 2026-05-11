@@ -625,6 +625,117 @@ chmod 440 /etc/sudoers.d/deploy
 visudo -cf /etc/sudoers.d/deploy
 ```
 
+### B.10 — Enable API-key auth + mint per-env keys
+
+Fitscan gates real measurement endpoints behind an `X-API-Key` header (per `FS-NIDLO-AUTH-03`). Admin operations — including minting new keys — are gated by a separate `X-Admin-API-Key`. In dev / CI we disable it with `FITSCAN_REQUIRE_API_KEY=false`; **in production it must be on**.
+
+```bash
+# 1. Generate ONE strong admin secret. Save it locally; it's used in 3 places:
+#    - fitscan's .env (this box)        — to validate X-Admin-API-Key
+#    - warp-staging's .env              — for admin operations from warp
+#    - warp-production's .env           — same
+ADMIN_KEY="fsk_admin_$(openssl rand -hex 32)"
+echo "ADMIN KEY (save now — won't be shown again): $ADMIN_KEY"
+
+# 2. Patch fitscan's .env to enable auth + bind the admin key
+sed -i 's|^FITSCAN_REQUIRE_API_KEY=.*|FITSCAN_REQUIRE_API_KEY=true|' /home/fitscan/app/.env \
+  || echo "FITSCAN_REQUIRE_API_KEY=true" >> /home/fitscan/app/.env
+sed -i "s|^FITSCAN_ADMIN_API_KEY=.*|FITSCAN_ADMIN_API_KEY=${ADMIN_KEY}|" /home/fitscan/app/.env \
+  || echo "FITSCAN_ADMIN_API_KEY=${ADMIN_KEY}" >> /home/fitscan/app/.env
+
+# 3. Restart fitscan so it picks up the new env
+sudo -n /usr/bin/systemctl restart fitscan
+sleep 25
+
+# 4. Mint a key per warp environment. The admin key authenticates the call.
+#    Save the returned `api_key` strings — they're not shown again.
+echo "=== STAGING KEY ==="
+curl -sX POST http://127.0.0.1:8000/api/v1/keys/register \
+  -H "X-Admin-API-Key: ${ADMIN_KEY}" \
+  -F "owner_name=warp-staging" \
+  -F "owner_email=ops@nidlo.app" \
+  -F "tier=pro"
+echo
+
+echo "=== PRODUCTION KEY ==="
+curl -sX POST http://127.0.0.1:8000/api/v1/keys/register \
+  -H "X-Admin-API-Key: ${ADMIN_KEY}" \
+  -F "owner_name=warp-production" \
+  -F "owner_email=ops@nidlo.app" \
+  -F "tier=enterprise"
+echo
+```
+
+Each `POST /keys/register` returns:
+
+```json
+{ "api_key": "fsk_<48-hex>", "tier": "pro", "monthly_limit": 1000,
+  "note": "Store this key securely. It will not be shown again." }
+```
+
+Available tiers and quotas come from `fitscan/config.py`'s `Settings` (`free_tier_monthly_limit`, `pro_tier_monthly_limit`, `enterprise_tier_monthly_limit`). Override via env if you need bigger ceilings.
+
+### B.11 — Wire the keys into warp's `.env`
+
+Warp reads two env vars per [`config/services.php`](../config/services.php) — `FITSCAN_API_KEY` (the regular customer key, sent as `X-API-Key`) and `FITSCAN_ADMIN_API_KEY` (the shared admin secret).
+
+```bash
+ADMIN_KEY="<the-admin-key-from-step-B.10.1>"
+STAGING_KEY="<the-api_key-from-the-staging-mint>"
+PROD_KEY="<the-api_key-from-the-production-mint>"
+
+set_env_key() {
+  local file="$1" key="$2" value="$3"
+  if grep -q "^${key}=" "$file"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  else
+    echo "${key}=${value}" >> "$file"
+  fi
+}
+
+# Staging
+set_env_key /var/www/nidlo/warp-staging/.env  FITSCAN_API_KEY        "$STAGING_KEY"
+set_env_key /var/www/nidlo/warp-staging/.env  FITSCAN_ADMIN_API_KEY  "$ADMIN_KEY"
+
+# Production
+set_env_key /var/www/nidlo/warp-production/.env  FITSCAN_API_KEY        "$PROD_KEY"
+set_env_key /var/www/nidlo/warp-production/.env  FITSCAN_ADMIN_API_KEY  "$ADMIN_KEY"
+
+# Re-cache so Laravel picks up the new env values
+su - deploy -c '
+set -e
+cd /var/www/nidlo/warp-staging   && php artisan config:cache
+cd /var/www/nidlo/warp-production && php artisan config:cache
+'
+```
+
+### B.12 — Verify the auth gate enforces
+
+```bash
+echo "no-key  → $(curl -sX POST http://127.0.0.1:8000/api/v1/measure -o /dev/null -w '%{http_code}')"
+echo "bad-key → $(curl -sX POST http://127.0.0.1:8000/api/v1/measure -H 'X-API-Key: fsk_garbage' -o /dev/null -w '%{http_code}')"
+echo "stg-key → $(curl -sX POST http://127.0.0.1:8000/api/v1/measure -H "X-API-Key: $STAGING_KEY" -o /dev/null -w '%{http_code}')"
+echo "prd-key → $(curl -sX POST http://127.0.0.1:8000/api/v1/measure -H "X-API-Key: $PROD_KEY" -o /dev/null -w '%{http_code}')"
+```
+
+Expected:
+
+```text
+no-key  → 401
+bad-key → 401
+stg-key → 422
+prd-key → 422
+```
+
+The `422` is fitscan saying "auth passed; you forgot to attach an image". Anything else (especially `200`) means auth isn't gating — investigate.
+
+> **Notes on key handling**
+>
+> - **Raw keys are shown once.** Fitscan stores only the SHA-256 hash. Lost a key? Mint a new one rather than recovering.
+> - **Revocation:** `psql -d fitscan -c "UPDATE api_keys SET is_active=false WHERE owner_name='<name>';"` or use the admin endpoint in `fitscan/api/admin_routes.py`.
+> - **Rotation:** mint a new key, swap warp's `.env`, `php artisan config:cache`, then deactivate the old key. The admin key itself rotates the same way — pick a new one, update fitscan + both warp envs, restart fitscan, re-cache warp.
+> - **Per-server admin key.** When fitscan splits to its own server (Phase B for a fresh box), generate a fresh `FITSCAN_ADMIN_API_KEY` for the new server. Only the production warp env needs to know that new admin key; staging keeps using the Contabo admin key.
+
 ---
 
 ## 4. Phase C — Data migration (Contabo → production)
