@@ -187,11 +187,14 @@ optimize: cache ## Optimize for production (cache all)
 
 .PHONY: deploy deploy-setup deploy-staging deploy-production server-status server-logs
 
-deploy: ## Deploy code update to server (pull + migrate + restart)
+deploy: ## Deploy code update to server (fetch + reset + migrate + restart)
 	@echo ""
 	@echo "  Deploying update..."
 	@echo ""
-	git pull origin main
+	# Pull the same branch this checkout is on (staging or production).
+	# `reset --hard` matches origin exactly — same idempotent pattern fitscan uses.
+	git fetch origin
+	git reset --hard origin/$$(git rev-parse --abbrev-ref HEAD)
 	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
 	php artisan migrate --force
 	php artisan config:cache
@@ -200,7 +203,7 @@ deploy: ## Deploy code update to server (pull + migrate + restart)
 	php artisan lighthouse:clear-cache 2>/dev/null || true
 	php artisan event:cache 2>/dev/null || true
 	php artisan queue:restart
-	sudo supervisorctl restart stitchhub-reverb
+	sudo supervisorctl restart nidlo-reverb
 	@echo ""
 	@echo "  Deployment complete!"
 	@echo "  Verify: sudo supervisorctl status"
