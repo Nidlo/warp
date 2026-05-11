@@ -1,8 +1,8 @@
 # =============================================================================
-# StitchHub Backend — CD Pipeline (Deploy to Server)
+# Nidlo Backend (warp) — CD Pipeline (Deploy to Server)
 # =============================================================================
 # Deploys to staging on push to staging branch.
-# Deploys to production on push to main branch.
+# Deploys to production on push to production branch.
 #
 # Prerequisites:
 #   1. Server provisioned via: make deploy-staging / make deploy-production
@@ -25,7 +25,7 @@ name: Deploy
 
 on:
   push:
-    branches: [main, staging]
+    branches: [staging, production]
 
 # Prevent concurrent deploys to the same environment
 concurrency:
@@ -75,7 +75,7 @@ jobs:
   deploy-production:
     name: Deploy to Production
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     environment: production
 

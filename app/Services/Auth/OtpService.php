@@ -194,6 +194,10 @@ if count == 1 then
 end
 return count
 LUA;
+        // Redis EVAL signature is `script, numkeys, ...keys, ...args` — the
+        // facade stub caps it at 3 params, so PHPStan misreads any LUA call
+        // with both KEYS and ARGV as having too many arguments.
+        // @phpstan-ignore arguments.count
         $attempts = (int) Redis::eval($lua, 1, $key, (string) self::LOCKOUT_DURATION);
 
         if ($attempts >= self::MAX_FAILED_ATTEMPTS) {

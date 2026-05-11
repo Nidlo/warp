@@ -22,13 +22,18 @@ it('generates a non-empty secret', function (): void {
     expect(strlen($secret))->toBeGreaterThan(15);
 });
 
-it('generates an inline SVG QR (renderable in a Blade view)', function (): void {
+it('generates an inline QR (renderable as <img src> or raw SVG in a Blade view)', function (): void {
+    // BaconQrCode (under Google2FAQRCode) picks its renderer at runtime based
+    // on which PHP image extensions are loaded — local dev typically gets raw
+    // SVG markup; CI with `gd` gets a base64 PNG data URL. Both are equally
+    // valid for `<x-image>` / `<img src="...">` embedding, so assert structure
+    // (a non-trivial blob that's one of the two shapes) rather than format.
     $secret = $this->service->generateSecret();
     $qr = $this->service->generateQrCode($this->user, $secret);
 
     expect($qr)->toBeString();
-    expect($qr)->toContain('<svg');
-    expect($qr)->toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(strlen($qr))->toBeGreaterThan(100);
+    expect($qr)->toMatch('/<svg|data:image\/[a-z+]+;base64,/');
 });
 
 it('verifies a TOTP code computed from the same secret', function (): void {

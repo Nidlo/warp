@@ -1,7 +1,8 @@
 # =============================================================================
-# StitchHub Backend — CI Pipeline
+# Nidlo Backend (warp) — CI Pipeline
 # =============================================================================
-# Runs on every push and PR to main/staging.
+# Runs on every push to dev-snad / development / staging / production
+# and PRs into development / staging / production.
 # Tests + Lint + Static Analysis.
 # =============================================================================
 
@@ -9,9 +10,17 @@ name: CI
 
 on:
   push:
-    branches: [main, staging]
+    branches: [dev-snad, development, staging, production]
   pull_request:
-    branches: [main, staging]
+    branches: [development, staging, production]
+  workflow_call:
+
+# One run per workflow per branch. Cancel an older in-progress run if a
+# new push lands — except on production, where we let runs finish so a
+# late deploy doesn't get killed mid-way.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/production' }}
 
 jobs:
   test:
@@ -49,7 +58,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -68,19 +77,8 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
 
-      - name: Copy environment file
-        run: cp .env.example .env.testing
-
-      - name: Configure testing environment
-        run: |
-          sed -i 's/DB_HOST=.*/DB_HOST=127.0.0.1/' .env.testing
-          sed -i 's/DB_PORT=.*/DB_PORT=5432/' .env.testing
-          sed -i 's/DB_DATABASE=.*/DB_DATABASE=stitchhub_testing/' .env.testing
-          sed -i 's/DB_USERNAME=.*/DB_USERNAME=stitchhub/' .env.testing
-          sed -i 's/DB_PASSWORD=.*/DB_PASSWORD=secret/' .env.testing
-          sed -i 's/REDIS_HOST=.*/REDIS_HOST=127.0.0.1/' .env.testing
-          sed -i 's/CACHE_STORE=.*/CACHE_STORE=redis/' .env.testing
-          sed -i 's/QUEUE_CONNECTION=.*/QUEUE_CONNECTION=sync/' .env.testing
+      - name: Copy testing environment
+        run: cp .env.testing.example .env.testing
 
       - name: Generate application key
         run: php artisan key:generate --env=testing
@@ -100,7 +98,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
