@@ -22,6 +22,10 @@ PHP_VERSION  := 8.4
 APP_DIR      := /var/www/stitchhub/backend
 APP_USER     := www-data
 
+# Env-derived bits. Read from .env so deploy commands target the right
+# supervisor program / queue / etc. per environment.
+APP_ENV      ?= $(shell grep -E '^APP_ENV=' .env 2>/dev/null | cut -d= -f2 | tr -d '"' | head -1)
+
 # =============================================================================
 # SETUP — First-Time Local Installation
 # =============================================================================
@@ -203,7 +207,10 @@ deploy: ## Deploy code update to server (fetch + reset + migrate + restart)
 	php artisan lighthouse:clear-cache 2>/dev/null || true
 	php artisan event:cache 2>/dev/null || true
 	php artisan queue:restart
-	sudo supervisorctl restart nidlo-reverb
+	# Per-env supervisor program (nidlo-reverb-production / nidlo-reverb-staging).
+	# APP_ENV is read from .env at the top of this Makefile; each checkout has
+	# its own .env so each environment restarts ITS reverb only.
+	sudo supervisorctl restart nidlo-reverb-$(APP_ENV)
 	@echo ""
 	@echo "  Deployment complete!"
 	@echo "  Verify: sudo supervisorctl status"
