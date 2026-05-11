@@ -18,7 +18,7 @@ final readonly class MyStyleProfile
         $user = auth()->user();
 
         $profile = $user->style_profile;
-        if (! is_array($profile) || empty($profile)) {
+        if (! is_array($profile) || $profile === []) {
             return null;
         }
 
