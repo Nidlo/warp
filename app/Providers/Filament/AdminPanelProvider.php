@@ -17,7 +17,6 @@ use App\Filament\Widgets\ScheduleMonitorWidget;
 use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
-use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\ForceAdminReauth;
 use App\Http\Middleware\RedirectImpersonatedFromAdmin;
 use Filament\Http\Middleware\Authenticate;
@@ -30,6 +29,7 @@ use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\MaxWidth;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -122,15 +122,35 @@ class AdminPanelProvider extends PanelProvider
                 // built-in via Filament's Login::authenticate -> rateLimit(5))
                 'throttle:admin-panel',
             ])
+            ->renderHook(
+                PanelsRenderHook::BODY_START,
+                // QA-AD-AUTH-004 (rev) — soft banner shown only when the
+                // current admin has NO second factor enabled. Pre-check
+                // auth state in the closure so a banner that isn't going
+                // to show doesn't even compile a view (and so the closure
+                // doesn't touch session / Blade::render on EVERY panel
+                // response in a way that confused CSRF earlier).
+                function (): string {
+                    $admin = auth()->user();
+                    if (! ($admin instanceof \App\Models\User)) {
+                        return '';
+                    }
+                    if ($admin->hasAnyAdminSecondFactor()) {
+                        return '';
+                    }
+
+                    return view('filament.partials.second-factor-banner')->render();
+                },
+            )
             ->authMiddleware([
                 Authenticate::class,
-                // QA-AD-AUTH-004: enforce 2FA for super-admin + finance only;
-                // support + moderator see the userMenuItem link but aren't
-                // gated. Runs after Authenticate so $request->user() is set.
-                EnforceTwoFactor::class,
+                // QA-AD-AUTH-004 (rev): the old EnforceTwoFactor middleware
+                // hard-bounced super-admin/finance to /admin/profile/2fa
+                // until they enrolled. The policy is now soft — admin
+                // chooses TOTP / Email OTP / SMS OTP at login (cascade
+                // priority). Banner via renderHook below nudges those
+                // with zero methods, but never blocks the panel.
                 // QA-AD-AUTH-008: 30-min idle timeout, admin-panel-only.
-                // Runs last so the activity stamp is only written for
-                // requests that have passed all earlier auth gates.
                 ForceAdminReauth::class,
             ]);
     }
