@@ -394,6 +394,86 @@ su - deploy -c 'sudo -n /usr/bin/systemctl reload nginx && echo OK'
 
 > **Pitfall #9:** use the full path `/usr/bin/systemctl`. `/bin/systemctl` looks correct but sudoers does literal matching — these are NOT interchangeable even though `/bin` is a symlink to `/usr/bin`.
 
+### A.11 — Generate Reverb keys + patch `.env`
+
+Reverb authenticates WebSocket handshakes against three values: `APP_ID`, `APP_KEY`, `APP_SECRET`. Without them set, every browser WSS connect attempt is rejected and chat / order-status / payment-status broadcasts go nowhere.
+
+```bash
+# Generate one set of keys (cryptographically random)
+echo "REVERB_APP_ID=$(od -An -N4 -tu4 < /dev/urandom | tr -d ' ' | cut -c1-8)"
+echo "REVERB_APP_KEY=$(openssl rand -hex 16)"
+echo "REVERB_APP_SECRET=$(openssl rand -hex 32)"
+```
+
+Patch warp's `.env` with the three values, plus the **public-facing** Reverb host / port / scheme (these are what the frontend sees — not the internal bind address):
+
+```bash
+# Replace <ID> / <KEY> / <SECRET> with the values you just generated.
+# Replace <DOMAIN> with the public hostname for this env (api.nidlo.app
+# for production, api.staging.nidlo.app for staging).
+sed -i 's|^REVERB_APP_ID=.*|REVERB_APP_ID=<ID>|'         /var/www/nidlo/warp-production/.env
+sed -i 's|^REVERB_APP_KEY=.*|REVERB_APP_KEY=<KEY>|'      /var/www/nidlo/warp-production/.env
+sed -i 's|^REVERB_APP_SECRET=.*|REVERB_APP_SECRET=<SECRET>|' /var/www/nidlo/warp-production/.env
+sed -i 's|^REVERB_HOST=.*|REVERB_HOST=<DOMAIN>|'         /var/www/nidlo/warp-production/.env
+sed -i 's|^REVERB_PORT=.*|REVERB_PORT=443|'              /var/www/nidlo/warp-production/.env
+sed -i 's|^REVERB_SCHEME=.*|REVERB_SCHEME=https|'        /var/www/nidlo/warp-production/.env
+
+# Re-cache + restart Reverb so it picks up the new keys
+su - deploy -c 'cd /var/www/nidlo/warp-production && php artisan config:cache'
+supervisorctl restart nidlo-reverb-production
+```
+
+> **Three pairs that confuse people.** `REVERB_HOST/PORT/SCHEME` are frontend-visible (port 443, public hostname). `REVERB_SERVER_HOST/PORT` are where Reverb itself binds (`127.0.0.1:6001` — nginx proxies to it). `REVERB_APP_KEY` is public (frontend sends it in the WSS handshake); `REVERB_APP_SECRET` is server-only and must never appear in any Vercel env or browser bundle. See pitfall #5.
+
+### A.12 — Add WSS proxy in nginx
+
+Browsers can't talk to internal `127.0.0.1:6001` directly — they connect over TLS to `wss://<DOMAIN>/app/<KEY>`, and nginx upgrades + proxies the connection through to Reverb. Two location blocks per env: `/app/` for the WebSocket itself, `/apps/` for warp's "trigger broadcast" HTTP calls.
+
+```bash
+# Per-env snippet — change the upstream port for staging (6002 instead of 6001)
+cat > /etc/nginx/snippets/reverb-production.conf <<'NGINX'
+location /app/ {
+    proxy_pass http://127.0.0.1:6001;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 86400;
+}
+location /apps/ {
+    proxy_pass http://127.0.0.1:6001;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+NGINX
+
+# Insert the include into the vhost (idempotent: grep-guarded)
+grep -q 'snippets/reverb-production.conf' /etc/nginx/sites-available/warp-production \
+  || sed -i '/^    location \/ {/i \    include snippets/reverb-production.conf;\n' /etc/nginx/sites-available/warp-production
+
+nginx -t && systemctl reload nginx
+```
+
+### A.13 — Verify the WSS handshake
+
+```bash
+APP_KEY="<the-REVERB_APP_KEY-you-set>"
+curl -sv -X GET \
+  -H "Connection: Upgrade" \
+  -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" \
+  -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  --max-time 3 \
+  "https://<DOMAIN>/app/${APP_KEY}" 2>&1 | grep -E '^< HTTP'
+```
+
+Expect `< HTTP/1.1 101 Switching Protocols`. Any other response (especially 404, 502, 405) means either the snippet didn't include, Reverb isn't running, or the key in the URL doesn't match what's in the .env.
+
 ---
 
 ## 3. Phase B — Provision the fitscan server
