@@ -32,6 +32,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'first_name',
         'last_name',
         'other_names',
+        'height_cm',
         'password',
         'avatar_url',
         'avatar_public_id',
@@ -86,6 +87,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     {
         return [
             'is_verified' => 'boolean',
+            'height_cm' => 'integer',
             'location_lat' => 'decimal:8',
             'location_lng' => 'decimal:8',
             'email_verified_at' => 'datetime',

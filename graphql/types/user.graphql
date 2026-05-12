@@ -6,6 +6,8 @@ type User {
     lastName: String @rename(attribute: "last_name")
     otherNames: String @rename(attribute: "other_names")
     fullName: String @rename(attribute: "full_name")
+    "User-supplied height in cm. Captured on the first AI body scan and reused thereafter so the scan input can be left blank on repeat visits."
+    heightCm: Int @rename(attribute: "height_cm")
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
     countryCode: String @rename(attribute: "country_code")
