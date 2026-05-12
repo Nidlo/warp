@@ -16,12 +16,18 @@ use App\Models\SystemSetting;
  * Storage keys (in `system_settings`):
  *   fitscan.base_url        — string, defaults to config('services.fitscan.url')
  *   fitscan.admin_api_key   — string, defaults to config('services.fitscan.admin_api_key')
+ *   fitscan.tenant_api_key  — string, per-tenant `X-API-Key` for /api/v1/measure
+ *                              and other measurement endpoints. Admin endpoints
+ *                              use the admin key above instead. Defaults to
+ *                              config('services.fitscan.api_key') (FITSCAN_API_KEY).
  */
 class FitscanIntegrationSettings
 {
     private const SETTING_BASE_URL = 'fitscan.base_url';
 
     private const SETTING_ADMIN_API_KEY = 'fitscan.admin_api_key';
+
+    private const SETTING_TENANT_API_KEY = 'fitscan.tenant_api_key';
 
     public function baseUrl(): string
     {
@@ -44,6 +50,22 @@ class FitscanIntegrationSettings
     }
 
     /**
+     * Per-tenant Fitscan API key sent as `X-API-Key` on measurement endpoints
+     * (e.g. POST /api/v1/measure). Empty string when not configured — callers
+     * decide whether to make the request unauthenticated (e.g. local dev with
+     * `FITSCAN_REQUIRE_API_KEY=false`) or to surface a configuration error.
+     */
+    public function tenantApiKey(): string
+    {
+        $stored = SystemSetting::get(self::SETTING_TENANT_API_KEY);
+        if (is_string($stored) && $stored !== '') {
+            return $stored;
+        }
+
+        return (string) config('services.fitscan.api_key', '');
+    }
+
+    /**
      * True when both URL and key are populated (from either DB or env).
      * The Filament page uses this to render the "fully configured"
      * green check before letting the admin run a Test Connection.
@@ -62,6 +84,11 @@ class FitscanIntegrationSettings
     public function setAdminApiKey(string $key): void
     {
         SystemSetting::put(self::SETTING_ADMIN_API_KEY, trim($key));
+    }
+
+    public function setTenantApiKey(string $key): void
+    {
+        SystemSetting::put(self::SETTING_TENANT_API_KEY, trim($key));
     }
 
     /**
