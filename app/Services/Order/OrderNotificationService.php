@@ -30,7 +30,7 @@ class OrderNotificationService
 
         // SMS to client (existing behavior)
         if ($this->shouldNotify($order)) {
-            $message = "StitchHub: Your order for {$garmentType} has been created by {$designerName}. You'll receive updates as it progresses.";
+            $message = "Nidlo: Your order for {$garmentType} has been created by {$designerName}. You'll receive updates as it progresses.";
             $this->send($order, $message);
         }
 
@@ -58,10 +58,10 @@ class OrderNotificationService
         // SMS to client (existing behavior)
         if ($this->shouldNotify($order)) {
             $message = match ($newStatus) {
-                OrderStatus::FabricReady => 'StitchHub: Great news! The fabric for your order is ready. Production is starting soon.',
-                OrderStatus::Ready => 'StitchHub: Your order is ready for pickup! Contact your designer to arrange collection.',
-                OrderStatus::Delivered => 'StitchHub: Your order has been delivered. Thank you for choosing StitchHub!',
-                OrderStatus::Cancelled => 'StitchHub: Your order has been cancelled. Contact your designer for more details.',
+                OrderStatus::FabricReady => 'Nidlo: Great news! The fabric for your order is ready. Production is starting soon.',
+                OrderStatus::Ready => 'Nidlo: Your order is ready for pickup! Contact your designer to arrange collection.',
+                OrderStatus::Delivered => 'Nidlo: Your order has been delivered. Thank you for choosing Nidlo!',
+                OrderStatus::Cancelled => 'Nidlo: Your order has been cancelled. Contact your designer for more details.',
                 default => null,
             };
 
@@ -108,7 +108,7 @@ class OrderNotificationService
 
         if ($isDesignerEdit && $this->shouldNotify($order)) {
             // Notify client
-            $message = "StitchHub: Your order has been updated. Changes: {$summary}.";
+            $message = "Nidlo: Your order has been updated. Changes: {$summary}.";
             $this->send($order, $message);
         } elseif (! $isDesignerEdit) {
             // Notify designer
@@ -116,7 +116,7 @@ class OrderNotificationService
             $designerPhone = $order->designer?->phone;
             if ($designerPhone !== null && $designerPhone !== '') {
                 $clientName = $order->client_name ?? $editedBy->full_name ?? 'your client';
-                $message = "StitchHub: {$clientName} updated their order. Changes: {$summary}.";
+                $message = "Nidlo: {$clientName} updated their order. Changes: {$summary}.";
                 try {
                     $this->sms->send($designerPhone, $message);
                 } catch (\Throwable $e) {
