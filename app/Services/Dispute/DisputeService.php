@@ -176,6 +176,7 @@ class DisputeService
                     title: $title,
                     body: $body,
                     data: $data,
+                    actionUrl: "/orders/{$order->id}",
                 );
             } catch (Throwable $e) {
                 Log::warning('DisputeResolved notification failed', [
