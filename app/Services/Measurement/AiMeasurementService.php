@@ -86,20 +86,74 @@ class AiMeasurementService
         ?float $heightCm = null,
         ?string $subjectId = null,
     ): array {
+        return $this->doExtract(
+            frontImagePath: $frontImage->getRealPath(),
+            frontImageName: $frontImage->getClientOriginalName(),
+            heightCm: $heightCm,
+            subjectId: $subjectId,
+            persistPhotoFrom: $frontImage,
+        );
+    }
+
+    /**
+     * Path-based variant for the queued `RunAiMeasurementScan` job. The job
+     * deserialises from the queue with no `UploadedFile` available — only
+     * the persisted on-disk path. Behaviour is identical to
+     * `extractMeasurements()` except `MeasurementPhotoStorage` isn't invoked
+     * (the scan-job already owns the image; the saved measurement record
+     * will store its own copy from the user's review-step submission).
+     *
+     * @return array{
+     *     success: bool,
+     *     data?: array<string, array<string, float|null>>,
+     *     landmarks?: array<string, array<string, float>>|null,
+     *     photo_url?: ?string,
+     *     photo_public_id?: ?string,
+     *     photo_disk?: ?string,
+     *     degraded_modes?: list<string>,
+     *     error?: string
+     * }
+     */
+    public function extractMeasurementsFromPath(
+        string $frontImagePath,
+        ?string $sideImagePath = null,
+        ?float $heightCm = null,
+        ?string $subjectId = null,
+    ): array {
+        return $this->doExtract(
+            frontImagePath: $frontImagePath,
+            frontImageName: basename($frontImagePath),
+            heightCm: $heightCm,
+            subjectId: $subjectId,
+            persistPhotoFrom: null,
+        );
+    }
+
+    /**
+     * Shared HTTP-to-Fitscan flow. Stream the upload via fopen() rather
+     * than getContent() — `getContent()` pulls the whole file (up to 10MB
+     * per MediaValidator cap) into PHP memory, then Guzzle copies it
+     * again into its own buffer. fopen + 'rb' hands Guzzle a stream
+     * resource so bytes flow chunked to Fitscan. (BE-NIDLO-MEAS-03 / BE-M4)
+     *
+     * @return array<string, mixed>
+     */
+    private function doExtract(
+        string $frontImagePath,
+        string $frontImageName,
+        ?float $heightCm,
+        ?string $subjectId,
+        ?UploadedFile $persistPhotoFrom,
+    ): array {
         $url = $this->fitscan->baseUrl();
         if ($url === '') {
             $url = (string) config('services.fitscan.url', '');
         }
         $timeout = (int) config('services.fitscan.timeout', 30);
 
-        // Stream the upload via fopen() rather than getContent() — `getContent()`
-        // pulls the whole file (up to 10MB per MediaValidator cap) into PHP
-        // memory, then Guzzle copies it again into its own buffer. fopen + 'rb'
-        // hands Guzzle a stream resource so the bytes flow chunked to Fitscan.
-        // (BE-NIDLO-MEAS-03 / BE-M4)
         try {
             $request = Http::timeout($timeout)
-                ->attach('image', fopen($frontImage->getRealPath(), 'rb'), $frontImage->getClientOriginalName());
+                ->attach('image', fopen($frontImagePath, 'rb'), $frontImageName);
 
             $tenantKey = $this->fitscan->tenantApiKey();
             if ($tenantKey !== '') {
@@ -131,10 +185,13 @@ class AiMeasurementService
             $apiData = $response->json();
 
             // S2.5c — best-effort photo persistence on the configured disk.
-            // A failure logs but doesn't fail the whole extraction — the
-            // user can still save the measurement profile, just without
-            // the overlay-on-revisit.
-            $photo = $this->photoStorage->store($frontImage);
+            // Synchronous path persists from the UploadedFile here so the
+            // measurement record gets a stable URL; the queued path skips
+            // because the scan-job already owns the bytes and the saved
+            // measurement record handles its own persistence on review.
+            $photo = $persistPhotoFrom !== null
+                ? $this->photoStorage->store($persistPhotoFrom)
+                : [];
 
             return [
                 'success' => true,

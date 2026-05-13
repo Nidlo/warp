@@ -34,6 +34,8 @@ input CreateMeasurementInput {
     photoPublicId: String
     "Which storage disk wrote the asset — 'local', 'imagekit', or 's3'. Returned by `extractAiMeasurements`; pass through verbatim."
     photoDisk: String
+    "Designer-only: when present, the measurement is parked against this phone (E.164) for a walk-in client who doesn't yet have an account. AuthService::claimMeasurementsByPhone() rebinds the row to a user_id when they sign up with the matching phone. Throws if the caller isn't a designer."
+    pendingClientPhone: String
 }
 
 input UpdateMeasurementInput {
@@ -100,4 +102,20 @@ type ApplyRescanResult {
     deltas: [MeasurementFieldDelta!]!
     applied: [MeasurementFieldRef!]!
     rejected: [MeasurementFieldRef!]!
+}
+
+"Lifecycle of one AI body-scan attempt. The synchronous `extractAiMeasurements` mutation 504'd at the proxy whenever the Fitscan pipeline took more than ~60s (HMR2 with a cold SMPL load is routinely 30-90s). It's now a thin dispatcher that returns this row immediately with status='queued'; the FE polls `measurementScanJob(id)` (Sprint 33a) or subscribes to Reverb (Sprint 33b) for completion. `result` carries the same shape the old synchronous resolver returned — pass through to ManualForm on save."
+type MeasurementScanJob {
+    id: ID!
+    "queued | running | completed | failed | image_rejected"
+    status: String! @field(resolver: "App\\GraphQL\\Types\\MeasurementScanJobField@status")
+    "Populated only when status='completed'. Same shape as the old `ExtractAiMeasurementsResult` so the FE pipeline below the AiFlow stays unchanged."
+    result: ExtractAiMeasurementsResult @field(resolver: "App\\GraphQL\\Types\\MeasurementScanJobField@result")
+    "image_quality | upstream_unavailable | upstream_error | claude_failed | unknown. Drives the retry CTA copy on the FE."
+    errorCategory: String @rename(attribute: "error_category")
+    errorMessage: String @rename(attribute: "error_message")
+    startedAt: DateTime @rename(attribute: "started_at")
+    completedAt: DateTime @rename(attribute: "completed_at")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
 }

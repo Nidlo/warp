@@ -2,25 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Jobs\RunAiMeasurementScan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('local');
-
-    // Default Fitscan "happy path" stub — individual tests override when
-    // they care about request shape rather than response shape.
-    Http::fake([
-        '*/api/v1/measure' => Http::response([
-            'status' => 'success',
-            'waist_cm' => ['value_cm' => 82.3, 'confidence' => 0.9, 'source' => 'silhouette'],
-        ]),
-    ]);
+    // Sprint 33a: the mutation is now a dispatcher — fake the queue so
+    // tests don't actually call Fitscan.
+    Bus::fake();
 });
 
 /** Submit the multipart GraphQL mutation as a logged-in user. */
@@ -37,7 +32,8 @@ function postExtractAi(User $user, ?float $heightCm, ?UploadedFile $side = null)
         ] + ($heightCm === null ? [] : ['heightCm' => $heightCm]),
         'query' => 'mutation ExtractAiMeasurements($frontImage: Upload!, $sideImage: Upload, $heightCm: Float) {
             extractAiMeasurements(frontImage: $frontImage, sideImage: $sideImage, heightCm: $heightCm) {
-                data
+                id
+                status
             }
         }',
     ];
@@ -64,13 +60,11 @@ it('uses the supplied heightCm and persists it on the user', function () {
 
     $response->assertOk();
     expect($response->json('errors'))->toBeNull();
+    expect($response->json('data.extractAiMeasurements.status'))->toBe('queued');
 
     expect($user->fresh()->height_cm)->toBe(176); // rounded to whole cm
 
-    Http::assertSent(function ($request) {
-        return str_contains($request->body(), 'height_cm')
-            && str_contains($request->body(), '175.5');
-    });
+    Bus::assertDispatched(RunAiMeasurementScan::class);
 });
 
 it('falls back to the user stored height when the arg is omitted', function () {
@@ -80,11 +74,9 @@ it('falls back to the user stored height when the arg is omitted', function () {
 
     $response->assertOk();
     expect($response->json('errors'))->toBeNull();
+    expect($response->json('data.extractAiMeasurements.status'))->toBe('queued');
 
-    Http::assertSent(function ($request) {
-        return str_contains($request->body(), 'height_cm')
-            && str_contains($request->body(), '172');
-    });
+    Bus::assertDispatched(RunAiMeasurementScan::class);
 });
 
 it('errors with a friendly message when neither arg nor stored height exists', function () {
@@ -98,7 +90,7 @@ it('errors with a friendly message when neither arg nor stored height exists', f
     expect($errors[0]['extensions']['validation']['heightCm'][0])
         ->toContain('your height');
 
-    Http::assertNothingSent();
+    Bus::assertNotDispatched(RunAiMeasurementScan::class);
 });
 
 it('rejects heights outside the plausible 50-250 cm band', function () {
@@ -110,9 +102,9 @@ it('rejects heights outside the plausible 50-250 cm band', function () {
     expect($response->json('errors.0.extensions.validation.heightCm.0'))
         ->toContain('between 50 and 250');
 
-    // Out-of-range submission must not poison the stored value.
+    // Out-of-range submission must not poison the stored value or dispatch.
     expect($user->fresh()->height_cm)->toBeNull();
-    Http::assertNothingSent();
+    Bus::assertNotDispatched(RunAiMeasurementScan::class);
 });
 
 it('updates the stored height when the user corrects a previous value', function () {
@@ -124,12 +116,12 @@ it('updates the stored height when the user corrects a previous value', function
 });
 
 it('does not re-persist when the rounded supplied height matches the stored value', function () {
-    // Soft optimisation check — if the user re-types the same height, we
-    // should not bump updated_at via a no-op save.
+    // Soft optimisation: re-typing the same height should not bump
+    // updated_at via a no-op save.
     $user = User::factory()->client()->create(['height_cm' => 175]);
     $originalUpdatedAt = $user->updated_at;
 
-    sleep(1); // Force a clock tick so any save() would shift updated_at.
+    sleep(1); // force a clock tick so any save() would shift updated_at
 
     postExtractAi($user, heightCm: 175.0);
 

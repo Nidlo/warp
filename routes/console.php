@@ -47,3 +47,11 @@ Schedule::command('fitscan:purge-correction-exports --days=90')
     ->dailyAt('04:00')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/fitscan-export.log'));
+
+// Sweeps `measurement_scan_jobs` rows past their expires_at — failed
+// jobs keep their images 24h so users can retry; completed jobs flip
+// to 5-minute expiry once the FE has picked up the result. Daily at
+// 04:15 to avoid colliding with the correction-export sweep above.
+Schedule::command('scan-jobs:purge-expired')
+    ->dailyAt('04:15')
+    ->withoutOverlapping();

@@ -4,37 +4,49 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Jobs\RunAiMeasurementScan;
+use App\Models\MeasurementScanJob;
 use App\Models\User;
-use App\Services\Measurement\AiMeasurementService;
 use App\Services\Media\MediaValidator;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
+/**
+ * Sprint 33a — converts the scan from blocking to queued.
+ *
+ * Before: this resolver called `AiMeasurementService` directly and held
+ * the HTTP connection open for 30-90s while Fitscan ran. Caddy in front
+ * of valet 504'd at ~60s, so any HMR2-enabled scan dropped on the floor.
+ *
+ * Now: validate images → persist them on the local disk under
+ * `scan-jobs/{uuid}/` → create a `MeasurementScanJob` row → dispatch
+ * `RunAiMeasurementScan` to the queue → return the job row immediately
+ * so the FE can poll (or, in Sprint 33b, subscribe via Reverb).
+ *
+ * The persisted images double as the retry source — if the job fails,
+ * the FE can re-submit without re-prompting the user for the camera roll.
+ */
 final readonly class ExtractAiMeasurements
 {
-    /**
-     * Plausible adult-stature range, cm. Outside this band the scan output
-     * would be nonsense even if Fitscan accepted it — we'd rather fail
-     * here than persist garbage measurements + a wildly-wrong stored
-     * height on the user record.
-     */
+    /** Plausible adult-stature band; same as the old resolver. */
     private const HEIGHT_MIN_CM = 50;
 
     private const HEIGHT_MAX_CM = 250;
 
     public function __construct(
-        private AiMeasurementService $aiService,
         private MediaValidator $validator,
     ) {}
 
     /**
-     * @param  array{frontImage: \Illuminate\Http\UploadedFile, sideImage?: \Illuminate\Http\UploadedFile, heightCm?: float}  $args
-     * @return array<string, mixed>
+     * @param  array{frontImage: UploadedFile, sideImage?: UploadedFile, heightCm?: float}  $args
      */
-    public function __invoke(mixed $root, array $args): array
+    public function __invoke(mixed $root, array $args): MeasurementScanJob
     {
-        // Validate before paying the Fitscan inference cost — a hostile
-        // upload should bounce here, not after the model spins up.
+        // Validate before paying the persistence + queue cost. A hostile
+        // upload should bounce here, not after the worker spins up.
         $this->validator->validateImage($args['frontImage'], 'frontImage');
         if (isset($args['sideImage'])) {
             $this->validator->validateImage($args['sideImage'], 'sideImage');
@@ -45,43 +57,42 @@ final readonly class ExtractAiMeasurements
 
         $heightCm = $this->resolveHeightCm($args, $user);
 
-        $result = $this->aiService->extractMeasurements(
-            frontImage: $args['frontImage'],
-            sideImage: $args['sideImage'] ?? null,
-            heightCm: $heightCm,
-            // Opaque per-user token — Fitscan only uses it as the Claude
-            // validation consent + correlation id.
-            subjectId: (string) $user->id,
-        );
+        $jobId = (string) Str::uuid();
+        $disk = Storage::disk(MeasurementScanJob::STORAGE_DISK);
 
-        if (! $result['success']) {
-            throw ValidationException::withMessages([
-                'ai' => [$result['error']],
-            ]);
+        $frontPath = "scan-jobs/{$jobId}/front.".$this->safeExtension($args['frontImage']);
+        $disk->put($frontPath, file_get_contents($args['frontImage']->getRealPath()));
+
+        $sidePath = null;
+        if (isset($args['sideImage'])) {
+            $sidePath = "scan-jobs/{$jobId}/side.".$this->safeExtension($args['sideImage']);
+            $disk->put($sidePath, file_get_contents($args['sideImage']->getRealPath()));
         }
 
-        return [
-            'data' => $result['data'],
-            'landmarks' => $result['landmarks'] ?? null,
-            'photoUrl' => $result['photo_url'] ?? null,
-            'photoPublicId' => $result['photo_public_id'] ?? null,
-            'photoDisk' => $result['photo_disk'] ?? null,
-            'degradedModes' => $result['degraded_modes'] ?? [],
-        ];
+        $job = MeasurementScanJob::query()->create([
+            'id' => $jobId,
+            'user_id' => $user->id,
+            // Explicit so the fresh-from-create model has the attribute
+            // populated — Eloquent's create() doesn't apply DB defaults
+            // back onto the instance.
+            'status' => \App\Enums\ScanJobStatus::Queued,
+            'front_image_path' => $frontPath,
+            'side_image_path' => $sidePath,
+            'height_cm' => (int) round($heightCm),
+            // Retention window covers a leisurely retry; the worker bumps
+            // this down to 5 minutes once it stamps `completed`.
+            'expires_at' => now()->addHours(MeasurementScanJob::RETENTION_HOURS),
+        ]);
+
+        RunAiMeasurementScan::dispatch($job->id);
+
+        return $job;
     }
 
     /**
-     * Resolve the height to send to Fitscan, with a "ask once, remember
-     * forever" fallback to `users.height_cm`:
-     *
-     *   1. Arg supplied → range-validate → persist on the user (overrides
-     *      any stored value so users can correct an earlier mistake) → use.
-     *   2. Arg absent + user has a stored height → use that.
-     *   3. Neither → friendly validation error.
-     *
-     * Fitscan needs either height_cm or reference_object_cm; the current
-     * pipeline only ships the former, so requiring one of (arg, stored)
-     * is unavoidable.
+     * Same cascade as before, persisted on the user so repeat scans don't
+     * re-prompt. The actual height now lives on the job row too so a
+     * stored-but-corrected value flows through one consistent path.
      *
      * @param  array{heightCm?: float}  $args
      */
@@ -99,9 +110,6 @@ final readonly class ExtractAiMeasurements
                 ]);
             }
 
-            // Persist (rounded to whole cm — the user record uses
-            // unsigned smallint). Update unconditionally so a corrected
-            // height supersedes the previous stored value.
             $rounded = (int) round($height);
             if ($user->height_cm !== $rounded) {
                 $user->forceFill(['height_cm' => $rounded])->save();
@@ -117,5 +125,16 @@ final readonly class ExtractAiMeasurements
         throw ValidationException::withMessages([
             'heightCm' => ['Please enter your height in cm so we can scale the measurements. We\'ll remember it for next time.'],
         ]);
+    }
+
+    private function safeExtension(UploadedFile $file): string
+    {
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+
+        // Allowlist — anything weirder gets normalised to .jpg so the disk
+        // path never carries attacker-controlled extensions.
+        return in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)
+            ? $ext
+            : 'jpg';
     }
 }

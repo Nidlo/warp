@@ -19,8 +19,8 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SetDefaultMeasurement")
 
-    "Extract measurements from photos using the AI service. `landmarks` is populated when the upstream service returns MediaPipe coordinates (Fitscan); null on the legacy Flask path. Coordinates are normalised 0-1."
-    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): ExtractAiMeasurementsResult!
+    "Queue an AI body-scan. Synchronous up through Sprint 32; async from Sprint 33a because the Fitscan pipeline (HMR2 + Claude validation) routinely exceeded the proxy's 60s timeout. Returns a `MeasurementScanJob` immediately — the FE polls `measurementScanJob(id)` for completion (or, from Sprint 33b, subscribes via Reverb)."
+    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): MeasurementScanJob!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ExtractAiMeasurements")
 
