@@ -143,6 +143,26 @@ class AiMeasurementService
         bool $useEstimatedHeight = false,
         ?string $subjectId = null,
     ): array {
+        // Sprint 36 — persist on the queued path too. The previous
+        // contract assumed the FE would re-upload on save, but the
+        // async polling flow discards the original File reference long
+        // before the user clicks "Save", so photo_url was always null
+        // in the response and the saved Measurement row had no photo
+        // to overlay landmarks on at review-time. Wrap the on-disk
+        // path in a SymfonyUploadedFile (test=true bypasses the
+        // is_uploaded_file() safety check) so the existing
+        // MeasurementPhotoStorage contract still holds. Falls back to
+        // null if the path vanished between queue and run.
+        $persist = is_file($frontImagePath)
+            ? new UploadedFile(
+                $frontImagePath,
+                basename($frontImagePath),
+                mime_content_type($frontImagePath) ?: null,
+                null,
+                true,
+            )
+            : null;
+
         return $this->doExtract(
             frontImagePath: $frontImagePath,
             frontImageName: basename($frontImagePath),
@@ -152,7 +172,7 @@ class AiMeasurementService
             referenceObjectCm: $referenceObjectCm,
             useEstimatedHeight: $useEstimatedHeight,
             subjectId: $subjectId,
-            persistPhotoFrom: null,
+            persistPhotoFrom: $persist,
         );
     }
 

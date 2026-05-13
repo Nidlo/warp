@@ -22,7 +22,16 @@ return [
     |                resolver returns a short-lived signed URL each read.
     |
     */
-    'photo_disk' => env('MEASUREMENTS_PHOTO_DISK', 'local'),
+    // Sprint 36 — when MEASUREMENTS_PHOTO_DISK is set, that wins.
+    // Otherwise we auto-detect: if ImageKit credentials are configured
+    // (production + staging are), upload there so the FE gets a stable
+    // CDN URL the LandmarkOverlay can render on review. Falls back to
+    // local on dev machines that haven't set up ImageKit yet. Set
+    // MEASUREMENTS_PHOTO_DISK=local explicitly to opt out.
+    'photo_disk' => env(
+        'MEASUREMENTS_PHOTO_DISK',
+        env('IMAGEKIT_URL_ENDPOINT') ? 'imagekit' : 'local',
+    ),
 
     /*
     | Lifetime (in minutes) of the signed URL the GraphQL resolver returns
