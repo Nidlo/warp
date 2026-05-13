@@ -38,4 +38,9 @@ extend type Mutation {
     acceptUpdatedTerms: User!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\AcceptUpdatedTerms")
+
+    "Record the outcome of a feature walk-through tour so it doesn't replay. `tour` is an opaque string (e.g. 'home', 'newOrder'); `outcome` is 'completed' or 'skipped'."
+    markTourCompleted(tour: String!, outcome: String!): User!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\MarkTourCompleted")
 }

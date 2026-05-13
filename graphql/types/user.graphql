@@ -23,6 +23,8 @@ type User {
     lastActiveAt: DateTime @rename(attribute: "last_active_at")
     termsAcceptedAt: DateTime @rename(attribute: "terms_accepted_at")
     termsAcceptedVersion: String @rename(attribute: "terms_accepted_version")
+    "Per-user record of feature walk-through tours seen. Keys are tour IDs, values are 'completed' or 'skipped'. Missing keys mean the tour hasn't fired."
+    tourProgress: JSON @rename(attribute: "tour_progress")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     designerProfile: DesignerProfile @hasOne
