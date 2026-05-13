@@ -18,7 +18,7 @@ final readonly class UpdateOrderStatus
     ) {}
 
     /**
-     * @param  array{input: array{orderId: string, status: string, notes?: string, photos?: \Illuminate\Http\UploadedFile[]}}  $args
+     * @param  array{input: array{orderId: string, status: string, notes?: string, photos?: \Illuminate\Http\UploadedFile[], acceptUnpaidDeposit?: bool}}  $args
      */
     public function __invoke(mixed $root, array $args): Order
     {
@@ -45,6 +45,7 @@ final readonly class UpdateOrderStatus
             newStatus: $newStatus,
             notes: $input['notes'] ?? null,
             photoFiles: $input['photos'] ?? null,
+            acceptUnpaidDeposit: $input['acceptUnpaidDeposit'] ?? false,
         );
     }
 }
