@@ -36,6 +36,7 @@ class MeasurementScanJobFactory extends Factory
             'front_image_path' => "scan-jobs/{$id}/front.jpg",
             'side_image_path' => null,
             'height_cm' => 170,
+            'reference_object_cm' => null,
             'result_data' => null,
             'error_category' => null,
             'error_message' => null,

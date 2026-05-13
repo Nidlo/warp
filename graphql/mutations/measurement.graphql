@@ -19,8 +19,8 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SetDefaultMeasurement")
 
-    "Queue an AI body-scan. Synchronous up through Sprint 32; async from Sprint 33a because the Fitscan pipeline (HMR2 + Claude validation) routinely exceeded the proxy's 60s timeout. Returns a `MeasurementScanJob` immediately — the FE polls `measurementScanJob(id)` for completion (or, from Sprint 33b, subscribes via Reverb)."
-    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float): MeasurementScanJob!
+    "Queue an AI body-scan. Synchronous up through Sprint 32; async from Sprint 33a because the Fitscan pipeline (HMR2 + Claude validation) routinely exceeded the proxy's 60s timeout. Returns a `MeasurementScanJob` immediately — the FE polls `measurementScanJob(id)` for completion (or, from Sprint 33b, subscribes via Reverb). `referenceObjectCm` (Sprint 34 Phase D): when the user holds a known-size object (credit card ≈ 8.56cm, A4 = 21cm) visibly in the photo, Fitscan calibrates pixel-to-cm directly from it — eliminates height-input typos."
+    extractAiMeasurements(frontImage: Upload!, sideImage: Upload, heightCm: Float, referenceObjectCm: Float): MeasurementScanJob!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ExtractAiMeasurements")
 

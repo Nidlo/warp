@@ -41,7 +41,7 @@ final readonly class ExtractAiMeasurements
     ) {}
 
     /**
-     * @param  array{frontImage: UploadedFile, sideImage?: UploadedFile, heightCm?: float}  $args
+     * @param  array{frontImage: UploadedFile, sideImage?: UploadedFile, heightCm?: float, referenceObjectCm?: float}  $args
      */
     public function __invoke(mixed $root, array $args): MeasurementScanJob
     {
@@ -56,6 +56,25 @@ final readonly class ExtractAiMeasurements
         $user = Auth::user();
 
         $heightCm = $this->resolveHeightCm($args, $user);
+
+        // Sprint 34 Phase D — optional reference-object size in cm. When
+        // the user holds a known-size object visibly in the photo (credit
+        // card ≈ 8.56 cm, A4 = 21 cm), Fitscan calibrates pixel-to-cm
+        // directly from it instead of relying on the user-typed height.
+        // Eliminates the "I typed 170 but I'm actually 177" 4% scale tax
+        // on every other measurement.
+        $referenceObjectCm = null;
+        if (isset($args['referenceObjectCm'])) {
+            $ref = (float) $args['referenceObjectCm'];
+            // Plausible reference objects span credit card (≈8.5cm) to A2
+            // sheet (≈59cm); reject anything outside a sane band.
+            if ($ref < 1.0 || $ref > 100.0) {
+                throw ValidationException::withMessages([
+                    'referenceObjectCm' => ['Reference object size must be between 1 and 100 cm.'],
+                ]);
+            }
+            $referenceObjectCm = $ref;
+        }
 
         $jobId = (string) Str::uuid();
         $disk = Storage::disk(MeasurementScanJob::STORAGE_DISK);
@@ -79,6 +98,7 @@ final readonly class ExtractAiMeasurements
             'front_image_path' => $frontPath,
             'side_image_path' => $sidePath,
             'height_cm' => (int) round($heightCm),
+            'reference_object_cm' => $referenceObjectCm,
             // Retention window covers a leisurely retry; the worker bumps
             // this down to 5 minutes once it stamps `completed`.
             'expires_at' => now()->addHours(MeasurementScanJob::RETENTION_HOURS),

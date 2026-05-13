@@ -66,6 +66,9 @@ class RunAiMeasurementScan implements ShouldQueue
                 frontImagePath: $frontFullPath,
                 sideImagePath: $sideFullPath,
                 heightCm: $job->height_cm !== null ? (float) $job->height_cm : null,
+                referenceObjectCm: $job->reference_object_cm !== null
+                    ? (float) $job->reference_object_cm
+                    : null,
                 subjectId: (string) $job->user_id,
             );
 
