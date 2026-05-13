@@ -94,6 +94,8 @@ class AiMeasurementService
         return $this->doExtract(
             frontImagePath: $frontImage->getRealPath(),
             frontImageName: $frontImage->getClientOriginalName(),
+            sideImagePath: $sideImage?->getRealPath(),
+            sideImageName: $sideImage?->getClientOriginalName(),
             heightCm: $heightCm,
             subjectId: $subjectId,
             persistPhotoFrom: $frontImage,
@@ -128,6 +130,8 @@ class AiMeasurementService
         return $this->doExtract(
             frontImagePath: $frontImagePath,
             frontImageName: basename($frontImagePath),
+            sideImagePath: $sideImagePath,
+            sideImageName: $sideImagePath !== null ? basename($sideImagePath) : null,
             heightCm: $heightCm,
             subjectId: $subjectId,
             persistPhotoFrom: null,
@@ -146,6 +150,8 @@ class AiMeasurementService
     private function doExtract(
         string $frontImagePath,
         string $frontImageName,
+        ?string $sideImagePath,
+        ?string $sideImageName,
         ?float $heightCm,
         ?string $subjectId,
         ?UploadedFile $persistPhotoFrom,
@@ -159,6 +165,18 @@ class AiMeasurementService
         try {
             $request = Http::timeout($timeout)
                 ->attach('image', fopen($frontImagePath, 'rb'), $frontImageName);
+
+            // Sprint 34 Phase B — forward the side photo to Fitscan as the
+            // `side_image` part. Fitscan reads body DEPTH from its
+            // silhouette instead of guessing depth = width × 0.6 — the
+            // single biggest accuracy improvement for circumferences.
+            if ($sideImagePath !== null && $sideImageName !== null) {
+                $request = $request->attach(
+                    'side_image',
+                    fopen($sideImagePath, 'rb'),
+                    $sideImageName,
+                );
+            }
 
             $tenantKey = $this->fitscan->tenantApiKey();
             if ($tenantKey !== '') {
