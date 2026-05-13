@@ -15,10 +15,54 @@ return [
     |
     */
 
+    // Sprint 36 — booth coverage. Adds 8 body fields the Ghana
+    // ladies-measurement-booth lists (Across Back/Chest, Nipple to
+    // Nipple, Hip Depth, Shoulder to Nipple/Underbust/Hip, Around Arm
+    // 3/4), plus a new `garments` section for style-choice lengths
+    // (Blouse, Kaba, Skirt, Slit, Dress, Cape) that the AI never
+    // estimates — those are designer/customer inputs only.
     'measurement_fields' => [
-        'upper_body' => ['shoulder', 'bust', 'underbust', 'waist', 'neck', 'arm_length', 'bicep', 'wrist', 'back_length'],
-        'lower_body' => ['hips', 'thigh', 'inseam', 'outseam', 'knee', 'ankle'],
-        'vertical' => ['full_height', 'shoulder_to_waist', 'waist_to_knee', 'waist_to_floor'],
+        'upper_body' => [
+            'shoulder',
+            'bust',
+            'underbust',
+            'waist',
+            'neck',
+            'across_back',
+            'across_chest',
+            'nipple_to_nipple',
+            'arm_length',
+            'bicep',
+            'around_arm_3_4',
+            'wrist',
+            'back_length',
+        ],
+        'lower_body' => [
+            'hips',
+            'hip_depth',
+            'thigh',
+            'inseam',
+            'outseam',
+            'knee',
+            'ankle',
+        ],
+        'vertical' => [
+            'full_height',
+            'shoulder_to_nipple',
+            'shoulder_to_underbust',
+            'shoulder_to_waist',
+            'shoulder_to_hip',
+            'waist_to_knee',
+            'waist_to_floor',
+        ],
+        'garments' => [
+            'blouse_length',
+            'kaba_length',
+            'skirt_length',
+            'slit_length',
+            'dress_length',
+            'cape',
+        ],
     ],
 
     /*
