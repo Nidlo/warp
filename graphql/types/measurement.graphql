@@ -42,6 +42,8 @@ input UpdateMeasurementInput {
     label: String
     unit: String
     data: JSON
+    "User-corrected MediaPipe landmark coordinates. Optional — when present, replaces the row's existing `landmarks_normalized` so the LandmarkOverlay shows the new dot positions on revisit. Same shape as `CreateMeasurementInput.landmarks`."
+    landmarks: JSON
 }
 
 "One row of per-measurement history. Captured every time the canonical `data_mm` payload meaningfully changes."

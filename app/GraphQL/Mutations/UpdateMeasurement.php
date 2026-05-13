@@ -16,7 +16,7 @@ final readonly class UpdateMeasurement
     ) {}
 
     /**
-     * @param  array{id: string, input: array{label?: string, unit?: string, data?: array}}  $args
+     * @param  array{id: string, input: array{label?: string, unit?: string, data?: array, landmarks?: array<string, array{x: float, y: float, visibility: float}>}}  $args
      */
     public function __invoke(mixed $root, array $args): Measurement
     {

@@ -304,6 +304,18 @@ class MeasurementService
             $this->validateUnit($attributes['unit']);
         }
 
+        // Sprint 36 — accept landmark edits on update. The user can drag
+        // dots on the LandmarkOverlay in the edit view; the new positions
+        // replace `landmarks_normalized` so the next revisit renders the
+        // overlay at the corrected coordinates. A null landmarks payload
+        // here means "no change", NOT "clear the column" — passing null
+        // would orphan the photo overlay on existing rows.
+        if (array_key_exists('landmarks', $attributes)
+            && is_array($attributes['landmarks'])
+        ) {
+            $changes['landmarks_normalized'] = $attributes['landmarks'];
+        }
+
         // Only re-derive data_mm when actual values arrive. A unit-only
         // patch with no new data is a no-op since storage is already mm
         // and no values changed.
