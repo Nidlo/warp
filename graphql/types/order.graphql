@@ -28,7 +28,10 @@ type OrderType {
     designer: User! @belongsTo(relation: "designer")
     measurement: MeasurementType @belongsTo
     updates: [OrderUpdateType!]! @hasMany
-    materials: [OrderMaterialType!]! @hasMany
+    "Cost-book entries (formerly `materials`)."
+    items: [OrderItemType!]! @hasMany
+    "Deprecated alias for `items` — kept for one release."
+    materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.")
     garmentEases: [OrderGarmentEaseType!]! @hasMany(relation: "garmentEases")
     conversation: ConversationType @hasOne
     payments: [PaymentType!]! @hasMany
@@ -49,10 +52,21 @@ type OrderUpdateType {
     createdAt: DateTime! @rename(attribute: "created_at")
 }
 
-type OrderMaterialType {
+"One ad-hoc detail pair on a cost-book item (e.g. {label: 'Supplier', value: 'Makola Market'})."
+type OrderItemMetadata {
+    label: String!
+    value: String!
+}
+
+"Cost-book entry on an order. Generalised from the legacy material concept."
+type OrderItemType {
     id: ID!
     orderId: ID! @rename(attribute: "order_id")
+    itemType: String! @rename(attribute: "item_type")
     name: String!
+    description: String
+    "Free-form list of {label, value} detail pairs. Max 10 entries per item."
+    metadata: [OrderItemMetadata!]
     unitCost: Int! @rename(attribute: "unit_cost")
     quantity: Int!
     totalCost: Int! @rename(attribute: "total_cost")
@@ -86,11 +100,16 @@ input SetOrderGarmentEaseInput {
 }
 
 type ProfitSummary {
-    totalMaterialCost: Int!
+    "Sum of unit_cost × quantity across all items on the order."
+    totalItemCost: Int!
+    "Deprecated alias for totalItemCost — kept for one release."
+    totalMaterialCost: Int! @deprecated(reason: "Use totalItemCost.")
     confirmedPrice: Int!
     profit: Int!
     marginPercent: Float!
-    materialCount: Int!
+    itemCount: Int!
+    "Deprecated alias for itemCount — kept for one release."
+    materialCount: Int! @deprecated(reason: "Use itemCount.")
     purchasedCount: Int!
 }
 
@@ -122,8 +141,29 @@ input UpdateOrderStatusInput {
     status: String!
     notes: String
     photos: [Upload!]
+    "Designer acknowledges that the deposit has not been recorded but still wants to advance the order (e.g. paid offline, extending credit). When false (default) and a deposit is required, the mutation returns a DEPOSIT_NOT_PAID error the client surfaces as a confirmation dialog."
+    acceptUnpaidDeposit: Boolean = false
 }
 
+"One ad-hoc detail pair when adding/updating a cost-book item."
+input OrderItemMetadataInput {
+    label: String!
+    value: String!
+}
+
+input AddItemInput {
+    orderId: ID!
+    "Slug of a blueprint_options.item_type row (e.g. material, tool, machine, service, other). Defaults to 'material' when omitted."
+    itemType: String
+    name: String!
+    description: String
+    "Free-form detail pairs. Max 10 entries; label max 60 chars, value max 200 chars."
+    metadata: [OrderItemMetadataInput!]
+    unitCost: Int!
+    quantity: Int = 1
+}
+
+"Deprecated — use AddItemInput. Kept for one release so legacy callers still compile."
 input AddMaterialInput {
     orderId: ID!
     name: String!

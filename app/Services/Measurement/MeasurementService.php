@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MeasurementService
@@ -124,6 +125,141 @@ class MeasurementService
 
             return $measurement;
         });
+    }
+
+    /**
+     * Create a measurement parked against a walk-in client's phone, before
+     * they have a user account. AuthService::claimMeasurementsByPhone() at
+     * signup rebinds these rows to the new user_id and clears the phone.
+     *
+     * Mirrors create() but with no user-scoped profile-limit (capped per
+     * phone instead), is_default=false (a pending row isn't "owned" yet),
+     * and no User::measurements() count check. AI baseline + snapshot
+     * recording are preserved identically.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, array<string, float>>|null  $landmarks
+     */
+    public function createForPendingClient(
+        string $pendingClientPhone,
+        string $label,
+        string $unit,
+        array $data,
+        string $source = 'manual',
+        ?array $landmarks = null,
+        ?string $photoUrl = null,
+        ?string $photoPublicId = null,
+        ?string $photoDisk = null,
+    ): Measurement {
+        $maxProfiles = config('blueprint.validation.max_measurement_profiles');
+        $existing = Measurement::query()
+            ->whereNull('user_id')
+            ->where('pending_client_phone', $pendingClientPhone)
+            ->count();
+        if ($existing >= $maxProfiles) {
+            throw ValidationException::withMessages([
+                'measurements' => ["You can park a maximum of {$maxProfiles} measurement profiles per walk-in client."],
+            ]);
+        }
+
+        $this->validateData($data);
+        $this->validateUnit($unit);
+
+        $dataMm = $this->converter->payloadToMm($data, $unit);
+        $isAi = $source === 'ai_photo';
+        $resolvedDisk = $photoDisk ?? ($photoPublicId ? 'local' : null);
+
+        return DB::transaction(function () use (
+            $pendingClientPhone,
+            $label,
+            $dataMm,
+            $source,
+            $isAi,
+            $landmarks,
+            $photoUrl,
+            $photoPublicId,
+            $resolvedDisk,
+        ): Measurement {
+            $measurement = Measurement::create([
+                'user_id' => null,
+                'pending_client_phone' => $pendingClientPhone,
+                'label' => $label,
+                'data_mm' => $dataMm,
+                'manual_overrides_mm' => [],
+                'landmarks_normalized' => $landmarks,
+                'photo_url' => $photoUrl,
+                'photo_public_id' => $photoPublicId,
+                'photo_disk' => $resolvedDisk,
+                'source' => $source,
+                // Pending rows aren't default — that flag belongs to the user
+                // after claim. claimByPhone() sets the first claimed row as
+                // default if the user has no other measurements.
+                'is_default' => false,
+                'confirmed_at' => Carbon::now(),
+            ]);
+
+            if ($isAi) {
+                $measurement->ai_baseline_mm = $dataMm;
+                $measurement->save();
+            }
+
+            $this->recordSnapshot(
+                $measurement,
+                $isAi ? 'ai_extraction' : 'manual_entry',
+            );
+
+            return $measurement;
+        });
+    }
+
+    /**
+     * Claim every measurement parked against a phone number when the user
+     * signs up with that phone. Returns the count of claimed rows.
+     *
+     * Called from AuthService::findOrCreateByPhone() (always) and
+     * findOrCreateBySocialProvider() (when the social user already has a
+     * phone — typically because they previously signed up via OTP).
+     */
+    public function claimByPhone(User $user): int
+    {
+        $phone = $user->phone;
+        if ($phone === null || $phone === '') {
+            return 0;
+        }
+
+        $count = DB::transaction(function () use ($user, $phone): int {
+            $orphans = Measurement::query()
+                ->whereNull('user_id')
+                ->where('pending_client_phone', $phone)
+                ->get();
+
+            if ($orphans->isEmpty()) {
+                return 0;
+            }
+
+            $userAlreadyHasMeasurement = $user->measurements()->exists();
+
+            foreach ($orphans as $index => $orphan) {
+                $shouldBeDefault = ! $userAlreadyHasMeasurement && $index === 0;
+                $orphan->update([
+                    'user_id' => $user->id,
+                    'pending_client_phone' => null,
+                    'is_default' => $shouldBeDefault,
+                ]);
+            }
+
+            return $orphans->count();
+        });
+
+        if ($count > 0) {
+            Log::info('Claimed pending measurements at signup', [
+                'user_id' => $user->id,
+                'phone' => $phone,
+                'count' => $count,
+            ]);
+        }
+
+        return $count;
     }
 
     /**

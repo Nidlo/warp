@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,7 @@ class Measurement extends Model
 
     protected $fillable = [
         'user_id',
+        'pending_client_phone',
         'label',
         'data_mm',
         'manual_overrides_mm',
@@ -63,5 +65,24 @@ class Measurement extends Model
         // collisions on fast back-to-back saves can't reorder snapshots.
         return $this->hasMany(MeasurementSnapshot::class)
             ->orderByDesc('seq');
+    }
+
+    /**
+     * Walk-in measurements awaiting account creation — `user_id` is null and
+     * the row is keyed by `pending_client_phone`. Claimed at signup via
+     * AuthService::claimMeasurementsByPhone().
+     */
+    public function scopePending(Builder $query): Builder
+    {
+        return $query->whereNull('user_id')->whereNotNull('pending_client_phone');
+    }
+
+    /**
+     * Rows that belong to a real user. The default state for self-service
+     * measurements + post-claim walk-in measurements.
+     */
+    public function scopeOwned(Builder $query): Builder
+    {
+        return $query->whereNotNull('user_id');
     }
 }

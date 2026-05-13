@@ -6,6 +6,7 @@ namespace App\Services\Auth;
 
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Measurement\MeasurementService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -16,6 +17,7 @@ class AuthService
 {
     public function __construct(
         private readonly PhoneValidationService $phoneValidation,
+        private readonly MeasurementService $measurementService,
     ) {}
 
     /**
@@ -39,7 +41,7 @@ class AuthService
                 'last_active_at' => now(),
             ]);
 
-            $this->linkOrdersByPhone($user);
+            $this->linkOrphansByPhone($user);
 
             return ['user' => $user, 'is_new' => false];
         }
@@ -62,7 +64,7 @@ class AuthService
                 'invitation_token' => $invitationToken,
             ]);
 
-            $this->linkOrdersByPhone($newUser);
+            $this->linkOrphansByPhone($newUser);
 
             return $newUser;
         });
@@ -95,6 +97,7 @@ class AuthService
 
         if ($user) {
             $user->update(['last_active_at' => now()]);
+            $this->linkOrphansByPhone($user);
 
             return ['user' => $user, 'is_new' => false];
         }
@@ -109,6 +112,13 @@ class AuthService
                     'is_verified' => true,
                     'last_active_at' => now(),
                 ]);
+                // The matched user (linked by email) may already have a
+                // verified phone from an earlier OTP signup. Claim any
+                // orphans for that phone — closes the gap where a user
+                // who signed up via phone, parked orphans, then later
+                // signed in via Google with the same email wouldn't see
+                // their orphans claimed.
+                $this->linkOrphansByPhone($user);
 
                 return ['user' => $user, 'is_new' => false];
             }
@@ -130,6 +140,11 @@ class AuthService
             'terms_accepted_version' => config('legal.terms_version'),
             'invitation_token' => $invitationToken,
         ]));
+
+        // A fresh social-login user has no phone yet, so claimByPhone is a
+        // no-op — but linkOrphansByPhone handles that gracefully and we
+        // keep the call here to stay consistent with the phone path.
+        $this->linkOrphansByPhone($user);
 
         return ['user' => $user, 'is_new' => true];
     }
@@ -310,5 +325,29 @@ class AuthService
         }
 
         return $count;
+    }
+
+    /**
+     * Claim every orphan record (orders + measurements) keyed by this
+     * user's phone, in a single transaction so a failure mid-claim doesn't
+     * leave the user with half their walk-in history. Safe to call on any
+     * code path that produces a freshly-authenticated user — no-ops when
+     * the user has no phone on record (e.g. social-login users who never
+     * confirmed a phone).
+     *
+     * @return array{orders: int, measurements: int}
+     */
+    public function linkOrphansByPhone(User $user): array
+    {
+        if (! $user->phone) {
+            return ['orders' => 0, 'measurements' => 0];
+        }
+
+        return DB::transaction(function () use ($user): array {
+            return [
+                'orders' => $this->linkOrdersByPhone($user),
+                'measurements' => $this->measurementService->claimByPhone($user),
+            ];
+        });
     }
 }
