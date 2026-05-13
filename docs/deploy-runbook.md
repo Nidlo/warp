@@ -480,6 +480,8 @@ Expect `< HTTP/1.1 101 Switching Protocols`. Any other response (especially 404,
 
 Run **on the new fitscan server** as `root`. This is leaner than Phase A — Python only, no PHP, no nginx (fitscan is reached via warp).
 
+> **Fitscan-specific deep-dive lives in [`Nidlo/fitscan/docs/server-setup.md`](https://github.com/Nidlo/fitscan/blob/development/docs/server-setup.md).** That doc covers every fitscan env var (what it does + when to set), the full SMPL + HMR2 model download walkthrough (license-gated, ~700 MB total), the Anthropic API key wiring, and the end-to-end "fully working" audit checklist. Use this Phase B for OS + service plumbing, then jump to the fitscan doc for ML-asset + feature-flag flipping.
+
 ### B.1 — System packages
 
 ```bash
@@ -1375,6 +1377,55 @@ Expect `200` (or `302` redirect, which means the request reached Laravel/the app
 
 ---
 
+## Session safety in production
+
+Nidlo uses Sanctum SPA cookie auth backed by Redis. Sessions live in
+Redis DB 0; the app cache lives in Redis DB 1 (see `REDIS_DB` and
+`REDIS_CACHE_DB` in `.env.example`). With this topology, most artisan
+commands are session-safe — but a few will silently log every active
+user out and force them to re-OTP. Burning paid SMS through Arkesel
+because somebody ran the wrong command on prod is a bad day; treat
+this section as the bright line.
+
+**Safe on production / staging:**
+
+| Command | What it touches | Effect on sessions |
+|---|---|---|
+| `php artisan migrate --force` | Schema (additive). Run on every deploy. | None |
+| `php artisan cache:clear` | Only Redis DB 1 (the `cache` connection) | None — sessions live in DB 0 |
+| `php artisan config:cache` / `config:clear` | Compiled config | None |
+| `php artisan route:cache` / `route:clear` | Compiled route table | None |
+| `php artisan view:cache` / `view:clear` | Compiled Blade templates | None |
+| `php artisan lighthouse:clear-cache` | Lighthouse schema AST | None |
+| `php artisan event:cache` | Compiled event-listener map | None |
+| `php artisan queue:restart` | Sends a signal to running workers | None — sessions not in the queue |
+| `sudo supervisorctl restart nidlo-reverb-*` | WebSocket worker | None |
+| Restarting php-fpm | Process state | None — sessions in Redis, not in-process |
+
+**DANGEROUS — will log every user out:**
+
+| Command | Why it's destructive | What to do instead |
+|---|---|---|
+| `php artisan migrate:fresh` | Drops every table including `personal_access_tokens` and any session-related rows | Use targeted migrations only. **NEVER** on prod/staging. |
+| `php artisan db:wipe` | Same as above, no schema rebuild | Don't. |
+| `php artisan tinker` then `Redis::flushdb()` | Flushes the current Redis DB (default = DB 0, the session store) | If you need to flush cache, use `cache:clear`. |
+| `redis-cli FLUSHALL` | Flushes every Redis DB on the instance | Never run on a server that has live users. |
+| `redis-cli -n 0 FLUSHDB` | Flushes session DB explicitly | Same — never. |
+| Rotating `APP_KEY` | `SESSION_ENCRYPT=true` means old session payloads can't be decrypted with the new key — silent invalidation across the board | Schedule key rotations during a planned maintenance window. Email/push users in advance. |
+| Redis server restart **without** AOF or RDB persistence | In-memory data lost on restart, including all sessions | Production Redis MUST have AOF (`appendonly yes`) or RDB snapshots configured. Verify with `redis-cli CONFIG GET appendonly` — expect `yes`. |
+
+**Session lifetime:** `SESSION_LIFETIME=43200` (30 days). Sliding-window:
+every authenticated request rewrites the Redis key's TTL, so an active
+user is renewed forever. Only an inactive user past the window has to
+re-OTP. Tune up if your audience is weekly/monthly.
+
+**Verifying after a deploy:** `redis-cli -n 0 DBSIZE` before and after
+should be close (session count drops only as inactive users age out).
+A sudden drop to zero means something flushed DB 0 — investigate
+immediately.
+
+---
+
 ## Glossary
 
 - **warp** — backend repo (`Nidlo/warp`). Laravel 12 + Lighthouse GraphQL.
@@ -1385,4 +1436,4 @@ Expect `200` (or `302` redirect, which means the request reached Laravel/the app
 
 ---
 
-**Last updated:** 2026-05-11
+**Last updated:** 2026-05-13
