@@ -39,8 +39,13 @@ class AiMeasurementService
         'hip_cm' => ['section' => 'lower_body', 'field' => 'hips'],
         'thigh_cm' => ['section' => 'lower_body', 'field' => 'thigh'],
         'inseam_cm' => ['section' => 'lower_body', 'field' => 'inseam'],
+        'outseam_cm' => ['section' => 'lower_body', 'field' => 'outseam'],
+        'knee_cm' => ['section' => 'lower_body', 'field' => 'knee'],
+        'ankle_cm' => ['section' => 'lower_body', 'field' => 'ankle'],
         'height_cm' => ['section' => 'vertical', 'field' => 'full_height'],
         'shoulder_to_waist_cm' => ['section' => 'vertical', 'field' => 'shoulder_to_waist'],
+        'waist_to_knee_cm' => ['section' => 'vertical', 'field' => 'waist_to_knee'],
+        'waist_to_floor_cm' => ['section' => 'vertical', 'field' => 'waist_to_floor'],
     ];
 
     /**
