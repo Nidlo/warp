@@ -41,7 +41,7 @@ final readonly class ExtractAiMeasurements
     ) {}
 
     /**
-     * @param  array{frontImage: UploadedFile, sideImage?: UploadedFile, heightCm?: float, referenceObjectCm?: float}  $args
+     * @param  array{frontImage: UploadedFile, sideImage?: UploadedFile, heightCm?: float, referenceObjectCm?: float, useEstimatedHeight?: bool}  $args
      */
     public function __invoke(mixed $root, array $args): MeasurementScanJob
     {
@@ -55,7 +55,13 @@ final readonly class ExtractAiMeasurements
         /** @var User $user */
         $user = Auth::user();
 
-        $heightCm = $this->resolveHeightCm($args, $user);
+        // Sprint 35 — when the user explicitly asks the system to estimate
+        // their height from the photo, skip BOTH the manual input AND the
+        // stored fallback. Claude (downstream in Fitscan) does the actual
+        // estimation. The user is opting out of providing a number, full
+        // stop, so don't silently use a stale stored value.
+        $useEstimatedHeight = (bool) ($args['useEstimatedHeight'] ?? false);
+        $heightCm = $useEstimatedHeight ? null : $this->resolveHeightCm($args, $user);
 
         // Sprint 34 Phase D — optional reference-object size in cm. When
         // the user holds a known-size object visibly in the photo (credit
@@ -97,8 +103,9 @@ final readonly class ExtractAiMeasurements
             'status' => \App\Enums\ScanJobStatus::Queued,
             'front_image_path' => $frontPath,
             'side_image_path' => $sidePath,
-            'height_cm' => (int) round($heightCm),
+            'height_cm' => $heightCm !== null ? (int) round($heightCm) : null,
             'reference_object_cm' => $referenceObjectCm,
+            'use_estimated_height' => $useEstimatedHeight,
             // Retention window covers a leisurely retry; the worker bumps
             // this down to 5 minutes once it stamps `completed`.
             'expires_at' => now()->addHours(MeasurementScanJob::RETENTION_HOURS),

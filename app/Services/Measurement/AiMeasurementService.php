@@ -90,6 +90,7 @@ class AiMeasurementService
         ?UploadedFile $sideImage = null,
         ?float $heightCm = null,
         ?float $referenceObjectCm = null,
+        bool $useEstimatedHeight = false,
         ?string $subjectId = null,
     ): array {
         return $this->doExtract(
@@ -99,6 +100,7 @@ class AiMeasurementService
             sideImageName: $sideImage?->getClientOriginalName(),
             heightCm: $heightCm,
             referenceObjectCm: $referenceObjectCm,
+            useEstimatedHeight: $useEstimatedHeight,
             subjectId: $subjectId,
             persistPhotoFrom: $frontImage,
         );
@@ -128,6 +130,7 @@ class AiMeasurementService
         ?string $sideImagePath = null,
         ?float $heightCm = null,
         ?float $referenceObjectCm = null,
+        bool $useEstimatedHeight = false,
         ?string $subjectId = null,
     ): array {
         return $this->doExtract(
@@ -137,6 +140,7 @@ class AiMeasurementService
             sideImageName: $sideImagePath !== null ? basename($sideImagePath) : null,
             heightCm: $heightCm,
             referenceObjectCm: $referenceObjectCm,
+            useEstimatedHeight: $useEstimatedHeight,
             subjectId: $subjectId,
             persistPhotoFrom: null,
         );
@@ -158,6 +162,7 @@ class AiMeasurementService
         ?string $sideImageName,
         ?float $heightCm,
         ?float $referenceObjectCm,
+        bool $useEstimatedHeight,
         ?string $subjectId,
         ?UploadedFile $persistPhotoFrom,
     ): array {
@@ -194,6 +199,9 @@ class AiMeasurementService
             }
             if ($referenceObjectCm !== null) {
                 $formData['reference_object_cm'] = (string) $referenceObjectCm;
+            }
+            if ($useEstimatedHeight) {
+                $formData['estimate_height'] = 'true';
             }
             if ($subjectId !== null && $subjectId !== '') {
                 $formData['subject_id'] = $subjectId;

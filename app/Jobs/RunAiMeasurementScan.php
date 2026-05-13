@@ -69,6 +69,7 @@ class RunAiMeasurementScan implements ShouldQueue
                 referenceObjectCm: $job->reference_object_cm !== null
                     ? (float) $job->reference_object_cm
                     : null,
+                useEstimatedHeight: (bool) $job->use_estimated_height,
                 subjectId: (string) $job->user_id,
             );
 
