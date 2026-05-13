@@ -121,9 +121,10 @@ class DesignerSearchService
 
         $query->whereHas('designerProfile', function (Builder $q) use ($specializations) {
             // PostgreSQL JSONB array overlap: specializations ?| array['slug1', 'slug2']
+            // Use ?? to produce a literal ? for pdo_pgsql (single ? is parsed as a bind placeholder)
             $placeholders = implode(',', array_fill(0, count($specializations), '?'));
             $q->whereRaw(
-                "specializations \\?| array[{$placeholders}]",
+                "specializations ??| array[{$placeholders}]",
                 $specializations,
             );
         });

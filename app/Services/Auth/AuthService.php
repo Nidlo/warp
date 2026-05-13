@@ -204,6 +204,8 @@ class AuthService
             'profile_completeness' => 0,
         ]);
 
+        $user->refresh()->designerProfile->recalculateCompleteness();
+
         return $user->refresh();
     }
 

@@ -470,6 +470,71 @@ it('returns an empty page (not an error) when the cursor points past the last ro
     expect($response->json('data.designers.paginatorInfo.hasMorePages'))->toBeFalse();
 });
 
+it('filters designers by specializations without PDO error', function () {
+    $ankara = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $ankara->id,
+        'specializations' => ['ankara-styles', 'casual-wear'],
+    ]);
+
+    $kaba = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $kaba->id,
+        'specializations' => ['kaba-and-slit'],
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($input: SearchDesignersInput) {
+                designers(input: $input) {
+                    data { id specializations }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => ['specializations' => ['ankara-styles']],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(1);
+    expect($response->json('data.designers.data.0.id'))->toBe($ankara->id);
+});
+
+it('returns all designers when specializations filter overlaps multiple', function () {
+    $user1 = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $user1->id,
+        'specializations' => ['ankara-styles'],
+    ]);
+
+    $user2 = User::factory()->designer()->create();
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $user2->id,
+        'specializations' => ['kaba-and-slit', 'wedding-dress'],
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($input: SearchDesignersInput) {
+                designers(input: $input) {
+                    data { id }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => ['specializations' => ['ankara-styles', 'wedding-dress']],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(2);
+});
+
 // --- Single Designer Query ---
 
 it('returns a single designer by slug', function () {
