@@ -8,6 +8,7 @@ use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
+use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -18,6 +19,7 @@ final readonly class CreateInternalOrder
 {
     public function __construct(
         private OrderNotificationService $notifications,
+        private MeasurementAccessGuard $measurementAccess,
     ) {}
 
     /**
@@ -96,6 +98,15 @@ final readonly class CreateInternalOrder
             : null;
 
         $measurementId = $input['measurementId'] ?? null;
+
+        // Ownership gate — closes the hole where a designer could
+        // attach any measurement by UUID. Legitimate attachments:
+        // own / linked-client / pending-phone-match. (A-01)
+        $this->measurementAccess->assertCanAttach(
+            $user,
+            $measurementId,
+            ['client_id' => $clientId, 'client_phone' => $clientPhone],
+        );
 
         return DB::transaction(function () use ($user, $clientId, $clientPhone, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId) {
             $order = Order::create([

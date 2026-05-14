@@ -155,7 +155,7 @@ class MoolreService implements PaymentGateway
                 'recipient' => $this->formatPhone($phone),
                 'externalref' => $reference,
                 'accountnumber' => $this->accountNumber,
-                'reference' => $description ?: 'StitchHub Payout',
+                'reference' => $description ?: 'Nidlo Payout',
                 'recipientname' => $name,
             ];
 

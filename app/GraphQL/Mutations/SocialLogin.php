@@ -17,7 +17,7 @@ final readonly class SocialLogin
 
     /**
      * @param  array{provider: string, token: string, invitationToken?: ?string}  $args
-     * @return array{token: ?string, user: \App\Models\User, isNew: bool}
+     * @return array{token: ?string, user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -48,6 +48,8 @@ final readonly class SocialLogin
             'token' => $authToken,
             'user' => $authResult['user'],
             'isNew' => $authResult['is_new'],
+            'claimedOrdersCount' => $authResult['claimed']['orders'],
+            'claimedMeasurementsCount' => $authResult['claimed']['measurements'],
         ];
     }
 }

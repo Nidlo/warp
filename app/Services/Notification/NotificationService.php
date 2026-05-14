@@ -53,14 +53,16 @@ class NotificationService
             return $notification;
         }
 
+        $absoluteActionUrl = self::absolutizeUrl($actionUrl);
+
         // 3. Push notification via FCM
         if ($user->wantsChannel($type, 'push') && $user->fcm_token) {
-            $this->sendPush($user, $title, $body, $data, $actionUrl);
+            $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
         }
 
         // 4. SMS fallback — only for dormant users (no activity in 30 min)
         if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
-            $this->sendSms($user, $title, $body);
+            $this->sendSms($user, $title, $body, $absoluteActionUrl);
         }
 
         // 4b. Transactional email via Resend. No dormant-only gate here —
@@ -68,7 +70,7 @@ class NotificationService
         // payment receipts) that the user expects regardless of recent
         // activity. Skipped silently when the user has no email on file.
         if ($user->email !== null && $user->wantsChannel($type, 'email')) {
-            $this->sendEmail($user, $type, $title, $body, $data, $actionUrl);
+            $this->sendEmail($user, $type, $title, $body, $data, $absoluteActionUrl);
         }
 
         // 5. Broadcast for real-time badge update
@@ -103,26 +105,68 @@ class NotificationService
         SendPushNotification::dispatch($token, $title, $body, $pushData);
     }
 
-    private function sendSms(User $user, string $title, string $body): void
+    private function sendSms(User $user, string $title, string $body, ?string $absoluteActionUrl): void
     {
         if (! $user->phone) {
             return;
         }
 
         try {
-            $message = "Nidlo: {$title} — {$body}";
-            // Truncate to SMS-friendly length
-            if (mb_strlen($message) > 160) {
-                $message = mb_substr($message, 0, 157).'...';
-            }
-
-            $this->sms->send($user->phone, $message);
+            $this->sms->send($user->phone, $this->composeSmsMessage($title, $body, $absoluteActionUrl));
         } catch (\Throwable $e) {
             Log::warning('SMS notification failed', [
                 'user_id' => $user->id,
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Build the SMS body with the deep-link URL appended. The URL line is
+     * built first and reserved so truncation of {title} — {body} for the
+     * 160-char window can never sever the link — otherwise the SMS would
+     * look broken in clients that auto-detect bare URLs (most mobile OSes).
+     *
+     * Public + static so tests can pin the truncation/URL-preserves invariants
+     * without dragging in the SmsService dependency graph.
+     */
+    public static function composeSmsMessage(string $title, string $body, ?string $absoluteActionUrl): string
+    {
+        $prefix = 'Nidlo: ';
+        $urlSuffix = $absoluteActionUrl !== null ? " View: {$absoluteActionUrl}" : '';
+        $textBudget = 160 - mb_strlen($prefix) - mb_strlen($urlSuffix);
+
+        $text = "{$title} — {$body}";
+        if (mb_strlen($text) > $textBudget) {
+            $text = $textBudget > 3
+                ? mb_substr($text, 0, $textBudget - 3).'...'
+                : mb_substr($text, 0, max(0, $textBudget));
+        }
+
+        return $prefix.$text.$urlSuffix;
+    }
+
+    /**
+     * Absolutize an actionUrl. Nulls pass through. Already-absolute URLs
+     * (http:// or https://) are kept as-is. Bare paths get the frontend
+     * base prepended so SMS/email recipients land on the right host —
+     * we never want a relative href in an email or a bare /path string
+     * in an SMS body where most OS auto-linkifiers won't match it.
+     */
+    public static function absolutizeUrl(?string $actionUrl): ?string
+    {
+        if ($actionUrl === null || $actionUrl === '') {
+            return null;
+        }
+
+        if (str_starts_with($actionUrl, 'http://') || str_starts_with($actionUrl, 'https://')) {
+            return $actionUrl;
+        }
+
+        $base = rtrim((string) (config('app.frontend_url') ?: config('app.url')), '/');
+        $path = '/'.ltrim($actionUrl, '/');
+
+        return $base.$path;
     }
 
     /**

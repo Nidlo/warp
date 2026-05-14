@@ -10,6 +10,7 @@ use App\Filament\Widgets\ActiveUsersWidget;
 use App\Filament\Widgets\BetaCohortWidget;
 use App\Filament\Widgets\MyRecentActionsWidget;
 use App\Filament\Widgets\OrdersByStatusWidget;
+use App\Filament\Widgets\OrphanRetentionWidget;
 use App\Filament\Widgets\PayoutsHealthWidget;
 use App\Filament\Widgets\RevenueWidget;
 use App\Filament\Widgets\ScheduleMonitorWidget;
@@ -17,6 +18,7 @@ use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
 use App\Models\AuditLog;
 use App\Models\DesignerProfile;
+use App\Models\Measurement;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Payout;
@@ -167,6 +169,53 @@ it('counts pending verification documents and flags above SLA threshold', functi
         ->assertSuccessful()
         ->assertSee('Pending review')
         ->assertSee('Within SLA');
+});
+
+// ── OrphanRetentionWidget ─────────────────────────────────────────
+
+it('counts pending walk-in measurements and buckets them by retention age', function (): void {
+    config()->set('measurements.orphan_retention_days', 90);
+    config()->set('measurements.reminder_lead_days', 15);
+
+    // Fresh orphan (under reminder lead) — counted in pending_total only.
+    Measurement::factory()->create([
+        'user_id' => null,
+        'pending_client_phone' => '+233241000001',
+        'created_at' => now()->subDays(10),
+    ]);
+    // Approaching retention (between 75d and 90d old).
+    Measurement::factory()->create([
+        'user_id' => null,
+        'pending_client_phone' => '+233241000002',
+        'created_at' => now()->subDays(80),
+    ]);
+    // Past retention — reaper-target.
+    Measurement::factory()->create([
+        'user_id' => null,
+        'pending_client_phone' => '+233241000003',
+        'created_at' => now()->subDays(100),
+    ]);
+    // Owned (claimed) — must NOT count anywhere.
+    $client = User::factory()->client()->create();
+    Measurement::factory()->create([
+        'user_id' => $client->id,
+        'created_at' => now()->subDays(120),
+    ]);
+
+    Livewire\Livewire::test(OrphanRetentionWidget::class)
+        ->assertSuccessful()
+        ->assertSee('Pending walk-in measurements')
+        ->assertSee('Approaching retention')
+        ->assertSee('Past retention');
+});
+
+it('hides OrphanRetentionWidget from users without user.view', function (): void {
+    $support = User::factory()->create();
+    Role::firstOrCreate(['name' => 'finance', 'guard_name' => 'web']);
+    $support->assignRole('finance'); // no user.view by default
+    $this->actingAs($support);
+
+    expect(OrphanRetentionWidget::canView())->toBeFalse();
 });
 
 // ── OrdersByStatusWidget ──────────────────────────────────────────

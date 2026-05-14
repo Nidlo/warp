@@ -56,4 +56,17 @@ class MeasurementFactory extends Factory
     {
         return $this->state(fn () => ['source' => 'ai_photo']);
     }
+
+    /**
+     * Walk-in / orphan state: `user_id` is null, keyed by phone instead.
+     * AuthService::linkOrphansByPhone rebinds at signup.
+     */
+    public function pending(string $phone = '+233241234567'): static
+    {
+        return $this->state(fn () => [
+            'user_id' => null,
+            'pending_client_phone' => $phone,
+            'is_default' => false,
+        ]);
+    }
 }

@@ -47,3 +47,39 @@ Schedule::command('fitscan:purge-correction-exports --days=90')
     ->dailyAt('04:00')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/fitscan-export.log'));
+
+// Sweeps `measurement_scan_jobs` rows past their expires_at — failed
+// jobs keep their images 24h so users can retry; completed jobs flip
+// to 5-minute expiry once the FE has picked up the result. Daily at
+// 04:15 to avoid colliding with the correction-export sweep above.
+Schedule::command('scan-jobs:purge-expired')
+    ->dailyAt('04:15')
+    ->withoutOverlapping();
+
+// Retention reaper for walk-in measurements that never got claimed.
+// Soft-deletes orphans (user_id IS NULL + non-null pending_client_phone)
+// past config('measurements.orphan_retention_days') — default 90.
+// Routes through MeasurementService::delete for the PII-wipe path.
+// Daily at 04:30 — staggered after the scan-jobs sweep.
+Schedule::command('measurements:reap-unclaimed-orphans')
+    ->dailyAt('04:30')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/reap-orphans.log'));
+
+// Day-75 (or whatever `reminder_lead_days` resolves to) reminder SMS to
+// walk-in phones whose parked measurements are about to expire. Idempotent
+// per phone via `pending_reminder_sent_at`. Daily at 04:35.
+Schedule::command('measurements:remind-pending-orphans')
+    ->dailyAt('04:35')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/measurements-reminders.log'));
+
+// Second-stage hard-delete purger for measurement rows past the reap
+// window. Frees storage + removes the tombstone row entirely once it has
+// sat soft-deleted for `hard_delete_after_days` (default 90 = ~180 total
+// from creation). Daily at 04:45 — runs AFTER the reaper so a same-day
+// reap doesn't immediately become a purge candidate.
+Schedule::command('measurements:purge-soft-deleted')
+    ->dailyAt('04:45')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/measurements-purge.log'));
