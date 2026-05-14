@@ -223,12 +223,6 @@ parameters:
 			path: app/GraphQL/Mutations/ApplyMeasurementRescan.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Mutations/RemoveMaterial.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$portfolio_images\.$#'
 			identifier: property.notFound
 			count: 1
