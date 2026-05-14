@@ -481,24 +481,6 @@ parameters:
 			path: app/Models/WalletAccount.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Dispute/DisputeService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Dispute/DisputeService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Dispute/DisputeService.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$ai_baseline_mm\.$#'
 			identifier: property.notFound
 			count: 1

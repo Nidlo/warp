@@ -61,16 +61,21 @@ class MyEarningsSummary
             'netPesewas' => $netPesewas,
             'paidOutPesewas' => $paidOutPesewas,
             'awaitingPayoutSetupPesewas' => $awaitingPayoutSetupPesewas,
-            'breakdown' => $payouts->map(fn (Payout $p): array => [
-                'payoutId' => $p->id,
-                'orderId' => $p->order_id,
-                'grossPesewas' => (int) $p->gross_amount,
-                'feePesewas' => (int) $p->platform_fee,
-                'netPesewas' => (int) $p->net_amount,
-                'status' => $p->status->value,
-                'transferredAt' => $p->transferred_at,
-                'createdAt' => $p->created_at,
-            ])->values()->all(),
+            'breakdown' => $payouts->map(function (Payout $p): array {
+                /** @var PayoutStatus $status */
+                $status = $p->status;
+
+                return [
+                    'payoutId' => $p->id,
+                    'orderId' => $p->order_id,
+                    'grossPesewas' => (int) $p->gross_amount,
+                    'feePesewas' => (int) $p->platform_fee,
+                    'netPesewas' => (int) $p->net_amount,
+                    'status' => $status->value,
+                    'transferredAt' => $p->transferred_at,
+                    'createdAt' => $p->created_at,
+                ];
+            })->values()->all(),
         ];
     }
 }

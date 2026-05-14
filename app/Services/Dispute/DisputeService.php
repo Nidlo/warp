@@ -141,6 +141,7 @@ class DisputeService
 
     private function notifyParties(Dispute $dispute, DisputeResolution $resolution, ?int $amount): void
     {
+        /** @var Order|null $order */
         $order = $dispute->order;
         if ($order === null) {
             return;

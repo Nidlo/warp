@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Measurement\MeasurementService;
@@ -230,7 +231,10 @@ class AuthService
             'profile_completeness' => 0,
         ]);
 
-        $user->refresh()->designerProfile->recalculateCompleteness();
+        $user->refresh();
+        /** @var DesignerProfile $profile */
+        $profile = $user->designerProfile;
+        $profile->recalculateCompleteness();
 
         return $user->refresh();
     }

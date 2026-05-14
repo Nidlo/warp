@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Validation\ValidationException;
 
@@ -25,10 +26,13 @@ final readonly class RemoveItem
             ]);
         }
 
+        /** @var OrderItem $item */
         $item = OrderItem::with('order')->findOrFail($id);
+        /** @var Order $order */
+        $order = $item->order;
         $user = auth()->user();
 
-        if ($item->order->designer_id !== $user->id) {
+        if ($order->designer_id !== $user->id) {
             throw ValidationException::withMessages([
                 'authorization' => ['Only the assigned designer can manage cost-book items.'],
             ]);
