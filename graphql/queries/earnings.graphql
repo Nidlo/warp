@@ -1,0 +1,20 @@
+extend type Query {
+    """
+    Designer-only earnings summary for an arbitrary window. Replaces
+    the old `myWalletBalance` query, which framed payouts as a withdraw-
+    able balance — Nidlo never holds funds. This query reports money
+    that has moved (or is provably about to move) through the platform,
+    aggregated over the window the FE filter exposes (day/month/year).
+
+    `from` defaults to the start of the current month; `to` defaults to
+    "now" if omitted. Both are inclusive.
+    """
+    myEarningsSummary(
+        "Lower bound (inclusive). Defaults to start of the current month."
+        from: DateTime
+        "Upper bound (inclusive). Defaults to now."
+        to: DateTime
+    ): EarningsSummaryType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyEarningsSummary")
+}
