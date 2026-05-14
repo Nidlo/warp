@@ -21,6 +21,7 @@ class OrderUpdatesRelationManager extends RelationManager
         return $table
             ->recordTitleAttribute('notes')
             ->defaultSort('created_at', 'asc')
+            ->modifyQueryUsing(fn ($query) => $query->with('order'))
             ->columns([
                 TextColumn::make('created_at')
                     ->label('When')

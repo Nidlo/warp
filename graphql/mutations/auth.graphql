@@ -34,6 +34,20 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SignOutAllDevices")
 
+    "Delete the current user's account. Defaults to a 30-day soft-delete with restore; pass `immediate: true` to force-delete now (no restore)."
+    deleteMyAccount(immediate: Boolean = false): DeleteAccountPayload!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\DeleteMyAccount")
+
+    "Restore a soft-deleted account inside its recovery window. Caller must have just completed an OTP verification that flagged a `pendingRestore`; the session marker set by `verifyOtp` ties the request to the right account."
+    restoreAccount: AuthPayload!
+        @throttle(maxAttempts: 10, decayMinutes: 15)
+        @field(resolver: "App\\GraphQL\\Mutations\\RestoreAccount")
+
+    "Discard a pending-restore decision. Clears the session marker set by `verifyOtp` so the soft-deleted account is left to run out its recovery window."
+    declineRestore: Boolean!
+        @field(resolver: "App\\GraphQL\\Mutations\\DeclineRestore")
+
     "Re-accept the current canonical T&C version. Used when an authenticated user is sitting on stale `terms_accepted_version` and a re-accept dialog is shown — separate from onboarding so existing users don't get bounced through the wizard again."
     acceptUpdatedTerms: User!
         @guard
