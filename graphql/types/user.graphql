@@ -49,6 +49,13 @@ type DesignerProfile {
     onTimeRate: Float! @rename(attribute: "on_time_rate")
     responseTimeAvg: Int @rename(attribute: "response_time_avg")
     isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
+    "Public studio / workshop name shown on the designer's profile. Distinct from the user's personal name."
+    workshopName: String @rename(attribute: "workshop_name")
+    "Human-readable studio address. Public — clients use it to locate the designer's shop."
+    workshopAddress: String @rename(attribute: "workshop_address")
+    "Studio latitude. Drives `designers near me` distance ranking when set; falls back to the user's personal location if null."
+    workshopLat: Float @rename(attribute: "workshop_lat")
+    workshopLng: Float @rename(attribute: "workshop_lng")
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     profileViewsCount: Int! @rename(attribute: "profile_views_count")
     profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")

@@ -593,3 +593,150 @@ it('returns null for non-existent designer slug', function () {
     $response->assertJsonMissingPath('errors');
     expect($response->json('data.designer'))->toBeNull();
 });
+
+// --- Nearby ordering: studio (workshop_lat/lng) takes precedence ---
+
+it('orders designers by studio location when sorting by distance, with personal-location fallback', function () {
+    // Probe point: Accra centre.
+    $probeLat = 5.6037;
+    $probeLng = -0.1870;
+
+    // Designer A: studio pinned ~within Accra; personal location ~Cape Coast (far).
+    // Studio should win, putting A nearest.
+    $userA = User::factory()->designer()->create([
+        'first_name' => 'Studio',
+        'last_name' => 'Near',
+        'location_lat' => 5.1054,   // Cape Coast — far from probe
+        'location_lng' => -1.2466,
+    ]);
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $userA->id,
+        'workshop_lat' => 5.6100,   // ~0.7 km from probe
+        'workshop_lng' => -0.1850,
+    ]);
+
+    // Designer B: no studio pinned; personal location ~Kumasi (very far).
+    // Falls back to personal — should be ordered after A.
+    $userB = User::factory()->designer()->create([
+        'first_name' => 'Personal',
+        'last_name' => 'Far',
+        'location_lat' => 6.6885,   // Kumasi
+        'location_lng' => -1.6244,
+    ]);
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $userB->id,
+        'workshop_lat' => null,
+        'workshop_lng' => null,
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($input: SearchDesignersInput) {
+                designers(input: $input) {
+                    data { id firstName }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'sortBy' => 'distance',
+                'lat' => $probeLat,
+                'lng' => $probeLng,
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(2);
+    expect($response->json('data.designers.data.0.firstName'))->toBe('Studio');
+    expect($response->json('data.designers.data.1.firstName'))->toBe('Personal');
+});
+
+it('still returns designers when neither studio nor personal location is set', function () {
+    // Edge case: no coordinates anywhere. Designer should still come back,
+    // just at the bottom (treated as distance from (0,0)).
+    $probeLat = 5.6037;
+    $probeLng = -0.1870;
+
+    $userA = User::factory()->designer()->create([
+        'first_name' => 'Pinned',
+        'location_lat' => 5.6100,
+        'location_lng' => -0.1850,
+    ]);
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $userA->id,
+        'workshop_lat' => 5.6050,
+        'workshop_lng' => -0.1860,
+    ]);
+
+    $userB = User::factory()->designer()->create([
+        'first_name' => 'Unlocated',
+        'location_lat' => null,
+        'location_lng' => null,
+    ]);
+    DesignerProfile::factory()->searchable()->create([
+        'user_id' => $userB->id,
+        'workshop_lat' => null,
+        'workshop_lng' => null,
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($input: SearchDesignersInput) {
+                designers(input: $input) {
+                    data { id firstName }
+                    paginatorInfo { count }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'sortBy' => 'distance',
+                'lat' => $probeLat,
+                'lng' => $probeLng,
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.designers.paginatorInfo.count'))->toBe(2);
+    expect($response->json('data.designers.data.0.firstName'))->toBe('Pinned');
+});
+
+it('exposes workshop fields on the DesignerProfile type', function () {
+    $user = User::factory()->designer()->create(['first_name' => 'Kofi']);
+    $profile = DesignerProfile::factory()->searchable()->create([
+        'user_id' => $user->id,
+        'workshop_name' => 'Kofi Atelier',
+        'workshop_address' => '12 Independence Ave, Accra',
+        'workshop_lat' => 5.6050,
+        'workshop_lng' => -0.1860,
+    ]);
+
+    $response = $this->postJson('/graphql', [
+        'query' => '
+            query ($slug: String!) {
+                designer(slug: $slug) {
+                    designerProfile {
+                        workshopName
+                        workshopAddress
+                        workshopLat
+                        workshopLng
+                    }
+                }
+            }
+        ',
+        'variables' => ['slug' => $profile->slug],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    $payload = $response->json('data.designer.designerProfile');
+    expect($payload['workshopName'])->toBe('Kofi Atelier');
+    expect($payload['workshopAddress'])->toBe('12 Independence Ave, Accra');
+    expect($payload['workshopLat'])->toEqualWithDelta(5.6050, 0.0001);
+    expect($payload['workshopLng'])->toEqualWithDelta(-0.1860, 0.0001);
+});
