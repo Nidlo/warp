@@ -27,6 +27,8 @@ class Measurement extends Model
         'photo_public_id',
         'photo_disk',
         'confirmed_at',
+        'pending_invite_sent_at',
+        'pending_reminder_sent_at',
         'source',
         'is_default',
     ];
@@ -50,6 +52,8 @@ class Measurement extends Model
             'manual_overrides_mm' => 'array',
             'landmarks_normalized' => 'array',
             'confirmed_at' => 'datetime',
+            'pending_invite_sent_at' => 'datetime',
+            'pending_reminder_sent_at' => 'datetime',
             'is_default' => 'boolean',
         ];
     }

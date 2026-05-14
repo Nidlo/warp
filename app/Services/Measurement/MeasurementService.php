@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Measurement;
 
+use App\Events\PendingMeasurementCreated;
 use App\Models\Measurement;
 use App\Models\MeasurementSnapshot;
 use App\Models\User;
@@ -169,7 +170,7 @@ class MeasurementService
         $isAi = $source === 'ai_photo';
         $resolvedDisk = $photoDisk ?? ($photoPublicId ? 'local' : null);
 
-        return DB::transaction(function () use (
+        $measurement = DB::transaction(function () use (
             $pendingClientPhone,
             $label,
             $dataMm,
@@ -210,6 +211,14 @@ class MeasurementService
 
             return $measurement;
         });
+
+        // Fire AFTER the transaction commits so the listener doesn't
+        // observe a half-built row (and its SMS doesn't go out if the
+        // create rolls back). Auto-invite SMS dedupe happens in the
+        // listener; gating + tests live in config(measurements.auto_invite_*).
+        PendingMeasurementCreated::dispatch($measurement);
+
+        return $measurement;
     }
 
     /**
@@ -260,6 +269,43 @@ class MeasurementService
         }
 
         return $count;
+    }
+
+    /**
+     * Admin force-claim: reassign a pending (orphan) measurement to a
+     * specific user. Used by Filament when support fixes a typo'd phone
+     * — e.g. a designer typed +233241234**5**67 but the actual client
+     * phone is +233241234**6**67. Refuses to operate on a row that
+     * already has a user_id (use the normal update path for that).
+     *
+     * Sets is_default=true if the target user has no other measurement,
+     * matching the auto-claim behaviour at signup. Audit log is emitted
+     * by the caller (Filament page) via LogsAdminActions.
+     */
+    public function claimByUserId(User $user, Measurement $measurement): Measurement
+    {
+        if ($measurement->user_id !== null) {
+            throw ValidationException::withMessages([
+                'measurement' => ['This measurement already belongs to a user. Use the standard edit flow.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($user, $measurement): Measurement {
+            $shouldBeDefault = ! $user->measurements()->exists();
+
+            $measurement->update([
+                'user_id' => $user->id,
+                'pending_client_phone' => null,
+                'is_default' => $shouldBeDefault,
+            ]);
+
+            Log::info('Force-claimed measurement to user via admin panel', [
+                'user_id' => $user->id,
+                'measurement_id' => $measurement->id,
+            ]);
+
+            return $measurement->refresh();
+        });
     }
 
     /**

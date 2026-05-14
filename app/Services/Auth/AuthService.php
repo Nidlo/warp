@@ -15,6 +15,23 @@ use Illuminate\Validation\ValidationException;
 
 class AuthService
 {
+    /**
+     * Days a soft-deleted account stays recoverable before the daily purge
+     * cron hard-deletes it. Mirrors the `--days=30` flag on
+     * `users:purge-soft-deleted` and the user-facing copy in
+     * `/data-deletion`.
+     */
+    public const RECOVERY_WINDOW_DAYS = 30;
+
+    /**
+     * Session key holding the user id of an OTP-verified pending restore.
+     * Set by VerifyOtp when the phone matches a soft-deleted account,
+     * consumed by RestoreAccount / DeclineRestore. Bound to the
+     * unauthenticated session so a different device cannot complete the
+     * restore on this user's behalf.
+     */
+    public const PENDING_RESTORE_SESSION_KEY = 'auth.pending_restore_user_id';
+
     public function __construct(
         private readonly PhoneValidationService $phoneValidation,
         private readonly MeasurementService $measurementService,
@@ -23,10 +40,17 @@ class AuthService
     /**
      * Find or create a user by phone number after OTP verification.
      *
+     * If the phone matches a soft-deleted account still inside its recovery
+     * window, returns `pending_restore` instead of creating a new user; the
+     * caller (`VerifyOtp`) stages a session marker and surfaces the restore
+     * prompt to the client. Once the recovery window has elapsed the daily
+     * purge cron clears the row and a fresh signup goes through the normal
+     * `is_new` path.
+     *
      * @param  string|null  $invitationToken  Curated-beta invite token consumed
      *                                        on first signup. No-op for existing users — invites are first-tap only.
      *                                        (BE-NIDLO-AUTH-21)
-     * @return array{user: User, is_new: bool}
+     * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}, pending_restore: bool}
      */
     public function findOrCreateByPhone(string $phone, ?string $invitationToken = null): array
     {
@@ -41,18 +65,22 @@ class AuthService
                 'last_active_at' => now(),
             ]);
 
-            $this->linkOrphansByPhone($user);
+            $claimed = $this->linkOrphansByPhone($user);
 
-            return ['user' => $user, 'is_new' => false];
+            return ['user' => $user, 'is_new' => false, 'claimed' => $claimed, 'pending_restore' => false];
         }
 
-        // Phone might belong to a soft-deleted (RTBF'd) account. The DB
-        // unique constraint includes trashed rows, so a naive create() would
-        // 500. Surface a friendly error instead. After the 30-day recovery
-        // window the daily purge cron clears the row and the slot frees up.
-        $this->guardAgainstSoftDeletedPhone($phone);
+        // Phone might belong to a soft-deleted (RTBF'd) account still inside
+        // its recovery window. Return the trashed row with `pending_restore`
+        // so the resolver can surface the restore prompt to the client
+        // instead of creating a parallel account (which the unique
+        // constraint on `users.phone` would reject anyway).
+        $trashed = User::onlyTrashed()->where('phone', $phone)->first();
+        if ($trashed !== null) {
+            return ['user' => $trashed, 'is_new' => false, 'claimed' => ['orders' => 0, 'measurements' => 0], 'pending_restore' => true];
+        }
 
-        $user = DB::transaction(function () use ($phone, $invitationToken) {
+        ['user' => $user, 'claimed' => $claimed] = DB::transaction(function () use ($phone, $invitationToken) {
             $newUser = User::create([
                 'phone' => $phone,
                 'country_code' => $this->phoneValidation->detectCountry($phone),
@@ -64,12 +92,10 @@ class AuthService
                 'invitation_token' => $invitationToken,
             ]);
 
-            $this->linkOrphansByPhone($newUser);
-
-            return $newUser;
+            return ['user' => $newUser, 'claimed' => $this->linkOrphansByPhone($newUser)];
         });
 
-        return ['user' => $user, 'is_new' => true];
+        return ['user' => $user, 'is_new' => true, 'claimed' => $claimed, 'pending_restore' => false];
     }
 
     /**
@@ -77,7 +103,7 @@ class AuthService
      *
      * @param  string|null  $invitationToken  Curated-beta invite token consumed
      *                                        on first signup. No-op for existing users. (BE-NIDLO-AUTH-21)
-     * @return array{user: User, is_new: bool}
+     * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}}
      */
     public function findOrCreateBySocialProvider(
         string $provider,
@@ -97,9 +123,9 @@ class AuthService
 
         if ($user) {
             $user->update(['last_active_at' => now()]);
-            $this->linkOrphansByPhone($user);
+            $claimed = $this->linkOrphansByPhone($user);
 
-            return ['user' => $user, 'is_new' => false];
+            return ['user' => $user, 'is_new' => false, 'claimed' => $claimed];
         }
 
         if ($email) {
@@ -118,9 +144,9 @@ class AuthService
                 // who signed up via phone, parked orphans, then later
                 // signed in via Google with the same email wouldn't see
                 // their orphans claimed.
-                $this->linkOrphansByPhone($user);
+                $claimed = $this->linkOrphansByPhone($user);
 
-                return ['user' => $user, 'is_new' => false];
+                return ['user' => $user, 'is_new' => false, 'claimed' => $claimed];
             }
 
             // Email might belong to a soft-deleted account from a prior RTBF.
@@ -144,9 +170,9 @@ class AuthService
         // A fresh social-login user has no phone yet, so claimByPhone is a
         // no-op — but linkOrphansByPhone handles that gracefully and we
         // keep the call here to stay consistent with the phone path.
-        $this->linkOrphansByPhone($user);
+        $claimed = $this->linkOrphansByPhone($user);
 
-        return ['user' => $user, 'is_new' => true];
+        return ['user' => $user, 'is_new' => true, 'claimed' => $claimed];
     }
 
     /**
@@ -303,6 +329,99 @@ class AuthService
         Session::regenerateToken();
 
         return $sessionsDeleted;
+    }
+
+    /**
+     * Soft-delete the given user. Revokes every Sanctum token, wipes every
+     * session row owned by the user, and stamps `deleted_at`. The daily
+     * `users:purge-soft-deleted` cron force-deletes the row (and runs the
+     * cascade job) once it has been trashed for longer than
+     * `RECOVERY_WINDOW_DAYS`. Until then the user can restore via the
+     * `restoreAccount` mutation.
+     */
+    public function softDeleteUser(User $user): void
+    {
+        DB::transaction(function () use ($user): void {
+            $user->tokens()->delete();
+
+            DB::table('sessions')
+                ->where('user_id', $user->id)
+                ->delete();
+
+            $user->delete();
+        });
+
+        Session::invalidate();
+        Session::regenerateToken();
+
+        Log::info('User soft-deleted (RTBF recovery window started)', [
+            'user_id' => $user->id,
+            'recovery_window_days' => self::RECOVERY_WINDOW_DAYS,
+        ]);
+    }
+
+    /**
+     * Force-delete the given user immediately. Dispatches the cascade job
+     * first so the same Fitscan + media cleanup the daily cron does still
+     * fires, then hard-deletes the row. Used by `deleteMyAccount(immediate: true)`
+     * when the caller opts out of the recovery window.
+     */
+    public function forceDeleteUser(User $user): void
+    {
+        $userId = $user->id;
+
+        $user->tokens()->delete();
+        DB::table('sessions')->where('user_id', $userId)->delete();
+
+        \App\Jobs\PurgeUserCascadeJob::dispatch($userId);
+        $user->forceDelete();
+
+        Session::invalidate();
+        Session::regenerateToken();
+
+        Log::info('User force-deleted (immediate, no recovery window)', [
+            'user_id' => $userId,
+        ]);
+    }
+
+    /**
+     * Restore a soft-deleted user, log them in, and return the same shape
+     * `findOrCreateByPhone` does. Throws ValidationException if the row is
+     * not actually trashed or has aged past the recovery window — the
+     * resolver should treat those as "your account is gone".
+     *
+     * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}, pending_restore: bool}
+     *
+     * @throws ValidationException
+     */
+    public function restoreSoftDeletedUser(string $userId): array
+    {
+        $user = User::onlyTrashed()->find($userId);
+
+        if ($user === null) {
+            throw ValidationException::withMessages([
+                'account' => 'We could not find a recoverable account for this number. The 30-day window may have already closed.',
+            ]);
+        }
+
+        $window = self::RECOVERY_WINDOW_DAYS;
+        if ($user->deleted_at?->lt(now()->subDays($window))) {
+            throw ValidationException::withMessages([
+                'account' => "The {$window}-day recovery window has closed. Please sign up for a fresh account.",
+            ]);
+        }
+
+        $user->restore();
+        $user->update(['last_active_at' => now()]);
+
+        $claimed = $this->linkOrphansByPhone($user);
+
+        Log::info('Soft-deleted account restored', [
+            'user_id' => $user->id,
+            'days_since_delete' => $user->deleted_at?->diffInDays(now()),
+        ]);
+
+        return ['user' => $user, 'is_new' => false, 'claimed' => $claimed, 'pending_restore' => false];
     }
 
     /**

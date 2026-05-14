@@ -244,6 +244,71 @@ it('signing up via OTP claims parked measurements end-to-end', function () {
     $result = $auth->findOrCreateByPhone('+233241234567');
 
     expect($result['is_new'])->toBeTrue();
+    expect($result['claimed'])->toBe(['orders' => 0, 'measurements' => 1]);
     expect(Measurement::query()->where('user_id', $result['user']->id)->count())->toBe(1);
     expect(Measurement::query()->whereNull('user_id')->count())->toBe(0);
+});
+
+it('findOrCreateByPhone returns claimed counts that the GraphQL resolver maps onto AuthPayload', function () {
+    // The shape the GraphQL resolver (VerifyOtp / SocialLogin) reads to
+    // populate AuthPayload.claimedOrdersCount + claimedMeasurementsCount.
+    // The OTP surface itself is covered by AuthMutationsTest; this asserts
+    // the new fields flow out of the service so the resolver mapping
+    // ($authResult['claimed']['orders']) doesn't drift unnoticed.
+    $designer = makePendingTestDesigner();
+    $service = app(MeasurementService::class);
+    $service->createForPendingClient(
+        pendingClientPhone: '+233241234567',
+        label: 'Walk-in measurement',
+        unit: 'cm',
+        data: pendingMeasurementData(),
+    );
+    Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'client_phone' => '+233241234567',
+        'client_name' => 'Walk-in',
+        'is_internal' => true,
+    ]);
+
+    $auth = app(AuthService::class);
+    $result = $auth->findOrCreateByPhone('+233241234567');
+
+    expect($result['is_new'])->toBeTrue();
+    expect($result['claimed'])->toBe(['orders' => 1, 'measurements' => 1]);
+});
+
+it('findOrCreateBySocialProvider returns claimed counts when the social user has a matching phone', function () {
+    // Social-login users only have a phone when they reused an existing
+    // OTP-signup account (matched-by-email path or matched-by-provider).
+    // The walk-in claim has to flow through the social return shape too,
+    // otherwise the frontend's social-login toast silently drops the counts.
+    $existingUser = User::factory()->client()->create(['phone' => '+233241234567']);
+    $designer = makePendingTestDesigner();
+    $service = app(MeasurementService::class);
+    $service->createForPendingClient(
+        pendingClientPhone: '+233241234567',
+        label: 'Walk-in measurement',
+        unit: 'cm',
+        data: pendingMeasurementData(),
+    );
+    Order::factory()->create([
+        'client_id' => null,
+        'designer_id' => $designer->id,
+        'client_phone' => '+233241234567',
+        'client_name' => 'Walk-in',
+        'is_internal' => true,
+    ]);
+
+    $auth = app(AuthService::class);
+    $result = $auth->findOrCreateBySocialProvider(
+        provider: 'google',
+        providerId: 'google-id-123',
+        email: $existingUser->email ?? 'fallback@example.com',
+        firstName: 'Test',
+        lastName: 'User',
+    );
+
+    expect($result['user']->id)->toBe($existingUser->id);
+    expect($result['claimed'])->toBe(['orders' => 1, 'measurements' => 1]);
 });

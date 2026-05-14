@@ -11,6 +11,7 @@ use App\Filament\Widgets\BetaCohortWidget;
 use App\Filament\Widgets\FraudSignalsWidget;
 use App\Filament\Widgets\MyRecentActionsWidget;
 use App\Filament\Widgets\OrdersByStatusWidget;
+use App\Filament\Widgets\OrphanRetentionWidget;
 use App\Filament\Widgets\PayoutsHealthWidget;
 use App\Filament\Widgets\RevenueWidget;
 use App\Filament\Widgets\ScheduleMonitorWidget;
@@ -95,6 +96,7 @@ class AdminPanelProvider extends PanelProvider
                 RevenueWidget::class,
                 PayoutsHealthWidget::class,
                 VerificationQueueWidget::class,
+                OrphanRetentionWidget::class,
                 OrdersByStatusWidget::class,
                 MyRecentActionsWidget::class,
                 ScheduleMonitorWidget::class,
