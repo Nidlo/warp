@@ -121,9 +121,10 @@ class DesignerSearchService
 
         $query->whereHas('designerProfile', function (Builder $q) use ($specializations) {
             // PostgreSQL JSONB array overlap: specializations ?| array['slug1', 'slug2']
+            // Use ?? to produce a literal ? for pdo_pgsql (single ? is parsed as a bind placeholder)
             $placeholders = implode(',', array_fill(0, count($specializations), '?'));
             $q->whereRaw(
-                "specializations \\?| array[{$placeholders}]",
+                "specializations ??| array[{$placeholders}]",
                 $specializations,
             );
         });
@@ -255,21 +256,46 @@ class DesignerSearchService
 
     /**
      * Haversine formula as a raw SQL expression for PostgreSQL.
-     * Returns distance in kilometers between given coordinates and user's location.
+     * Returns distance in kilometers between given coordinates and the
+     * designer's effective location. Studio (`workshop_lat`/`workshop_lng`
+     * on `designer_profiles`) wins when set — that's the shopfront a
+     * client is trying to find. Falls back to the user's personal
+     * `location_lat`/`location_lng` for designers who haven't pinned a
+     * studio yet, then to 0 to avoid NULL contagion in the trig functions.
      */
     private function haversineExpression(float $lat, float $lng): string
     {
-        // Earth radius in kilometers
-        $earthRadius = 6371;
+        $earthRadius = 6371; // km
+
+        $effectiveLat = $this->effectiveLatSubquery();
+        $effectiveLng = $this->effectiveLngSubquery();
 
         return "({$earthRadius} * acos(
             LEAST(1.0, GREATEST(-1.0,
                 cos(radians({$lat}))
-                * cos(radians(COALESCE(location_lat, 0)))
-                * cos(radians(COALESCE(location_lng, 0)) - radians({$lng}))
+                * cos(radians({$effectiveLat}))
+                * cos(radians({$effectiveLng}) - radians({$lng}))
                 + sin(radians({$lat}))
-                * sin(radians(COALESCE(location_lat, 0)))
+                * sin(radians({$effectiveLat}))
             ))
         ))";
+    }
+
+    private function effectiveLatSubquery(): string
+    {
+        return 'COALESCE(
+            (SELECT workshop_lat FROM designer_profiles WHERE designer_profiles.user_id = users.id LIMIT 1),
+            users.location_lat,
+            0
+        )';
+    }
+
+    private function effectiveLngSubquery(): string
+    {
+        return 'COALESCE(
+            (SELECT workshop_lng FROM designer_profiles WHERE designer_profiles.user_id = users.id LIMIT 1),
+            users.location_lng,
+            0
+        )';
     }
 }

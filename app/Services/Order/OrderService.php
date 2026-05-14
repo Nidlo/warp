@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Media\ImageKitService;
 use App\Services\Payment\PaymentService;
+use GraphQL\Error\Error;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -65,6 +66,7 @@ class OrderService
         User $actor,
         ?string $notes = null,
         ?array $photos = null,
+        bool $acceptUnpaidDeposit = false,
     ): Order {
         $from = $order->status;
 
@@ -74,21 +76,30 @@ class OrderService
             ]);
         }
 
-        // Payment gate: deposit must be paid before production starts
+        // Soft payment gate: starting production normally requires a recorded
+        // deposit, but many designers extend credit, accept offline payment,
+        // or front material costs themselves. Block by default with a
+        // structured error the client surfaces as a confirmation dialog;
+        // when the designer acknowledges the risk we proceed and persist
+        // an audit flag on the order_updates row.
+        $proceededWithoutDeposit = false;
         if ($from === OrderStatus::Confirmed && $to === OrderStatus::FabricReady) {
             $depositPaid = $order->payments()
                 ->where('type', PaymentType::Deposit)
                 ->where('status', PaymentStatus::Success)
                 ->exists();
 
-            if (! $depositPaid) {
-                throw ValidationException::withMessages([
-                    'payment' => ['Deposit must be paid before starting production.'],
-                ]);
+            if (! $depositPaid && ! $acceptUnpaidDeposit) {
+                throw new Error(
+                    message: 'Deposit has not been recorded for this order. Confirm to continue anyway.',
+                    extensions: ['code' => 'DEPOSIT_NOT_PAID'],
+                );
             }
+
+            $proceededWithoutDeposit = ! $depositPaid;
         }
 
-        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos) {
+        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit) {
             $order->update(['status' => $to]);
 
             $order->updates()->create([
@@ -97,6 +108,7 @@ class OrderService
                 'notes' => $notes,
                 'photos' => $photos,
                 'updated_by' => $actor->id,
+                'proceeded_without_deposit' => $proceededWithoutDeposit,
             ]);
 
             return $order->refresh();
@@ -174,6 +186,7 @@ class OrderService
         OrderStatus $newStatus,
         ?string $notes = null,
         ?array $photoFiles = null,
+        bool $acceptUnpaidDeposit = false,
     ): Order {
         $this->assertDesigner($order, $designer);
 
@@ -185,7 +198,7 @@ class OrderService
             );
         }
 
-        return $this->transition($order, $newStatus, $designer, $notes, $photos);
+        return $this->transition($order, $newStatus, $designer, $notes, $photos, $acceptUnpaidDeposit);
     }
 
     /**

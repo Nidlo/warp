@@ -18,6 +18,10 @@ use Throwable;
  */
 class FitscanService
 {
+    public function __construct(
+        private readonly FitscanIntegrationSettings $settings,
+    ) {}
+
     /**
      * Probe the Fitscan Celery health endpoint. Returns:
      *   reachable:        bool  — true when the HTTP round-trip succeeded
@@ -34,8 +38,8 @@ class FitscanService
      */
     public function celeryStatus(): array
     {
-        $base = (string) config('services.fitscan.url');
-        $key = (string) config('services.fitscan.admin_api_key');
+        $base = $this->settings->baseUrl();
+        $key = $this->settings->adminApiKey();
         $timeout = (int) config('services.fitscan.timeout', 5);
 
         if ($base === '' || $key === '') {
@@ -46,7 +50,7 @@ class FitscanService
             $response = Http::withHeaders(['X-Admin-API-Key' => $key])
                 ->timeout($timeout)
                 ->acceptJson()
-                ->get(rtrim($base, '/').'/api/v1/admin/celery/status');
+                ->get($base.'/api/v1/admin/celery/status');
 
             if (! $response->successful()) {
                 return $this->unreachable('Fitscan returned HTTP '.$response->status());
@@ -81,8 +85,8 @@ class FitscanService
      */
     public function usage(int $days = 30): array
     {
-        $base = (string) config('services.fitscan.url');
-        $key = (string) config('services.fitscan.admin_api_key');
+        $base = $this->settings->baseUrl();
+        $key = $this->settings->adminApiKey();
         $timeout = (int) config('services.fitscan.timeout', 5);
 
         if ($base === '' || $key === '') {
@@ -93,7 +97,7 @@ class FitscanService
             $response = Http::withHeaders(['X-Admin-API-Key' => $key])
                 ->timeout($timeout)
                 ->acceptJson()
-                ->get(rtrim($base, '/').'/api/v1/admin/usage', [
+                ->get($base.'/api/v1/admin/usage', [
                     'days' => max(1, min($days, 365)),
                 ]);
 

@@ -14,7 +14,7 @@ final class BlueprintOptions
      */
     public function __invoke(): array
     {
-        $options = BlueprintOption::active()->ordered()->get();
+        $options = BlueprintOption::approved()->ordered()->get();
 
         // Group options by category, each as {value, label}
         $grouped = $options->groupBy('category')->map(

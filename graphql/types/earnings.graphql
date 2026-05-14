@@ -1,0 +1,38 @@
+"""
+Per-designer earnings report. Derived from the `payouts` table —
+Nidlo does not hold balances; every entry here is a transfer that
+either reached the designer's MoMo (success) or is awaiting their
+payout-account setup (wallet_pending) / retry (failed).
+
+`grossPesewas` and `netPesewas` are summed in canonical pesewas;
+the FE converts to GHS at the boundary like everywhere else.
+"""
+type EarningsSummaryType {
+    "Number of orders that produced earnings in the selected window."
+    ordersCount: Int!
+    "Gross paid by clients (pre-fee) in the window, in pesewas."
+    grossPesewas: Int!
+    "Total platform fee deducted in the window, in pesewas."
+    feePesewas: Int!
+    "Net actually due to the designer in the window, in pesewas."
+    netPesewas: Int!
+    "Subset of net that has reached the designer's MoMo (status=success)."
+    paidOutPesewas: Int!
+    "Subset of net stuck because the designer hasn't registered a verified payout account (status=wallet_pending)."
+    awaitingPayoutSetupPesewas: Int!
+    "Per-order breakdown, newest first."
+    breakdown: [EarningsBreakdownItemType!]!
+}
+
+type EarningsBreakdownItemType {
+    payoutId: ID!
+    orderId: ID!
+    grossPesewas: Int!
+    feePesewas: Int!
+    netPesewas: Int!
+    "PayoutStatus enum value: pending, processing, success, failed, wallet_pending."
+    status: String!
+    "When the transfer landed on the recipient's MoMo (null until success)."
+    transferredAt: DateTime
+    createdAt: DateTime!
+}

@@ -73,7 +73,11 @@ return [
 
     'fitscan' => [
         'url' => env('FITSCAN_URL', 'http://localhost:8008'),
-        'timeout' => (int) env('FITSCAN_TIMEOUT', 30),
+        // First-time SMPL load + Claude validation can take 60–90s. The
+        // previous 30s default killed legitimate scans mid-pipeline,
+        // which then logged as "AI measurement service is currently
+        // unavailable" while Fitscan was actually still working.
+        'timeout' => (int) env('FITSCAN_TIMEOUT', 120),
         // FS-NIDLO-OPS-01 — shared secret for /api/v1/admin/* endpoints
         // (separate from the per-tenant X-API-Key). Must match
         // FITSCAN_ADMIN_API_KEY on the fitscan service side.

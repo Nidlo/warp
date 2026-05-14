@@ -121,6 +121,12 @@ parameters:
 			path: app/Filament/Pages/Reports/OnboardingFunnelPage.php
 
 		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\System\\FitscanIntegrationPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/System/FitscanIntegrationPage.php
+
+		-
 			message: '#^Cannot call method toIso8601String\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 2
@@ -215,12 +221,6 @@ parameters:
 			identifier: property.notFound
 			count: 1
 			path: app/GraphQL/Mutations/ApplyMeasurementRescan.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Mutations/RemoveMaterial.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$portfolio_images\.$#'
@@ -479,24 +479,6 @@ parameters:
 			identifier: method.nonObject
 			count: 1
 			path: app/Models/WalletAccount.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$client\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Dispute/DisputeService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designer\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Dispute/DisputeService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Services/Dispute/DisputeService.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$ai_baseline_mm\.$#'

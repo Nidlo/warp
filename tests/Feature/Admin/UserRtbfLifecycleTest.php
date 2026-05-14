@@ -75,14 +75,18 @@ it('Policy denies Restore to non-super-admin', function (): void {
     expect($this->admin->can('restore', $target))->toBeTrue();
 });
 
-// ── Friendly error on re-registration ─────────────────────────────
+// ── Re-registration during the recovery window ────────────────────
 
-it('refuses phone re-registration with a friendly error when the phone belongs to a soft-deleted user', function (): void {
+it('returns a pending-restore result when the phone belongs to a soft-deleted user inside the recovery window', function (): void {
     $rtbfd = User::factory()->client()->create(['phone' => '+233244999000']);
     $rtbfd->delete();
 
-    expect(fn () => app(AuthService::class)->findOrCreateByPhone('+233244999000'))
-        ->toThrow(ValidationException::class, 'This account was deleted');
+    $result = app(AuthService::class)->findOrCreateByPhone('+233244999000');
+
+    expect($result['pending_restore'])->toBeTrue();
+    expect($result['is_new'])->toBeFalse();
+    expect($result['user']->id)->toBe($rtbfd->id);
+    expect($result['user']->trashed())->toBeTrue();
 });
 
 it('refuses social-login email signup when the email belongs to a soft-deleted user', function (): void {

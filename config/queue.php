@@ -68,7 +68,15 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            // Default bumped from 90s → 600s (Sprint 35). Body-scan jobs
+            // routinely run 60-120s with HMR2 + Claude validation; at the
+            // 90s default Redis reclaims the job mid-execution and a
+            // second worker picks it up, racing against the first. The
+            // first attempt completes successfully but the worker logs
+            // a MaxAttemptsExceededException for the duplicate. Set
+            // higher than `RunAiMeasurementScan.$timeout` so the job
+            // either finishes or hits its own timeout first.
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 600),
             'block_for' => null,
             'after_commit' => false,
         ],

@@ -17,7 +17,7 @@ final readonly class GenerateStyleProfile
     ) {}
 
     /**
-     * @param  array{measurementId: string}  $args
+     * @param  array{measurementId: string, displayUnit?: string}  $args
      * @return array<string, mixed>
      */
     public function __invoke(mixed $root, array $args): array
@@ -34,8 +34,15 @@ final readonly class GenerateStyleProfile
             throw new Error('Measurement not found.');
         }
 
+        // Whitelist the unit choice so a malicious caller can't smuggle
+        // arbitrary text into the Claude prompt. Anything other than
+        // 'inches' (case-insensitive) falls back to cm.
+        $displayUnit = strtolower((string) ($args['displayUnit'] ?? 'cm')) === 'inches'
+            ? 'inches'
+            : 'cm';
+
         try {
-            $profile = $this->service->generate($user, $measurement);
+            $profile = $this->service->generate($user, $measurement, $displayUnit);
         } catch (StyleClassificationException $e) {
             throw new Error($e->getMessage());
         }

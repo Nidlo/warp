@@ -35,7 +35,7 @@ class StyleClassificationService
      *                                      the user, or the response is
      *                                      malformed.
      */
-    public function generate(User $user, Measurement $measurement): array
+    public function generate(User $user, Measurement $measurement, string $displayUnit = 'cm'): array
     {
         if ($measurement->user_id !== $user->id) {
             throw new StyleClassificationException(
@@ -49,6 +49,7 @@ class StyleClassificationService
             measurementsMm: $measurement->data_mm ?? [],
             fashionInterests: $this->fashionInterestsFor($user),
             availableSpecializations: $available,
+            displayUnit: $displayUnit,
         );
 
         // Defensive: Claude occasionally invents slugs that aren't in our
@@ -94,6 +95,7 @@ class StyleClassificationService
         array $measurementsMm,
         array $fashionInterests,
         array $availableSpecializations,
+        string $displayUnit = 'cm',
     ): array {
         $base = (string) config('services.fitscan.url');
         $apiKey = (string) config('services.fitscan.api_key');
@@ -114,6 +116,7 @@ class StyleClassificationService
                     'measurements_mm' => $measurementsMm,
                     'fashion_interests' => $fashionInterests,
                     'available_specializations' => $availableSpecializations,
+                    'display_unit' => $displayUnit,
                 ]);
 
             if (! $response->successful()) {
