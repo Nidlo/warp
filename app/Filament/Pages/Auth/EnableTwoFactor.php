@@ -131,20 +131,83 @@ class EnableTwoFactor extends Page implements HasForms
 
         Notification::make()
             ->title('Two-factor authentication disabled')
-            ->body('Re-enroll by scanning the QR code below.')
+            ->body('You can still log in with email or SMS OTP if those are enabled.')
             ->warning()
+            ->send();
+    }
+
+    /**
+     * QA-AD-AUTH-004 (rev) — toggle Email OTP for this admin. Requires
+     * a verified email address (so we don't try to send to an unconfirmed
+     * inbox).
+     */
+    public function toggleEmailOtp(): void
+    {
+        $user = $this->user();
+
+        if (! $user->admin_email_otp_enabled && $user->email_verified_at === null) {
+            Notification::make()
+                ->title('Verify your email first')
+                ->body('Confirm your email address before enabling email OTP.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $user->forceFill(['admin_email_otp_enabled' => ! $user->admin_email_otp_enabled])->save();
+
+        Notification::make()
+            ->title($user->admin_email_otp_enabled ? 'Email OTP enabled' : 'Email OTP disabled')
+            ->success()
+            ->send();
+    }
+
+    /**
+     * QA-AD-AUTH-004 (rev) — toggle SMS OTP for this admin. Requires
+     * a verified phone number.
+     */
+    public function toggleSmsOtp(): void
+    {
+        $user = $this->user();
+
+        if (! $user->admin_sms_otp_enabled && $user->phone_verified_at === null) {
+            Notification::make()
+                ->title('Verify your phone first')
+                ->body('Confirm your phone number before enabling SMS OTP.')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $user->forceFill(['admin_sms_otp_enabled' => ! $user->admin_sms_otp_enabled])->save();
+
+        Notification::make()
+            ->title($user->admin_sms_otp_enabled ? 'SMS OTP enabled' : 'SMS OTP disabled')
+            ->success()
             ->send();
     }
 
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('toggle_email_otp')
+                ->label(fn (): string => $this->user()->admin_email_otp_enabled ? 'Disable email OTP' : 'Enable email OTP')
+                ->icon('heroicon-o-envelope')
+                ->color(fn (): string => $this->user()->admin_email_otp_enabled ? 'warning' : 'primary')
+                ->action('toggleEmailOtp'),
+            Action::make('toggle_sms_otp')
+                ->label(fn (): string => $this->user()->admin_sms_otp_enabled ? 'Disable SMS OTP' : 'Enable SMS OTP')
+                ->icon('heroicon-o-device-phone-mobile')
+                ->color(fn (): string => $this->user()->admin_sms_otp_enabled ? 'warning' : 'primary')
+                ->action('toggleSmsOtp'),
             Action::make('disable_two_factor')
-                ->label('Disable 2FA')
+                ->label('Disable authenticator (2FA)')
                 ->icon('heroicon-o-shield-exclamation')
                 ->color('danger')
                 ->requiresConfirmation()
-                ->modalDescription('Disabling 2FA will wipe your secret + recovery codes. You\'ll need to re-enroll to log back in if your role still requires it.')
+                ->modalDescription('Disables your authenticator app + wipes recovery codes. Email / SMS OTP (if enabled) keep working.')
                 ->visible(fn (): bool => $this->user()->hasTwoFactorEnabled())
                 ->action('disableTwoFactor'),
         ];

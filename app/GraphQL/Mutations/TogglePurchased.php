@@ -4,27 +4,37 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
-use App\Models\OrderMaterial;
+use App\Models\OrderItem;
 use Illuminate\Validation\ValidationException;
 
 final readonly class TogglePurchased
 {
     /**
-     * @param  array{materialId: string}  $args
+     * Accepts `itemId` (canonical) or `materialId` (deprecated alias kept
+     * for one release after the order_materials → order_items rename).
+     *
+     * @param  array{itemId?: string, materialId?: string}  $args
      */
-    public function __invoke(mixed $root, array $args): OrderMaterial
+    public function __invoke(mixed $root, array $args): OrderItem
     {
-        $material = OrderMaterial::with('order')->findOrFail($args['materialId']);
-        $user = auth()->user();
-
-        if ($material->order->designer_id !== $user->id) {
+        $id = $args['itemId'] ?? $args['materialId'] ?? null;
+        if ($id === null) {
             throw ValidationException::withMessages([
-                'authorization' => ['Only the assigned designer can manage materials.'],
+                'itemId' => ['Missing item id.'],
             ]);
         }
 
-        $material->update(['is_purchased' => ! $material->is_purchased]);
+        $item = OrderItem::with('order')->findOrFail($id);
+        $user = auth()->user();
 
-        return $material->refresh();
+        if ($item->order->designer_id !== $user->id) {
+            throw ValidationException::withMessages([
+                'authorization' => ['Only the assigned designer can manage cost-book items.'],
+            ]);
+        }
+
+        $item->update(['is_purchased' => ! $item->is_purchased]);
+
+        return $item->refresh();
     }
 }

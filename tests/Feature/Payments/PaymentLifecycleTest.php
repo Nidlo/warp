@@ -353,7 +353,7 @@ it('requires confirmed price before payment', function () {
 
 // --- Payment gate: deposit required for production ---
 
-it('blocks transition to fabric_ready without deposit', function () {
+it('blocks transition to fabric_ready without deposit (DEPOSIT_NOT_PAID)', function () {
     $designer = User::factory()->designer()->create();
     $order = createConfirmedOrderForPayment(designer: $designer);
 
@@ -369,9 +369,38 @@ it('blocks transition to fabric_ready without deposit', function () {
     ]);
 
     $response->assertOk();
-    expect($response->json('errors'))->not->toBeNull();
-    expect($response->json('errors.0.extensions.validation.payment.0'))
-        ->toBe('Deposit must be paid before starting production.');
+    // Structured error code drives the FE confirm dialog instead of a
+    // raw validation-bag toast — that's the whole point of the relax.
+    expect($response->json('errors.0.extensions.code'))->toBe('DEPOSIT_NOT_PAID');
+});
+
+it('allows transition to fabric_ready without deposit when designer acknowledges', function () {
+    // The override path: designer working off-platform / extending credit.
+    // BE proceeds and records the override on the order_updates audit row.
+    $designer = User::factory()->designer()->create();
+    $order = createConfirmedOrderForPayment(designer: $designer);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderStatusInput!) {
+                updateOrderStatus(input: $input) { id status }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'status' => 'fabric_ready',
+                'acceptUnpaidDeposit' => true,
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.updateOrderStatus.status'))->toBe('fabric_ready');
+
+    $audit = $order->updates()->latest()->first();
+    expect($audit->proceeded_without_deposit)->toBeTrue();
 });
 
 it('allows transition to fabric_ready with deposit paid', function () {

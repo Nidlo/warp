@@ -6,6 +6,34 @@ type OtpResponse {
 type AuthPayload {
     "Bearer token for backward compatibility. Prefer cookie-based session auth."
     token: String
+    "The authenticated user. When `pendingRestore` is set the caller has NOT been signed in yet — the user record is included for the restore prompt but no session has been started."
     user: User!
     isNew: Boolean!
+    "Number of orphan orders that were parked against this user's phone and claimed at signup. Drives the post-login toast — 0 when there were no walk-in orders to claim."
+    claimedOrdersCount: Int!
+    "Number of orphan measurements that were parked against this user's phone and claimed at signup. Drives the post-login toast — 0 when there were no walk-in measurements to claim."
+    claimedMeasurementsCount: Int!
+    "Populated when the OTP-verified phone belongs to a soft-deleted account still inside its recovery window. The caller has NOT been signed in; show the restore prompt and call `restoreAccount` or `declineRestore`."
+    pendingRestore: PendingRestore
+}
+
+"Surface set when an OTP-verified phone matches a soft-deleted account inside its recovery window. The caller is not signed in; they choose between `restoreAccount` (revive the existing account) and `declineRestore` (let the soft-delete run its course and start fresh after the window closes)."
+type PendingRestore {
+    "When the account was soft-deleted (start of the recovery window)."
+    deletedAt: DateTime!
+    "When the account will be permanently and irreversibly purged."
+    expiresAt: DateTime!
+    "Whole days left in the recovery window. Floored, so a window with 12 hours remaining shows as 0."
+    daysRemaining: Int!
+}
+
+"Returned by `deleteMyAccount`. Confirms the soft-delete (or immediate force-delete) happened and gives the recovery deadline for the soft-delete path."
+type DeleteAccountPayload {
+    success: Boolean!
+    "True when the caller asked to skip the 30-day recovery window."
+    immediate: Boolean!
+    "Null when `immediate` is true."
+    deletedAt: DateTime
+    "Null when `immediate` is true. After this instant the account is purged."
+    recoverableUntil: DateTime
 }

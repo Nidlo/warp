@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderUpdate;
 use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
+use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -18,6 +19,7 @@ final readonly class UpdateOrder
 {
     public function __construct(
         private OrderNotificationService $notifications,
+        private MeasurementAccessGuard $measurementAccess,
     ) {}
 
     /**
@@ -155,6 +157,25 @@ final readonly class UpdateOrder
 
         // Measurement
         if (array_key_exists('measurementId', $input)) {
+            // Ownership gate — same shape as CreateInternalOrder. The
+            // candidate's legitimacy is evaluated against the
+            // *post-update* client_id / client_phone if either is also
+            // being changed in this mutation, since the caller is
+            // attaching for the new state. (A-01)
+            $effectiveClientId = array_key_exists('clientId', $input)
+                ? $input['clientId']
+                : $order->client_id;
+            $effectiveClientPhone = array_key_exists('clientPhone', $input)
+                ? $input['clientPhone']
+                : $order->client_phone;
+            $this->measurementAccess->assertCanAttach(
+                $user,
+                $input['measurementId'],
+                [
+                    'client_id' => $effectiveClientId,
+                    'client_phone' => $effectiveClientPhone,
+                ],
+            );
             $order->measurement_id = $input['measurementId'];
             $changes[] = 'Measurement profile updated';
         }

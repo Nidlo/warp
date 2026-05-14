@@ -124,6 +124,43 @@ it('accepts the correct code after a single wrong attempt within TTL', function 
     expect($rightResult['message'])->toBe('Phone verified successfully.');
 });
 
+it('accepts the correct code 4 minutes after a wrong attempt (within TTL)', function () {
+    // Real-device repro of the user-reported bug: wrong code at t=0, then
+    // correct code at t≈4min. The 5-min Redis TTL is still alive, so the
+    // otpKey is present and the right code should succeed. We simulate
+    // elapsed time by manually shortening the otpKey TTL to 60s rather
+    // than sleeping the test for 4 minutes. The wrong attempt did NOT
+    // delete the key (we asserted that above); this test guards against a
+    // future regression where TTL handling changes interact badly with
+    // the wrong-then-right sequence.
+    $capturedCode = null;
+
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/code is: (\d{6})/', $message, $m);
+            $capturedCode = $m[1] ?? null;
+
+            return true;
+        })
+        ->andReturn(true);
+
+    $otpService = new OtpService($smsService);
+    $otpService->requestOtp('+233557560032');
+
+    $otpService->verifyOtp('+233557560032', '000000');
+
+    // Simulate ~4 minutes elapsed by re-stamping the otpKey TTL down to
+    // 60s — still positive, still within the original 5-min window.
+    Redis::expire('otp:+233557560032', 60);
+    expect((int) Redis::ttl('otp:+233557560032'))->toBeGreaterThan(0);
+
+    $result = $otpService->verifyOtp('+233557560032', (string) $capturedCode);
+    expect($result['success'])->toBeTrue();
+    expect($result['message'])->toBe('Phone verified successfully.');
+});
+
 it('accepts the correct code after two wrong attempts (still under lockout)', function () {
     // Boundary case: 2 wrongs is still under MAX_FAILED_ATTEMPTS (3), so the
     // 3rd attempt with the correct code must succeed.

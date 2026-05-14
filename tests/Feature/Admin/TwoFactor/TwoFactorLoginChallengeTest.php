@@ -84,7 +84,7 @@ it('rebuilds the form schema in the same request after detecting 2FA (no stale e
         ->values()
         ->all();
 
-    expect($componentNames)->toContain('two_factor_code');
+    expect($componentNames)->toContain('verification_code');
     expect($componentNames)->not->toContain('email');
     expect($componentNames)->not->toContain('password');
 });
@@ -102,7 +102,7 @@ it('completes login when a valid TOTP is submitted on the challenge step', funct
 
     $code = (new Google2FACore)->getCurrentOtp($secret);
     $component
-        ->set('data.two_factor_code', $code)
+        ->set('data.verification_code', $code)
         ->call('authenticate')
         ->assertHasNoErrors();
 
@@ -122,9 +122,9 @@ it('rejects an invalid TOTP on the challenge step (no login)', function (): void
         ->call('authenticate');
 
     $component
-        ->set('data.two_factor_code', '000000')
+        ->set('data.verification_code', '000000')
         ->call('authenticate')
-        ->assertHasErrors(['data.two_factor_code']);
+        ->assertHasErrors(['data.verification_code']);
 
     expect(Auth::check())->toBeFalse();
 });
@@ -142,8 +142,8 @@ it('completes login with a valid recovery code and consumes it', function (): vo
         ->call('authenticate');
 
     $component
-        ->set('useRecoveryCode', true)
-        ->set('data.two_factor_code', $codes[0])
+        ->call('switchMethod', 'recovery')
+        ->set('data.verification_code', $codes[0])
         ->call('authenticate')
         ->assertHasNoErrors();
 
@@ -168,10 +168,10 @@ it('rejects re-using an already-consumed recovery code', function (): void {
         ->call('authenticate');
 
     $component
-        ->set('useRecoveryCode', true)
-        ->set('data.two_factor_code', $codes[0])
+        ->call('switchMethod', 'recovery')
+        ->set('data.verification_code', $codes[0])
         ->call('authenticate')
-        ->assertHasErrors(['data.two_factor_code']);
+        ->assertHasErrors(['data.verification_code']);
 
     expect(Auth::check())->toBeFalse();
 });

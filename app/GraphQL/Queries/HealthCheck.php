@@ -8,6 +8,6 @@ final class HealthCheck
 {
     public function __invoke(mixed $root, array $args): string
     {
-        return 'StitchHub API is running';
+        return 'Nidlo API is running';
     }
 }

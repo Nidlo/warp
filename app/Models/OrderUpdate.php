@@ -22,6 +22,7 @@ class OrderUpdate extends Model
         'notes',
         'photos',
         'updated_by',
+        'proceeded_without_deposit',
     ];
 
     protected function casts(): array
@@ -30,6 +31,7 @@ class OrderUpdate extends Model
             'from_status' => OrderStatus::class,
             'to_status' => OrderStatus::class,
             'photos' => 'array',
+            'proceeded_without_deposit' => 'boolean',
         ];
     }
 

@@ -110,9 +110,19 @@ class Order extends Model
         return $this->hasMany(OrderUpdate::class)->orderBy('created_at');
     }
 
+    public function items(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Back-compat alias for the renamed items() relation. The Lighthouse
+     * schema still exposes the old `materials` field marked @deprecated for
+     * one release so older clients don't break.
+     */
     public function materials(): HasMany
     {
-        return $this->hasMany(OrderMaterial::class);
+        return $this->items();
     }
 
     public function garmentEases(): HasMany

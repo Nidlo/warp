@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Measurement;
 
+use App\Events\PendingMeasurementCreated;
 use App\Models\Measurement;
 use App\Models\MeasurementSnapshot;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 class MeasurementService
@@ -127,6 +129,186 @@ class MeasurementService
     }
 
     /**
+     * Create a measurement parked against a walk-in client's phone, before
+     * they have a user account. AuthService::claimMeasurementsByPhone() at
+     * signup rebinds these rows to the new user_id and clears the phone.
+     *
+     * Mirrors create() but with no user-scoped profile-limit (capped per
+     * phone instead), is_default=false (a pending row isn't "owned" yet),
+     * and no User::measurements() count check. AI baseline + snapshot
+     * recording are preserved identically.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, array<string, float>>|null  $landmarks
+     */
+    public function createForPendingClient(
+        string $pendingClientPhone,
+        string $label,
+        string $unit,
+        array $data,
+        string $source = 'manual',
+        ?array $landmarks = null,
+        ?string $photoUrl = null,
+        ?string $photoPublicId = null,
+        ?string $photoDisk = null,
+    ): Measurement {
+        $maxProfiles = config('blueprint.validation.max_measurement_profiles');
+        $existing = Measurement::query()
+            ->whereNull('user_id')
+            ->where('pending_client_phone', $pendingClientPhone)
+            ->count();
+        if ($existing >= $maxProfiles) {
+            throw ValidationException::withMessages([
+                'measurements' => ["You can park a maximum of {$maxProfiles} measurement profiles per walk-in client."],
+            ]);
+        }
+
+        $this->validateData($data);
+        $this->validateUnit($unit);
+
+        $dataMm = $this->converter->payloadToMm($data, $unit);
+        $isAi = $source === 'ai_photo';
+        $resolvedDisk = $photoDisk ?? ($photoPublicId ? 'local' : null);
+
+        $measurement = DB::transaction(function () use (
+            $pendingClientPhone,
+            $label,
+            $dataMm,
+            $source,
+            $isAi,
+            $landmarks,
+            $photoUrl,
+            $photoPublicId,
+            $resolvedDisk,
+        ): Measurement {
+            $measurement = Measurement::create([
+                'user_id' => null,
+                'pending_client_phone' => $pendingClientPhone,
+                'label' => $label,
+                'data_mm' => $dataMm,
+                'manual_overrides_mm' => [],
+                'landmarks_normalized' => $landmarks,
+                'photo_url' => $photoUrl,
+                'photo_public_id' => $photoPublicId,
+                'photo_disk' => $resolvedDisk,
+                'source' => $source,
+                // Pending rows aren't default — that flag belongs to the user
+                // after claim. claimByPhone() sets the first claimed row as
+                // default if the user has no other measurements.
+                'is_default' => false,
+                'confirmed_at' => Carbon::now(),
+            ]);
+
+            if ($isAi) {
+                $measurement->ai_baseline_mm = $dataMm;
+                $measurement->save();
+            }
+
+            $this->recordSnapshot(
+                $measurement,
+                $isAi ? 'ai_extraction' : 'manual_entry',
+            );
+
+            return $measurement;
+        });
+
+        // Fire AFTER the transaction commits so the listener doesn't
+        // observe a half-built row (and its SMS doesn't go out if the
+        // create rolls back). Auto-invite SMS dedupe happens in the
+        // listener; gating + tests live in config(measurements.auto_invite_*).
+        PendingMeasurementCreated::dispatch($measurement);
+
+        return $measurement;
+    }
+
+    /**
+     * Claim every measurement parked against a phone number when the user
+     * signs up with that phone. Returns the count of claimed rows.
+     *
+     * Called from AuthService::findOrCreateByPhone() (always) and
+     * findOrCreateBySocialProvider() (when the social user already has a
+     * phone — typically because they previously signed up via OTP).
+     */
+    public function claimByPhone(User $user): int
+    {
+        $phone = $user->phone;
+        if ($phone === null || $phone === '') {
+            return 0;
+        }
+
+        $count = DB::transaction(function () use ($user, $phone): int {
+            $orphans = Measurement::query()
+                ->whereNull('user_id')
+                ->where('pending_client_phone', $phone)
+                ->get();
+
+            if ($orphans->isEmpty()) {
+                return 0;
+            }
+
+            $userAlreadyHasMeasurement = $user->measurements()->exists();
+
+            foreach ($orphans as $index => $orphan) {
+                $shouldBeDefault = ! $userAlreadyHasMeasurement && $index === 0;
+                $orphan->update([
+                    'user_id' => $user->id,
+                    'pending_client_phone' => null,
+                    'is_default' => $shouldBeDefault,
+                ]);
+            }
+
+            return $orphans->count();
+        });
+
+        if ($count > 0) {
+            Log::info('Claimed pending measurements at signup', [
+                'user_id' => $user->id,
+                'phone' => $phone,
+                'count' => $count,
+            ]);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Admin force-claim: reassign a pending (orphan) measurement to a
+     * specific user. Used by Filament when support fixes a typo'd phone
+     * — e.g. a designer typed +233241234**5**67 but the actual client
+     * phone is +233241234**6**67. Refuses to operate on a row that
+     * already has a user_id (use the normal update path for that).
+     *
+     * Sets is_default=true if the target user has no other measurement,
+     * matching the auto-claim behaviour at signup. Audit log is emitted
+     * by the caller (Filament page) via LogsAdminActions.
+     */
+    public function claimByUserId(User $user, Measurement $measurement): Measurement
+    {
+        if ($measurement->user_id !== null) {
+            throw ValidationException::withMessages([
+                'measurement' => ['This measurement already belongs to a user. Use the standard edit flow.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($user, $measurement): Measurement {
+            $shouldBeDefault = ! $user->measurements()->exists();
+
+            $measurement->update([
+                'user_id' => $user->id,
+                'pending_client_phone' => null,
+                'is_default' => $shouldBeDefault,
+            ]);
+
+            Log::info('Force-claimed measurement to user via admin panel', [
+                'user_id' => $user->id,
+                'measurement_id' => $measurement->id,
+            ]);
+
+            return $measurement->refresh();
+        });
+    }
+
+    /**
      * Update an existing measurement profile.
      *
      * Partial-update semantics: only the keys actually present in the input
@@ -166,6 +348,18 @@ class MeasurementService
         }
         if ($hasUnit) {
             $this->validateUnit($attributes['unit']);
+        }
+
+        // Sprint 36 — accept landmark edits on update. The user can drag
+        // dots on the LandmarkOverlay in the edit view; the new positions
+        // replace `landmarks_normalized` so the next revisit renders the
+        // overlay at the corrected coordinates. A null landmarks payload
+        // here means "no change", NOT "clear the column" — passing null
+        // would orphan the photo overlay on existing rows.
+        if (array_key_exists('landmarks', $attributes)
+            && is_array($attributes['landmarks'])
+        ) {
+            $changes['landmarks_normalized'] = $attributes['landmarks'];
         }
 
         // Only re-derive data_mm when actual values arrive. A unit-only

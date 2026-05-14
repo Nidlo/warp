@@ -44,20 +44,32 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ConfirmDelivery")
 
-    "Designer adds a material to the order cost book."
-    addMaterial(input: AddMaterialInput!): OrderMaterialType!
+    "Designer adds an item to the order cost book (material, tool, machine, service...)."
+    addItem(input: AddItemInput!): OrderItemType!
         @guard
-        @field(resolver: "App\\GraphQL\\Mutations\\AddMaterial")
+        @field(resolver: "App\\GraphQL\\Mutations\\AddItem")
 
-    "Toggle purchased status of a material."
-    togglePurchased(materialId: ID!): OrderMaterialType!
+    "Deprecated — use addItem. AddMaterialInput is normalised into AddItemInput inside the resolver."
+    addMaterial(input: AddMaterialInput!): OrderItemType!
+        @deprecated(reason: "Use addItem.")
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AddItem")
+
+    "Toggle purchased status of a cost-book item."
+    togglePurchased(itemId: ID, materialId: ID): OrderItemType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\TogglePurchased")
 
-    "Remove a material from the order cost book."
-    removeMaterial(materialId: ID!): Boolean!
+    "Remove a cost-book item from the order."
+    removeItem(itemId: ID!): Boolean!
         @guard
-        @field(resolver: "App\\GraphQL\\Mutations\\RemoveMaterial")
+        @field(resolver: "App\\GraphQL\\Mutations\\RemoveItem")
+
+    "Deprecated — use removeItem."
+    removeMaterial(materialId: ID!): Boolean!
+        @deprecated(reason: "Use removeItem.")
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RemoveItem")
 
     "Update an existing order (designer edits any field, client edits notes only)."
     updateOrder(input: UpdateOrderInput!): OrderType!

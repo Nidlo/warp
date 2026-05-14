@@ -27,8 +27,8 @@ class PlatformAccount extends Model implements Wallet
     public static function resolve(): self
     {
         return self::firstOrCreate(
-            ['name' => 'StitchHub Platform'],
-            ['name' => 'StitchHub Platform'],
+            ['name' => 'Nidlo Platform'],
+            ['name' => 'Nidlo Platform'],
         );
     }
 }

@@ -6,6 +6,8 @@ type User {
     lastName: String @rename(attribute: "last_name")
     otherNames: String @rename(attribute: "other_names")
     fullName: String @rename(attribute: "full_name")
+    "User-supplied height in cm. Captured on the first AI body scan and reused thereafter so the scan input can be left blank on repeat visits."
+    heightCm: Int @rename(attribute: "height_cm")
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
     countryCode: String @rename(attribute: "country_code")
@@ -21,6 +23,8 @@ type User {
     lastActiveAt: DateTime @rename(attribute: "last_active_at")
     termsAcceptedAt: DateTime @rename(attribute: "terms_accepted_at")
     termsAcceptedVersion: String @rename(attribute: "terms_accepted_version")
+    "Per-user record of feature walk-through tours seen. Keys are tour IDs, values are 'completed' or 'skipped'. Missing keys mean the tour hasn't fired."
+    tourProgress: JSON @rename(attribute: "tour_progress")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     designerProfile: DesignerProfile @hasOne
@@ -45,6 +49,13 @@ type DesignerProfile {
     onTimeRate: Float! @rename(attribute: "on_time_rate")
     responseTimeAvg: Int @rename(attribute: "response_time_avg")
     isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
+    "Public studio / workshop name shown on the designer's profile. Distinct from the user's personal name."
+    workshopName: String @rename(attribute: "workshop_name")
+    "Human-readable studio address. Public — clients use it to locate the designer's shop."
+    workshopAddress: String @rename(attribute: "workshop_address")
+    "Studio latitude. Drives `designers near me` distance ranking when set; falls back to the user's personal location if null."
+    workshopLat: Float @rename(attribute: "workshop_lat")
+    workshopLng: Float @rename(attribute: "workshop_lng")
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     profileViewsCount: Int! @rename(attribute: "profile_views_count")
     profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")

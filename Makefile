@@ -38,7 +38,7 @@ setup: install env migrate seed ## Full local setup (install + migrate + seed)
 	@echo "  Run 'make dev' to start development services."
 	@echo ""
 
-setup-fresh: install env ## Fresh setup — drops all tables and re-migrates (DESTRUCTIVE)
+setup-fresh: install env ## Fresh setup — drops all tables + re-migrates (DEV ONLY — NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 	php artisan migrate:fresh --seed --env=testing
 	@echo "Fresh setup complete"
@@ -144,7 +144,7 @@ format: pint ## Format code (alias for pint)
 migrate: ## Run database migrations
 	php artisan migrate
 
-migrate-fresh: ## Fresh migration — drops all tables (DESTRUCTIVE)
+migrate-fresh: ## Fresh migration — drops all tables (DEV ONLY — NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 
 migrate-test: ## Run testing database migrations
@@ -156,7 +156,7 @@ migrate-make: ## Create a new migration (usage: make migrate-make NAME=create_or
 seed: ## Run database seeders
 	php artisan db:seed
 
-db-reset: ## Reset dev + test databases (DESTRUCTIVE)
+db-reset: ## Reset dev + test databases (DEV ONLY — NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 	php artisan migrate:fresh --seed --env=testing
 	@echo "Both databases reset"

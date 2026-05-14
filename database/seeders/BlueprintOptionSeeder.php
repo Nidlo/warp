@@ -122,6 +122,18 @@ class BlueprintOptionSeeder extends Seeder
                 'silk' => 'Silk',
                 'wool' => 'Wool / Suiting',
             ],
+            // Cost-book item type: what the designer is logging. Material is
+            // the historical default (backfilled onto pre-existing rows);
+            // tool/machine/service/other handle the cases where the cost
+            // entry isn't a consumable fabric or trim. Same DB-driven,
+            // user-extensible lookup as the rest of this table.
+            'item_type' => [
+                'material' => 'Material',
+                'tool' => 'Tool',
+                'machine' => 'Machine',
+                'service' => 'Service',
+                'other' => 'Other',
+            ],
         ];
 
         foreach ($categories as $category => $options) {

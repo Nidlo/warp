@@ -32,6 +32,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'first_name',
         'last_name',
         'other_names',
+        'height_cm',
         'password',
         'avatar_url',
         'avatar_public_id',
@@ -65,9 +66,12 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'quiet_hours_end',
         'style_profile',
         'style_profile_generated_at',
+        'tour_progress',
         'two_factor_secret',
         'two_factor_recovery_codes',
         'two_factor_confirmed_at',
+        'admin_email_otp_enabled',
+        'admin_sms_otp_enabled',
     ];
 
     protected $hidden = [
@@ -84,6 +88,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     {
         return [
             'is_verified' => 'boolean',
+            'height_cm' => 'integer',
             'location_lat' => 'decimal:8',
             'location_lng' => 'decimal:8',
             'email_verified_at' => 'datetime',
@@ -98,10 +103,47 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'notification_preferences' => 'array',
             'style_profile' => 'array',
             'style_profile_generated_at' => 'datetime',
+            'tour_progress' => 'array',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
+            'admin_email_otp_enabled' => 'boolean',
+            'admin_sms_otp_enabled' => 'boolean',
         ];
+    }
+
+    /**
+     * QA-AD-AUTH-004 (rev) — Returns the admin's enabled second-factor
+     * methods in priority order (TOTP > Email > SMS). Each method has
+     * its own gate:
+     *   - TOTP requires a confirmed enrolment
+     *   - Email OTP requires a verified email address
+     *   - SMS OTP requires a verified phone number
+     * Returns an empty array when none are on — the login flow then
+     * skips the second-factor prompt and a soft banner nudges the user
+     * to add one.
+     *
+     * @return list<\App\Enums\AdminVerificationMethod>
+     */
+    public function enabledAdminVerificationMethods(): array
+    {
+        $methods = [];
+        if ($this->hasTwoFactorEnabled()) {
+            $methods[] = \App\Enums\AdminVerificationMethod::Totp;
+        }
+        if ($this->admin_email_otp_enabled && $this->email_verified_at !== null) {
+            $methods[] = \App\Enums\AdminVerificationMethod::Email;
+        }
+        if ($this->admin_sms_otp_enabled && $this->phone_verified_at !== null) {
+            $methods[] = \App\Enums\AdminVerificationMethod::Sms;
+        }
+
+        return $methods;
+    }
+
+    public function hasAnyAdminSecondFactor(): bool
+    {
+        return $this->enabledAdminVerificationMethods() !== [];
     }
 
     /**

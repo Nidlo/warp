@@ -258,7 +258,7 @@ class PayoutService
         // Use wallet account details if available, fall back to payout record
         $phone = $walletAccount?->account_number ?? $payout->recipient_phone;
         $network = $walletAccount?->network?->value ?? $payout->recipient_network ?? 'mtn';
-        $name = $walletAccount?->account_name ?? $payout->recipient_name ?? 'StitchHub Designer';
+        $name = $walletAccount?->account_name ?? $payout->recipient_name ?? 'Nidlo Designer';
 
         if ($phone === null || $phone === '') {
             Log::error('Retry payout: no phone number available', ['payout_id' => $payout->id]);
@@ -310,7 +310,7 @@ class PayoutService
             phone: $phone,
             network: $network,
             name: $name,
-            description: 'StitchHub payout retry',
+            description: 'Nidlo payout retry',
         );
 
         if ($response->success) {
@@ -394,7 +394,7 @@ class PayoutService
             phone: $phone,
             network: $network,
             name: $name,
-            description: 'StitchHub payout for order',
+            description: 'Nidlo payout for order',
         );
 
         if ($response->success) {
@@ -475,7 +475,7 @@ class PayoutService
             phone: $walletAccount->account_number,
             network: $network,
             name: $walletAccount->account_name,
-            description: 'StitchHub payout (wallet account added)',
+            description: 'Nidlo payout (wallet account added)',
         );
 
         if ($response->success) {

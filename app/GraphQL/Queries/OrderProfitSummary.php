@@ -11,10 +11,11 @@ final readonly class OrderProfitSummary
 {
     /**
      * @param  array{orderId: string}  $args
+     * @return array<string, mixed>
      */
     public function __invoke(mixed $root, array $args): array
     {
-        $order = Order::with('materials')->findOrFail($args['orderId']);
+        $order = Order::with('items')->findOrFail($args['orderId']);
         $user = auth()->user();
 
         if ($order->designer_id !== $user->id) {
@@ -23,20 +24,25 @@ final readonly class OrderProfitSummary
             ]);
         }
 
-        $materials = $order->materials;
-        $totalMaterialCost = $materials->sum(fn ($m) => $m->unit_cost * $m->quantity);
+        $items = $order->items;
+        $totalItemCost = $items->sum(fn ($i) => $i->unit_cost * $i->quantity);
         $confirmedPrice = $order->confirmed_price ?? 0;
-        $profit = $confirmedPrice - $totalMaterialCost;
+        $profit = $confirmedPrice - $totalItemCost;
 
         return [
-            'totalMaterialCost' => $totalMaterialCost,
+            // Both keys point at the same number — `totalItemCost` is the
+            // canonical name post-rename, `totalMaterialCost` stays as the
+            // deprecated alias for one release.
+            'totalItemCost' => $totalItemCost,
+            'totalMaterialCost' => $totalItemCost,
             'confirmedPrice' => $confirmedPrice,
             'profit' => $profit,
             'marginPercent' => $confirmedPrice > 0
                 ? round(($profit / $confirmedPrice) * 100, 1)
                 : 0.0,
-            'materialCount' => $materials->count(),
-            'purchasedCount' => $materials->where('is_purchased', true)->count(),
+            'itemCount' => $items->count(),
+            'materialCount' => $items->count(),
+            'purchasedCount' => $items->where('is_purchased', true)->count(),
         ];
     }
 }

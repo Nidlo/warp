@@ -110,7 +110,7 @@ class PaystackService implements PaymentGateway
                     'amount' => $amountInPesewas,
                     'recipient' => $recipientCode,
                     'reference' => $reference,
-                    'reason' => $description ?: 'StitchHub Payout',
+                    'reason' => $description ?: 'Nidlo Payout',
                     'currency' => 'GHS',
                 ]);
 
