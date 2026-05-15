@@ -13,7 +13,8 @@
                     {{-- Brand header --}}
                     <tr>
                         <td style="padding: 24px 32px; border-bottom: 1px solid #f0e9dc;">
-                            <span style="font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #1a1612;">Nidlo Admin</span>
+                            <img src="{{ config('app.frontend_url') }}/icons/icon-192x192.svg" width="36" height="36" alt="Nidlo" style="display: inline-block; vertical-align: middle; border-radius: 8px;">
+                            <span style="font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #1a1612; vertical-align: middle; margin-left: 10px;">Nidlo Admin</span>
                         </td>
                     </tr>
 
@@ -34,7 +35,7 @@
                             </div>
 
                             <p style="margin: 24px 0 0 0; font-size: 13px; line-height: 1.6; color: #8a7f6b;">
-                                If you didn't try to sign in, you can ignore this email. Someone may have typed your address by mistake — no harm done.
+                                If you didn't try to sign in, you can ignore this email. Someone may have typed your address by mistake. No harm done.
                             </p>
                         </td>
                     </tr>
@@ -42,7 +43,7 @@
                     {{-- Footer --}}
                     <tr>
                         <td style="padding: 16px 32px; background-color: #fbf7f0; font-size: 12px; color: #8a7f6b;">
-                            Nidlo — Where every stitch begins.
+                            Nidlo. Where every stitch begins.
                         </td>
                     </tr>
                 </table>

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Seed the staging warp + fitscan with deterministic test data so the k6
-# harness has known IDs / tokens to use. Idempotent — re-running gives
+# harness has known IDs / tokens to use. Idempotent - re-running gives
 # the same user back.
 #
 # Outputs lines that go straight into `.env.staging` (which run.sh sources):
@@ -25,8 +25,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${HERE}/.." && pwd)"
 ENV_FILE="${ROOT}/.env.staging"
 
-STAGING_SSH_HOST="${STAGING_SSH_HOST:-deploy@173.212.231.131}"
-STAGING_SSH_KEY="${STAGING_SSH_KEY:-$HOME/.ssh/nidlo_deploy}"
+STAGING_SSH_HOST="${STAGING_SSH_HOST:-deploy@178.63.211.33}"
+STAGING_SSH_KEY="${STAGING_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 STAGING_WARP_PATH="${STAGING_WARP_PATH:-/var/www/nidlo/warp-staging}"
 
 echo "Seeding staging via $STAGING_SSH_HOST ..."
@@ -95,7 +95,7 @@ SEED_OUT=$(ssh -i "$STAGING_SSH_KEY" "$STAGING_SSH_HOST" "cd $STAGING_WARP_PATH 
     echo "# Do not commit. Sourced by scripts/run.sh."
     echo "$SEED_OUT" | grep -E '^(SANCTUM_TOKEN|STAGING_DESIGNER_ID|STAGING_ORDER_ID)='
 
-    # FITSCAN_API_KEY isn't generated here — it was minted manually via the
+    # FITSCAN_API_KEY isn't generated here - it was minted manually via the
     # runbook B.10 flow and stored on the staging warp .env. Read it back
     # from there so we don't have to re-mint.
     FITSCAN_KEY=$(ssh -i "$STAGING_SSH_KEY" "$STAGING_SSH_HOST" "grep '^FITSCAN_API_KEY=' $STAGING_WARP_PATH/.env | cut -d= -f2")

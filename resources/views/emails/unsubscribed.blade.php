@@ -12,6 +12,7 @@
                 <table width="100%" cellpadding="0" cellspacing="0" style="max-width: 480px; background-color: #ffffff; border-radius: 12px; padding: 40px 32px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
                     <tr>
                         <td align="center">
+                            <img src="{{ $frontendUrl }}/icons/icon-192x192.svg" width="48" height="48" alt="Nidlo" style="display: block; margin: 0 auto 16px; border-radius: 10px;">
                             <h1 style="margin: 0 0 8px; font-family: 'Fraunces', Georgia, serif; font-size: 24px; color: #1a1612;">Unsubscribed</h1>
                             <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #3a3128;">
                                 You won't receive email notifications from Nidlo anymore.
