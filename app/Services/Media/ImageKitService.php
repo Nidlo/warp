@@ -51,7 +51,7 @@ class ImageKitService
         $result = $this->imageKit->uploadFile([
             'file' => base64_encode($bytes),
             'fileName' => $fileName,
-            'folder' => "/stitchhub/{$folder}",
+            'folder' => $this->resolveFolder($folder),
             ...$options,
         ]);
 
@@ -64,6 +64,18 @@ class ImageKitService
             'public_id' => $fileId,
             'tags' => [],
         ];
+    }
+
+    /**
+     * Compose the ImageKit upload path from the env-scoped prefix and the
+     * caller's collection name. Env-scoping (config/imagekit.php) is what
+     * keeps a staging cleanup from touching production assets.
+     */
+    private function resolveFolder(string $collection): string
+    {
+        $prefix = trim((string) config('imagekit.folder_prefix'), '/');
+
+        return '/'.$prefix.'/'.trim($collection, '/');
     }
 
     /**
@@ -116,7 +128,7 @@ class ImageKitService
         $image = @imagecreatefromstring($contents);
         if ($image === false) {
             // Should be unreachable after MediaValidator's mime-sniff, but
-            // fail soft — uploading the original is still safer than 500ing.
+            // fail soft -- uploading the original is still safer than 500ing.
             return $contents;
         }
 
