@@ -38,7 +38,7 @@ it('redacts PII fields from request.data', function () {
     expect($data['variables']['last_name'])->toBe(PiiScrubber::REDACTED);
     expect($data['variables']['otp'])->toBe(PiiScrubber::REDACTED);
 
-    // Non-PII fields stay intact — we don't want a blanket nuke.
+    // Non-PII fields stay intact - we don't want a blanket nuke.
     expect($data['query'])->toBe('mutation Login { ... }');
     expect($data['variables']['order_id'])->toBe('ord-123');
 });
@@ -48,11 +48,11 @@ it('drops session cookies and auth headers', function () {
     $event->setRequest([
         'cookies' => [
             'XSRF-TOKEN' => 'secret-csrf',
-            'stitchhub-session' => 'sess-abc',
+            'nidlo-session' => 'sess-abc',
         ],
         'headers' => [
             'Authorization' => 'Bearer 1|abcdefg',
-            'Cookie' => 'stitchhub-session=sess-abc',
+            'Cookie' => 'nidlo-session=sess-abc',
             'X-XSRF-TOKEN' => 'secret-csrf',
             'User-Agent' => 'Mozilla/5.0',
         ],

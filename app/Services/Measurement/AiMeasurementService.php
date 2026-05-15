@@ -17,9 +17,9 @@ class AiMeasurementService
     ) {}
 
     /**
-     * Field mapping from Fitscan `/api/v1/measure` response to the StitchHub
+     * Field mapping from Fitscan `/api/v1/measure` response to the Nidlo
      * measurement schema. Fitscan emits each metric as a flat top-level
-     * `<name>_cm` field containing `{value_cm, confidence, source}` — keys we
+     * `<name>_cm` field containing `{value_cm, confidence, source}` - keys we
      * unwrap in `mapResponse()`. The previous Flask `Live-Measurements-Api`
      * mapping (flat floats: shoulder_width, chest_circumference, etc.) was
      * dropped when the upstream service migrated.
@@ -37,7 +37,7 @@ class AiMeasurementService
         'around_arm_3_4_cm' => ['section' => 'upper_body', 'field' => 'around_arm_3_4'],
         'wrist_cm' => ['section' => 'upper_body', 'field' => 'wrist'],
         'nape_to_waist_cm' => ['section' => 'upper_body', 'field' => 'back_length'],
-        // Sprint 36 — booth coverage. Fields the AI model already produces
+        // Sprint 36 - booth coverage. Fields the AI model already produces
         // but were not previously surfaced through GraphQL → FE.
         'across_back_cm' => ['section' => 'upper_body', 'field' => 'across_back'],
         'across_chest_cm' => ['section' => 'upper_body', 'field' => 'across_chest'],
@@ -64,22 +64,22 @@ class AiMeasurementService
      * Fitscan's `/api/v1/measure` accepts a single image; `sideImage`, when
      * supplied, is accepted by the GraphQL surface for forward compatibility
      * (we still persist it via `MeasurementPhotoStorage` for the user's own
-     * reference) but is NOT sent to the model — the current pipeline is
+     * reference) but is NOT sent to the model - the current pipeline is
      * front-view-only. `heightCm` is required: Fitscan needs either it or
      * `reference_object_cm` to convert pixel measurements to centimetres.
      *
-     * `subjectId` (an opaque per-end-user identifier — the authenticated
+     * `subjectId` (an opaque per-end-user identifier - the authenticated
      * Laravel user UUID) is required to enable Claude-vision landmark
      * verification on Fitscan's side. Without it Fitscan still runs the CV
      * pipeline but skips third-party validation.
      *
-     * `photo_url` + `photo_public_id` + `photo_disk` (S2.5c) — the front
+     * `photo_url` + `photo_public_id` + `photo_disk` (S2.5c) - the front
      * image is persisted via `MeasurementPhotoStorage`, which routes to the
      * configured driver (local by default, ImageKit/Backblaze when env opts
      * in). Best-effort: a failed upload still returns measurements; the
      * user can save the profile without an overlay-on-revisit.
      *
-     * `degraded_modes` (FS-NIDLO-VALID-03) — Fitscan emits structured
+     * `degraded_modes` (FS-NIDLO-VALID-03) - Fitscan emits structured
      * signals about the run (e.g. `["validators_disagree"]` when rule +
      * Claude validators disagreed). Always an array; empty when nothing
      * degraded.
@@ -118,7 +118,7 @@ class AiMeasurementService
 
     /**
      * Path-based variant for the queued `RunAiMeasurementScan` job. The job
-     * deserialises from the queue with no `UploadedFile` available — only
+     * deserialises from the queue with no `UploadedFile` available - only
      * the persisted on-disk path. Behaviour is identical to
      * `extractMeasurements()` except `MeasurementPhotoStorage` isn't invoked
      * (the scan-job already owns the image; the saved measurement record
@@ -143,7 +143,7 @@ class AiMeasurementService
         bool $useEstimatedHeight = false,
         ?string $subjectId = null,
     ): array {
-        // Sprint 36 — persist on the queued path too. The previous
+        // Sprint 36 - persist on the queued path too. The previous
         // contract assumed the FE would re-upload on save, but the
         // async polling flow discards the original File reference long
         // before the user clicks "Save", so photo_url was always null
@@ -178,7 +178,7 @@ class AiMeasurementService
 
     /**
      * Shared HTTP-to-Fitscan flow. Stream the upload via fopen() rather
-     * than getContent() — `getContent()` pulls the whole file (up to 10MB
+     * than getContent() - `getContent()` pulls the whole file (up to 10MB
      * per MediaValidator cap) into PHP memory, then Guzzle copies it
      * again into its own buffer. fopen + 'rb' hands Guzzle a stream
      * resource so bytes flow chunked to Fitscan. (BE-NIDLO-MEAS-03 / BE-M4)
@@ -206,9 +206,9 @@ class AiMeasurementService
             $request = Http::timeout($timeout)
                 ->attach('image', fopen($frontImagePath, 'rb'), $frontImageName);
 
-            // Sprint 34 Phase B — forward the side photo to Fitscan as the
+            // Sprint 34 Phase B - forward the side photo to Fitscan as the
             // `side_image` part. Fitscan reads body DEPTH from its
-            // silhouette instead of guessing depth = width × 0.6 — the
+            // silhouette instead of guessing depth = width × 0.6 - the
             // single biggest accuracy improvement for circumferences.
             if ($sideImagePath !== null && $sideImageName !== null) {
                 $request = $request->attach(
@@ -253,7 +253,7 @@ class AiMeasurementService
 
             $apiData = $response->json();
 
-            // S2.5c — best-effort photo persistence on the configured disk.
+            // S2.5c - best-effort photo persistence on the configured disk.
             // Synchronous path persists from the UploadedFile here so the
             // measurement record gets a stable URL; the queued path skips
             // because the scan-job already owns the bytes and the saved
@@ -352,8 +352,8 @@ class AiMeasurementService
     }
 
     /**
-     * Map Fitscan's response payload to the StitchHub measurement schema.
-     * Fitscan emits each metric as `{value_cm, confidence, source}` — we
+     * Map Fitscan's response payload to the Nidlo measurement schema.
+     * Fitscan emits each metric as `{value_cm, confidence, source}` - we
      * unwrap `value_cm`. Unmapped sections / fields stay null so the FE
      * renders a "manual entry needed" indicator for them.
      *
@@ -372,7 +372,7 @@ class AiMeasurementService
         foreach (self::FIELD_MAP as $apiField => $mapping) {
             $entry = $apiData[$apiField] ?? null;
             // Fitscan nests under value_cm. Tolerate a bare numeric for
-            // forward / backward compat — if the upstream service ever
+            // forward / backward compat - if the upstream service ever
             // simplifies the shape we don't break.
             $value = is_array($entry) ? ($entry['value_cm'] ?? null) : $entry;
             if (is_numeric($value)) {

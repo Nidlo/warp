@@ -21,10 +21,10 @@ use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
 
-#[Name('StitchHub')]
+#[Name('Nidlo')]
 #[Version('0.1.0')]
-#[Instructions('StitchHub development server. Provides tools for running tests, formatting code, static analysis, database queries, scaffolding models, and running artisan commands. Resources expose project docs, GraphQL schema, and environment config.')]
-class StitchHub extends Server
+#[Instructions('Nidlo development server. Provides tools for running tests, formatting code, static analysis, database queries, scaffolding models, and running artisan commands. Resources expose project docs, GraphQL schema, and environment config.')]
+class Nidlo extends Server
 {
     protected array $tools = [
         RunTests::class,

@@ -1,5 +1,5 @@
 # =============================================================================
-# StitchHub Backend - Makefile
+# Nidlo Backend - Makefile
 # =============================================================================
 # Self-contained build/deploy/test interface for the Laravel backend.
 # Works standalone - no dependency on the root monorepo Makefile.
@@ -88,7 +88,7 @@ dev: ## Start all dev services (serve + queue + reverb in background)
 		echo "  Reverb started (PID $$(cat .pids/reverb.pid))"; \
 	fi
 	@echo ""
-	@echo "  API served by Valet at https://backend.stitchhub.test"
+	@echo "  API served by Valet at https://backend.nidlo.test"
 	@echo "  Queue worker + Reverb running in background"
 	@echo "  Logs: tail -f .logs/*.log"
 	@echo "  Stop: make stop"
@@ -292,7 +292,7 @@ storage-link: ## Create storage symlink
 
 help: ## Show this help message
 	@echo ""
-	@echo "  StitchHub Backend - Commands"
+	@echo "  Nidlo Backend - Commands"
 	@echo "  ════════════════════════════════════════════════════════════"
 	@echo ""
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
