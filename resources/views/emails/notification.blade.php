@@ -16,7 +16,8 @@
                             <table width="100%" cellpadding="0" cellspacing="0">
                                 <tr>
                                     <td>
-                                        <span style="font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #1a1612; letter-spacing: -0.01em;">Nidlo</span>
+                                        <img src="{{ $frontendUrl }}/icons/icon-192x192.svg" width="36" height="36" alt="Nidlo" style="display: inline-block; vertical-align: middle; border-radius: 8px;">
+                                        <span style="font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #1a1612; letter-spacing: -0.01em; vertical-align: middle; margin-left: 10px;">Nidlo</span>
                                     </td>
                                     <td align="right" style="font-size: 12px; color: #8a7f6b;">
                                         Where every stitch begins

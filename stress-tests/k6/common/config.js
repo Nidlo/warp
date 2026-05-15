@@ -5,16 +5,21 @@
 
 const ENV = __ENV.NIDLO_ENV || 'staging';
 
+// Every URL is overridable per-env via env vars so the harness works
+// against the current transitional hostnames (warp-stage.snadstudio.com)
+// AND the future nidlo.app hostnames without code changes. The defaults
+// below reflect the FUTURE state; override via .env.staging while the
+// snadstudio.com domain is still in use.
 const HOSTS = {
   staging: {
-    api: 'https://api.staging.nidlo.app',
-    fitscan: 'https://fitscan.staging.nidlo.app',
-    frontend: 'https://staging.nidlo.app',
+    api: __ENV.STAGING_API_URL || 'https://api.staging.nidlo.app',
+    fitscan: __ENV.STAGING_FITSCAN_URL || 'https://fitscan.staging.nidlo.app',
+    frontend: __ENV.STAGING_FRONTEND_URL || 'https://staging.nidlo.app',
   },
   local: {
-    api: 'http://localhost:8000',
-    fitscan: 'http://localhost:8001',
-    frontend: 'http://localhost:3000',
+    api: __ENV.LOCAL_API_URL || 'http://localhost:8000',
+    fitscan: __ENV.LOCAL_FITSCAN_URL || 'http://localhost:8001',
+    frontend: __ENV.LOCAL_FRONTEND_URL || 'http://localhost:3000',
   },
 };
 
@@ -44,7 +49,7 @@ export const BASE = HOSTS[ENV];
 export const SANCTUM_TOKEN = __ENV.SANCTUM_TOKEN || '';
 export const FITSCAN_API_KEY = __ENV.FITSCAN_API_KEY || '';
 
-// Default thresholds — re-used across profiles. Profiles can override with
+// Default thresholds - re-used across profiles. Profiles can override with
 // stricter values; CI gating happens at the profile level.
 //
 // Each threshold has a one-line rationale:
@@ -63,7 +68,7 @@ export const THRESHOLDS = {
   'http_req_duration{scenario:payment}':   ['p(95)<2000'],  // hits Moolre/Paystack in dev mode
 };
 
-// Shared headers — JSON for GraphQL, Bearer if we have a token.
+// Shared headers - JSON for GraphQL, Bearer if we have a token.
 export function gqlHeaders() {
   const h = {
     'Content-Type': 'application/json',
@@ -83,6 +88,6 @@ export function fitscanHeaders() {
   return h;
 }
 
-// Tag helper — every request gets a `scenario` tag so per-scenario thresholds
+// Tag helper - every request gets a `scenario` tag so per-scenario thresholds
 // + result-set filters work in the k6 summary.
 export const scenarioTag = (name) => ({ tags: { scenario: name } });
