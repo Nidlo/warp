@@ -234,3 +234,19 @@ it('composes the email payload with subject + html + unsubscribe url', function 
     expect($payload['html'])->toContain('http://nidlo.test:3000/orders/abc');
     expect($payload['unsubscribeUrl'])->toContain('/notifications/unsubscribe/');
 });
+
+it('renders the Nidlo logo in the notification email header', function (): void {
+    $user = User::factory()->create(['email' => 'logo@example.com']);
+    $payload = app(NotificationEmailComposer::class)->compose(
+        $user,
+        NotificationType::OrderCreated,
+        'New order',
+        'Body copy.',
+        [],
+        null,
+    );
+
+    $frontendUrl = (string) config('app.frontend_url');
+    expect($payload['html'])->toContain("{$frontendUrl}/icons/icon-192x192.svg");
+    expect($payload['html'])->toContain('alt="Nidlo"');
+});
