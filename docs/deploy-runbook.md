@@ -1596,6 +1596,35 @@ sudo supervisorctl restart nidlo-reverb-production
 sudo systemctl restart fitscan
 ```
 
+### Editing `.env` on the server (without 500ing live users)
+
+`.env` is read live when no `config:cache` exists, and read from `bootstrap/cache/config.php` once cached. Editing `.env` and leaving stale cache around is the #1 cause of mid-deploy 500s. Both `make deploy` and the standalone `make recache` target wrap the cache-rebuild in maintenance mode + an HTTP health gate so users never see a half-configured app:
+
+```bash
+# After ANY .env edit on the server:
+cd /var/www/nidlo/warp-production    # or warp-staging
+sudo -u deploy nano .env             # or however you edit
+sudo -u deploy make recache
+```
+
+`make recache` does, in order:
+1. `php artisan down` - traffic gets a clean 503 page, NOT a 500
+2. `optimize:clear` + `optimize` - rebuilds config + route + view + event caches from the new .env
+3. `systemctl reload php8.4-fpm` - workers pick up the new bytecode + opcache flushes
+4. Smoke-test `http://127.0.0.1/up` - if the new state doesn't 200, **maintenance mode stays ON** so you have time to fix it
+5. `php artisan up` - traffic resumes
+
+If the smoke test fails, you'll see:
+
+```
+  Health check FAILED. Staying in maintenance mode.
+  Once fixed:  sudo -u deploy php artisan up
+```
+
+The user-facing 503 page remains until you manually `php artisan up`. Investigate the cause in `storage/logs/laravel.log`, fix, re-run `make recache`, then bring traffic back.
+
+**Hard rule:** don't run `php artisan optimize:clear` directly on production. Use `make recache`. The raw command leaves a window where requests hit a half-configured app, and that's exactly the 500-storm we hit in the May 15 ops session that triggered this doc section.
+
 ### Rollback to a previous commit
 
 Each deploy script does `git reset --hard origin/<branch>`. To roll back, force the branch to point at an older commit, then re-trigger the deploy:

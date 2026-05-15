@@ -194,32 +194,61 @@ optimize: cache ## Optimize for production (cache all)
 # SERVER DEPLOYMENT - Self-contained (no root monorepo needed)
 # =============================================================================
 
-.PHONY: deploy deploy-setup deploy-staging deploy-production server-status server-logs
+.PHONY: deploy recache deploy-setup deploy-staging deploy-production server-status server-logs
 
-deploy: ## Deploy code update to server (fetch + reset + migrate + restart)
-	@echo ""
-	@echo "  Deploying update..."
-	@echo ""
-	# Pull the same branch this checkout is on (staging or production).
-	# `reset --hard` matches origin exactly - same idempotent pattern fitscan uses.
+deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebuild + FPM reload + health gate + reverb restart)
+	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
+	@echo "\n  Deploying $(APP_ENV)...\n"
+	# 1. Maintenance mode FIRST. Live traffic sees a clean 503 page rather
+	#    than the 500s that fly while caches are mid-rebuild + opcache is
+	#    stale. `--retry=15` tells clients to retry after 15s.
+	php artisan down --retry=15 --render="errors::503" || true
+	# 2. Pull the same branch this checkout is on (staging or production).
+	#    `reset --hard` matches origin exactly - same idempotent pattern fitscan uses.
 	git fetch origin
 	git reset --hard origin/$$(git rev-parse --abbrev-ref HEAD)
 	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
+	# 3. Migrate + rebuild caches from the freshly-pulled code + .env
 	php artisan migrate --force
-	php artisan config:cache
-	php artisan route:cache
-	php artisan view:cache
+	php artisan optimize:clear
+	php artisan optimize
 	php artisan lighthouse:clear-cache 2>/dev/null || true
-	php artisan event:cache 2>/dev/null || true
+	# 4. Reload PHP-FPM so its opcache + workers pick up the new bytecode.
+	#    Without this, workers serve old code until they naturally recycle.
+	sudo systemctl reload php$(PHP_VERSION)-fpm
+	# 5. HEALTH GATE - if the app doesn't 200 on /up, leave maintenance
+	#    mode ON so operators see the failure (and users see the 503 page)
+	#    instead of letting a broken deploy go live.
+	@if ! curl -sf -o /dev/null http://127.0.0.1/up; then \
+		echo "\n  Health check FAILED. Staying in maintenance mode."; \
+		echo "  Investigate: tail storage/logs/laravel.log"; \
+		echo "  Once fixed:  sudo -u $(APP_USER) php artisan up"; \
+		exit 1; \
+	fi
+	# 6. Queue + Reverb. queue:restart is a signal flag in Redis - workers
+	#    exit cleanly on their next loop and supervisor's autorestart brings
+	#    them back running the new code. Reverb needs an explicit restart
+	#    because its long-lived WS process doesn't poll for signal flags.
 	php artisan queue:restart
-	# Per-env supervisor program (nidlo-reverb-production / nidlo-reverb-staging).
-	# APP_ENV is read from .env at the top of this Makefile; each checkout has
-	# its own .env so each environment restarts ITS reverb only.
 	sudo supervisorctl restart nidlo-reverb-$(APP_ENV)
-	@echo ""
-	@echo "  Deployment complete!"
-	@echo "  Verify: sudo supervisorctl status"
-	@echo ""
+	# 7. Maintenance mode OFF, traffic resumes against verified code.
+	php artisan up
+	@echo "\n  $(APP_ENV) deploy complete!\n  Verify: sudo supervisorctl status\n"
+
+recache: ## Re-read .env into the runtime config cache safely (run after editing .env on the server)
+	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
+	@echo "\n  Rebuilding $(APP_ENV) caches under maintenance mode...\n"
+	php artisan down --retry=15 --render="errors::503" || true
+	php artisan optimize:clear
+	php artisan optimize
+	sudo systemctl reload php$(PHP_VERSION)-fpm
+	@if ! curl -sf -o /dev/null http://127.0.0.1/up; then \
+		echo "\n  Health check FAILED. Staying in maintenance mode."; \
+		echo "  Once fixed:  sudo -u $(APP_USER) php artisan up"; \
+		exit 1; \
+	fi
+	php artisan up
+	@echo "  $(APP_ENV) caches rebuilt; PHP-FPM reloaded; up."
 
 deploy-setup: ## First-time server provisioning (interactive - picks staging or production)
 	@bash $(DEPLOY_DIR)/setup-server.sh
