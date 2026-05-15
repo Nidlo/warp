@@ -136,10 +136,16 @@ class BlueprintOptionSeeder extends Seeder
             ],
         ];
 
+        // updateOrCreate so label / sort_order edits in the seed list above
+        // propagate to existing rows on re-seed. is_active is intentionally
+        // left to updateOrCreate too: re-seeding restores the canonical
+        // "shipped by default" set. Admin-side soft-deactivation should use
+        // a separate column or the admin UI - this seeder is the source of
+        // truth for which defaults exist + how they render.
         foreach ($categories as $category => $options) {
             $sortOrder = 0;
             foreach ($options as $value => $label) {
-                BlueprintOption::firstOrCreate(
+                BlueprintOption::updateOrCreate(
                     ['category' => $category, 'value' => $value],
                     [
                         'label' => $label,
@@ -169,7 +175,7 @@ class BlueprintOptionSeeder extends Seeder
         foreach ($garmentFields as $garmentType => $fieldGroups) {
             $sortOrder = 0;
             foreach ($fieldGroups as $fieldGroup) {
-                BlueprintGarmentField::firstOrCreate(
+                BlueprintGarmentField::updateOrCreate(
                     ['garment_type' => $garmentType, 'field_group' => $fieldGroup],
                     ['sort_order' => $sortOrder++],
                 );
