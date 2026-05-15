@@ -10,9 +10,14 @@ type User {
     heightCm: Int @rename(attribute: "height_cm")
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
+    region: String @rename(attribute: "region")
     countryCode: String @rename(attribute: "country_code")
     locationLat: Float @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@locationLat")
     locationLng: Float @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@locationLng")
+    "Precise address fields. Owner-only (UserPrivateField self-gate, BE-C1) so the exact street/postal never leaks via the public designer(slug) query."
+    addressLine: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@addressLine")
+    postalCode: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@postalCode")
+    formattedAddress: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@formattedAddress")
     isVerified: Boolean! @rename(attribute: "is_verified")
     isDesigner: Boolean! @method(name: "isDesigner")
     isOnboarded: Boolean! @rename(attribute: "is_onboarded")
@@ -27,7 +32,8 @@ type User {
     tourProgress: JSON @rename(attribute: "tour_progress")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
-    designerProfile: DesignerProfile @hasOne
+    "Designer profile. Private sections (per the designer's public-visibility map) are scrubbed for everyone except the profile owner. See UserPrivateField@designerProfile."
+    designerProfile: DesignerProfile @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@designerProfile")
     hasVerifiedWalletAccount: Boolean! @method(name: "hasVerifiedWalletAccount")
     isImpersonated: Boolean! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@isImpersonated")
     impersonatorEmail: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@impersonatorEmail")
@@ -51,7 +57,7 @@ type DesignerProfile {
     isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
     "Public studio / workshop name shown on the designer's profile. Distinct from the user's personal name."
     workshopName: String @rename(attribute: "workshop_name")
-    "Human-readable studio address. Public — clients use it to locate the designer's shop."
+    "Human-readable studio address. Public, clients use it to locate the designer's shop."
     workshopAddress: String @rename(attribute: "workshop_address")
     "Studio latitude. Drives `designers near me` distance ranking when set; falls back to the user's personal location if null."
     workshopLat: Float @rename(attribute: "workshop_lat")
@@ -59,6 +65,8 @@ type DesignerProfile {
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     profileViewsCount: Int! @rename(attribute: "profile_views_count")
     profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")
+    "Effective public-visibility map (the designer's choices layered over the privacy-first defaults). Keys: bio, pricing, portfolio, experience, stats, city, workshop. The owner edits this from /profile/edit; everyone can read it so the public page knows which sections to render."
+    publicVisibility: JSON @method(name: "effectiveVisibility")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     reviews: [ReviewType!]! @hasMany(relation: "reviews")

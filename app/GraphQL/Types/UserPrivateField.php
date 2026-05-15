@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Types;
 
+use App\Models\DesignerProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\Auth;
  * For every other caller (unauthenticated visitors hitting `designer(slug)`,
  * other designers running `me` against someone else's record, etc.) we
  * return null. Order/Conversation contexts surface phone via their own
- * shapes (Order.client_phone, ClientSearchResult.phone) — those are
+ * shapes (Order.client_phone, ClientSearchResult.phone). Those are
  * intentional and unaffected.
  *
  * Closes the audit's BE-C1 finding: phone/email/location no longer leak
@@ -42,8 +43,23 @@ final readonly class UserPrivateField
         return $this->isSelf($user) ? (float) $user->location_lng : null;
     }
 
+    public function addressLine(User $user): ?string
+    {
+        return $this->isSelf($user) ? $user->address_line : null;
+    }
+
+    public function postalCode(User $user): ?string
+    {
+        return $this->isSelf($user) ? $user->postal_code : null;
+    }
+
+    public function formattedAddress(User $user): ?string
+    {
+        return $this->isSelf($user) ? $user->formatted_address : null;
+    }
+
     /**
-     * QA-AD-USER-012 — true when the current viewer (the user resolving
+     * QA-AD-USER-012: true when the current viewer (the user resolving
      * `me`) is the result of an admin's impersonation session. Only set
      * for the self-resolution path so an arbitrary `designer(slug)` query
      * never leaks the impersonation state of another account.
@@ -58,8 +74,8 @@ final readonly class UserPrivateField
     }
 
     /**
-     * QA-AD-USER-012 — email of the admin who initiated this impersonation
-     * session. Powers the FE banner ("Acting as X — return as <admin>").
+     * QA-AD-USER-012: email of the admin who initiated this impersonation
+     * session. Powers the FE banner ("Acting as X, return as <admin>").
      * Only set on the self path; null otherwise.
      */
     public function impersonatorEmail(User $user): ?string
@@ -80,6 +96,31 @@ final readonly class UserPrivateField
             ->getImpersonator();
 
         return $impersonator?->email;
+    }
+
+    /**
+     * Resolve the designer profile with public-visibility enforcement.
+     *
+     * Resolved here as a field (instead of `@hasOne`) on purpose: the
+     * relation batch loader re-queries the row and would discard an
+     * in-memory scrub, so the only reliable place to hide private
+     * sections is at the moment we hand the model to GraphQL. The owner
+     * (and the owner only) sees the unscrubbed profile so they can review
+     * what they've saved; everyone else gets the privacy-filtered view.
+     */
+    public function designerProfile(User $user): ?DesignerProfile
+    {
+        $profile = $user->designerProfile;
+
+        if ($profile === null) {
+            return null;
+        }
+
+        if (! $this->isSelf($user)) {
+            $profile->applyPublicVisibility();
+        }
+
+        return $profile;
     }
 
     private function isSelf(User $user): bool
