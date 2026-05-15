@@ -1,0 +1,11 @@
+# =============================================================================
+# Nidlo - Laravel Scheduler (production)
+# =============================================================================
+# Drives the daily scheduler: orphan reap, scan TTL purge, pending-invite SMS,
+# OTP cleanup, etc. (see app/Console/Kernel.php or routes/console.php).
+#
+# Install: sudo crontab -u deploy -e   (then paste the line below)
+# Verify:  sudo crontab -u deploy -l
+# =============================================================================
+
+* * * * * cd /var/www/nidlo/warp-production && /usr/bin/php artisan schedule:run >> /dev/null 2>&1

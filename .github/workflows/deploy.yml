@@ -1,5 +1,5 @@
 # =============================================================================
-# Nidlo Backend (warp) — CD Pipeline (Deploy to Server)
+# Nidlo Backend (warp) - CD Pipeline (Deploy to Server)
 # =============================================================================
 # Deploys to staging on push to staging branch.
 # Deploys to production on push to production branch.
@@ -10,15 +10,15 @@
 #   3. SSH key added to server's authorized_keys
 #
 # Required GitHub Secrets:
-#   STAGING_HOST          — Staging server IP/hostname
-#   STAGING_USER          — SSH user (e.g., deploy)
-#   STAGING_SSH_KEY       — Private SSH key for staging
-#   STAGING_BACKEND_PATH  — Backend path on staging (e.g., /var/www/stitchhub/backend)
+#   STAGING_HOST          - Staging server IP/hostname
+#   STAGING_USER          - SSH user (e.g., deploy)
+#   STAGING_SSH_KEY       - Private SSH key for staging
+#   STAGING_BACKEND_PATH  - Backend path on staging (e.g., /var/www/nidlo/warp-staging)
 #
-#   PRODUCTION_HOST          — Production server IP/hostname
-#   PRODUCTION_USER          — SSH user (e.g., deploy)
-#   PRODUCTION_SSH_KEY       — Private SSH key for production
-#   PRODUCTION_BACKEND_PATH  — Backend path on production
+#   PRODUCTION_HOST          - Production server IP/hostname
+#   PRODUCTION_USER          - SSH user (e.g., deploy)
+#   PRODUCTION_SSH_KEY       - Private SSH key for production
+#   PRODUCTION_BACKEND_PATH  - Backend path on production (e.g., /var/www/nidlo/warp-production)
 # =============================================================================
 
 name: Deploy
@@ -37,7 +37,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Run tests first — don't deploy broken code
+  # Run tests first - don't deploy broken code
   # ---------------------------------------------------------------------------
   test:
     name: Pre-deploy Tests

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bootstrap a fresh Ubuntu 24.04 server to run warp (Nidlo Laravel backend).
-# Idempotent — safe to re-run after any failure; already-done steps skip
+# Idempotent - safe to re-run after any failure; already-done steps skip
 # in milliseconds.
 #
 # What it does:
@@ -17,27 +17,36 @@
 #   11. APP_KEY + package:discover + migrate + caches
 #   12. Generate Reverb APP_ID/KEY/SECRET, patch .env, set frontend-visible host/port/scheme
 #   13. Supervisor program for nidlo-reverb-{ENV}
-#   14. Nginx vhost (HTTP only — TLS deferred to certbot, see handoff)
+#   14. Nginx vhost (HTTP only - TLS deferred to certbot, see handoff)
 #   15. /etc/sudoers.d/deploy with the narrow NOPASSWD set
-#   16. Write /root/handoff.txt with the still-manual checklist
+#   16. Netdata Agent (server X-ray, bound to 127.0.0.1)
+#   17. cloudflared (Cloudflare Tunnel for Netdata access)
+#   18. Vector (Better Stack Logs agent - apt install only; token paste in handoff)
+#   19. Write /root/handoff.txt with the still-manual checklist
 #
-# What it does NOT do (intentionally — see handoff.txt):
+# What it does NOT do (intentionally - see handoff.txt):
 #   - DNS A record (you configure at your registrar)
 #   - Let's Encrypt cert issuance (DNS must propagate first)
-#   - Service API keys (Moolre / Paystack / ImageKit / Resend / Sentry — fill later)
+#   - Service API keys (Moolre / Paystack / ImageKit / Resend / Sentry - fill later)
 #   - Fitscan API key wiring (mint on the fitscan box, paste here)
 #   - Vercel env vars on the weft side
+#   - Cloudflare Tunnel login + route (per-account; first-run human step)
+#   - Better Stack Logs token paste (per-account; handoff documents the steps)
+#   - Healthchecks.io ping URL paste (per-check; handoff documents the steps)
 #
 # Run:
 #     sudo bash scripts/bootstrap/bootstrap-warp.sh
 #
-# Unattended (CI / re-provisioning) — pre-set these env vars:
+# Unattended (CI / re-provisioning) - pre-set these env vars:
 #     DOMAIN=api.nidlo.app
 #     APP_ENV=production         # or 'staging'
 #     LE_EMAIL=ops@nidlo.app
 #     DEPLOY_PUBKEY="ssh-ed25519 AAAA..."
+#     INSTALL_NETDATA=yes        # default yes for production, no for staging
+#     INSTALL_CLOUDFLARED=yes    # default yes for production, no for staging
+#     INSTALL_LOG_AGENT=yes      # default yes for production, no for staging
 #     UNATTENDED=1               # disables the "press enter to continue" pauses
-#                                # — implies you've already added the deploy key
+#                                # - implies you've already added the deploy key
 #                                # to GitHub or handle it out-of-band
 
 set -e
@@ -69,9 +78,9 @@ fi
 cat <<'BANNER'
 
   ╔══════════════════════════════════════════════════════════════╗
-  ║    bootstrap-warp.sh — Nidlo Laravel backend installer       ║
+  ║    bootstrap-warp.sh - Nidlo Laravel backend installer       ║
   ║    Provisions a fresh Ubuntu 24.04 server end-to-end.        ║
-  ║    Idempotent — safe to re-run after any failure.            ║
+  ║    Idempotent - safe to re-run after any failure.            ║
   ╚══════════════════════════════════════════════════════════════╝
 
 BANNER
@@ -92,7 +101,19 @@ prompt_default LE_EMAIL   "Email for Let's Encrypt registration"           "ops@
 prompt_multiline DEPLOY_PUBKEY \
     "Paste the contents of your local ~/.ssh/nidlo_deploy.pub (the pub key, one line)"
 
-[ -n "$DEPLOY_PUBKEY" ] || die "DEPLOY_PUBKEY is empty — can't proceed without an admin key"
+[ -n "$DEPLOY_PUBKEY" ] || die "DEPLOY_PUBKEY is empty - can't proceed without an admin key"
+
+# Monitoring stack - defaults differ by APP_ENV. Production gets the full
+# stack; staging stays lean (no per-VPS metrics noise, fewer Better Stack
+# free-tier slots burned). See docs/observability.md for the rationale.
+if [ "$APP_ENV" = "production" ]; then
+    DEFAULT_MON_FLAG="yes"
+else
+    DEFAULT_MON_FLAG="no"
+fi
+prompt_default INSTALL_NETDATA     "Install Netdata Agent (server X-ray)? [yes|no]"          "$DEFAULT_MON_FLAG"
+prompt_default INSTALL_CLOUDFLARED "Install cloudflared (Cloudflare Tunnel)? [yes|no]"       "$DEFAULT_MON_FLAG"
+prompt_default INSTALL_LOG_AGENT   "Install Vector (Better Stack Logs agent)? [yes|no]"     "$DEFAULT_MON_FLAG"
 
 CHECKOUT_DIR="/var/www/nidlo/warp-${APP_ENV}"
 SUPERVISOR_PROG="nidlo-reverb-${APP_ENV}"
@@ -106,6 +127,9 @@ log_info "Will install warp ($APP_ENV) at: $CHECKOUT_DIR"
 log_info "Public hostname:                   $DOMAIN"
 log_info "Reverb internal bind:              127.0.0.1:$REVERB_BIND_PORT"
 log_info "Supervisor program:                $SUPERVISOR_PROG"
+log_info "Netdata Agent:                     $INSTALL_NETDATA"
+log_info "Cloudflare Tunnel (cloudflared):   $INSTALL_CLOUDFLARED"
+log_info "Vector (BetterStack Logs):         $INSTALL_LOG_AGENT"
 echo
 
 if [ -z "${UNATTENDED:-}" ]; then
@@ -113,10 +137,10 @@ if [ -z "${UNATTENDED:-}" ]; then
 fi
 
 # ============================================================================
-# 2. apt — system packages
+# 2. apt - system packages
 # ============================================================================
 
-log_step "[2/14] System packages"
+log_step "[2/17] System packages"
 
 apt-get update >/dev/null
 apt_install_if_missing software-properties-common ca-certificates curl gnupg lsb-release jq
@@ -148,7 +172,7 @@ update-alternatives --set php /usr/bin/php8.4 2>/dev/null || true
 # 3. UFW
 # ============================================================================
 
-log_step "[3/14] UFW firewall"
+log_step "[3/17] UFW firewall"
 
 if ! command -v ufw >/dev/null; then
     apt_install_if_missing ufw
@@ -162,7 +186,7 @@ ufw --force enable >/dev/null
 # 4. Deploy user
 # ============================================================================
 
-log_step "[4/14] Deploy user"
+log_step "[4/17] Deploy user"
 
 ensure_user deploy
 add_authorized_key deploy "$DEPLOY_PUBKEY"
@@ -171,7 +195,7 @@ add_authorized_key deploy "$DEPLOY_PUBKEY"
 # 5. Per-repo GitHub deploy key
 # ============================================================================
 
-log_step "[5/14] GitHub deploy key for warp"
+log_step "[5/17] GitHub deploy key for warp"
 
 DEPLOY_HOME=$(getent passwd deploy | cut -d: -f6)
 WARP_KEY="${DEPLOY_HOME}/.ssh/warp_deploy"
@@ -224,7 +248,7 @@ fi
 # 6. Clone warp
 # ============================================================================
 
-log_step "[6/14] Clone warp"
+log_step "[6/17] Clone warp"
 
 ensure_dir /var/www/nidlo "deploy:deploy" 755
 
@@ -243,7 +267,7 @@ fi
 # 7. Composer install
 # ============================================================================
 
-log_step "[7/14] Composer install (--no-scripts to bypass package:discover)"
+log_step "[7/17] Composer install (--no-scripts to bypass package:discover)"
 
 if [ ! -f "$CHECKOUT_DIR/vendor/autoload.php" ]; then
     sudo -u deploy bash -c "cd $CHECKOUT_DIR && composer install --no-dev --no-scripts --optimize-autoloader --no-interaction"
@@ -255,7 +279,7 @@ fi
 # 8. Postgres role + database
 # ============================================================================
 
-log_step "[8/14] Postgres role + database"
+log_step "[8/17] Postgres role + database"
 
 systemctl_enable_now postgresql
 systemctl_enable_now redis-server
@@ -288,7 +312,7 @@ ensure_postgres_database "$DB_NAME" "nidlo"
 # 9. .env file
 # ============================================================================
 
-log_step "[9/14] Writing $CHECKOUT_DIR/.env"
+log_step "[9/17] Writing $CHECKOUT_DIR/.env"
 
 ENV_FILE="$CHECKOUT_DIR/.env"
 if [ ! -f "$ENV_FILE" ]; then
@@ -342,7 +366,7 @@ MAIL_MAILER=log
 MAIL_FROM_ADDRESS=hello@nidlo.app
 MAIL_FROM_NAME=Nidlo
 
-# ── Service API keys — fill in via handoff.txt before going live ──
+# ── Service API keys - fill in via handoff.txt before going live ──
 RESEND_API_KEY=
 MOOLRE_BASE_URL=https://api.moolre.com
 MOOLRE_API_USER=
@@ -366,7 +390,7 @@ HUBTEL_CLIENT_SECRET=
 HUBTEL_SENDER_ID=
 SENTRY_LARAVEL_DSN=
 
-# ── Fitscan integration — fill in via handoff.txt ──
+# ── Fitscan integration - fill in via handoff.txt ──
 FITSCAN_URL=https://fitscan.${DOMAIN#*.}
 FITSCAN_API_KEY=
 FITSCAN_ADMIN_API_KEY=
@@ -374,7 +398,7 @@ ENV
     chown deploy:deploy "$ENV_FILE"
     chmod 600 "$ENV_FILE"
 else
-    log_skip "$ENV_FILE already exists (not overwriting — edit by hand if needed)"
+    log_skip "$ENV_FILE already exists (not overwriting - edit by hand if needed)"
     # Refresh DB password from creds file in case it changed
     setdefault_env "$ENV_FILE" DB_PASSWORD "$NIDLO_DB_PASS"
 fi
@@ -383,7 +407,7 @@ fi
 # 10. APP_KEY, package:discover, migrate, cache
 # ============================================================================
 
-log_step "[10/14] Laravel key + discovery + migrations + caches"
+log_step "[10/17] Laravel key + discovery + migrations + caches"
 
 if grep -q '^APP_KEY=$' "$ENV_FILE"; then
     log_info "Generating APP_KEY"
@@ -397,14 +421,14 @@ sudo -u deploy bash -c "cd $CHECKOUT_DIR && php artisan migrate --force"
 sudo -u deploy bash -c "cd $CHECKOUT_DIR && php artisan config:cache && php artisan route:cache && php artisan view:cache"
 
 # ============================================================================
-# 11. (Reverb keys are baked into .env above — nothing to do here)
+# 11. (Reverb keys are baked into .env above - nothing to do here)
 # ============================================================================
 
 # ============================================================================
 # 12. Supervisor for Reverb
 # ============================================================================
 
-log_step "[12/14] Supervisor program for Reverb ($SUPERVISOR_PROG)"
+log_step "[12/17] Supervisor program for Reverb ($SUPERVISOR_PROG)"
 
 SUPERVISOR_CONF="/etc/supervisor/conf.d/${SUPERVISOR_PROG}.conf"
 if [ ! -f "$SUPERVISOR_CONF" ]; then
@@ -432,7 +456,7 @@ fi
 # 13. Nginx vhost + Reverb WSS snippet
 # ============================================================================
 
-log_step "[13/14] Nginx vhost + Reverb WSS proxy snippet"
+log_step "[13/17] Nginx vhost + Reverb WSS proxy snippet"
 
 systemctl_enable_now php8.4-fpm
 
@@ -479,7 +503,7 @@ REVERB_SNIPPET="/etc/nginx/snippets/reverb-${APP_ENV}.conf"
 if [ ! -f "$REVERB_SNIPPET" ]; then
     log_info "Writing $REVERB_SNIPPET"
     cat > "$REVERB_SNIPPET" <<NGINX
-# Reverb WSS proxy — $APP_ENV
+# Reverb WSS proxy - $APP_ENV
 location /app/ {
     proxy_pass http://127.0.0.1:$REVERB_BIND_PORT;
     proxy_http_version 1.1;
@@ -507,7 +531,7 @@ fi
 usermod -aG deploy www-data
 chmod -R g+w "$CHECKOUT_DIR/storage" "$CHECKOUT_DIR/bootstrap/cache"
 
-# /var/www/nidlo must be traversable by www-data — fix the umask 077 trap
+# /var/www/nidlo must be traversable by www-data - fix the umask 077 trap
 chmod 755 /var/www/nidlo
 
 nginx -t
@@ -517,7 +541,7 @@ systemctl reload nginx
 # 14. Sudoers for deploy
 # ============================================================================
 
-log_step "[14/14] Sudoers for deploy user (narrow NOPASSWD)"
+log_step "[14/17] Sudoers for deploy user (narrow NOPASSWD)"
 
 SUDOERS=/etc/sudoers.d/deploy
 if [ ! -f "$SUDOERS" ]; then
@@ -542,7 +566,78 @@ else
 fi
 
 # ============================================================================
-# 15. Handoff
+# 15. Netdata Agent (server X-ray)
+# ============================================================================
+
+log_step "[15/17] Netdata Agent (server X-ray)"
+
+if [ "${INSTALL_NETDATA:-no}" != "yes" ]; then
+    log_skip "INSTALL_NETDATA=$INSTALL_NETDATA (skipping)"
+elif systemctl is-active --quiet netdata 2>/dev/null; then
+    log_skip "netdata: already installed + running"
+else
+    log_info "Installing Netdata (stable channel via kickstart)..."
+    # --dont-wait runs non-interactively; --stable-channel pins to releases
+    # rather than the rolling 'nightly' build.
+    wget -qO /tmp/netdata-kickstart.sh https://my-netdata.io/kickstart.sh
+    sh /tmp/netdata-kickstart.sh --dont-wait --non-interactive --stable-channel >/dev/null
+    rm -f /tmp/netdata-kickstart.sh
+fi
+
+# Bind to localhost - port 19999 must NEVER be reachable from the public
+# internet. Access goes through Cloudflare Tunnel (step 16) or SSH tunnel.
+NETDATA_CONF=/etc/netdata/netdata.conf
+if [ -f "$NETDATA_CONF" ] && ! grep -q "bind socket to IP = 127.0.0.1" "$NETDATA_CONF" 2>/dev/null; then
+    log_info "Restricting Netdata to 127.0.0.1:19999"
+    sed -i 's|# bind socket to IP = \*|bind socket to IP = 127.0.0.1|' "$NETDATA_CONF" 2>/dev/null || \
+        sed -i 's|bind socket to IP = \*|bind socket to IP = 127.0.0.1|' "$NETDATA_CONF"
+    systemctl restart netdata 2>/dev/null || true
+fi
+
+# ============================================================================
+# 16. Cloudflare Tunnel (cloudflared)
+# ============================================================================
+
+log_step "[16/17] cloudflared (Cloudflare Tunnel for Netdata)"
+
+if [ "${INSTALL_CLOUDFLARED:-no}" != "yes" ]; then
+    log_skip "INSTALL_CLOUDFLARED=$INSTALL_CLOUDFLARED (skipping)"
+elif command -v cloudflared >/dev/null 2>&1; then
+    log_skip "cloudflared: already installed ($(cloudflared --version 2>&1 | head -1))"
+else
+    log_info "Adding Cloudflare apt repo + installing cloudflared..."
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+    echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" \
+        | tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+    apt-get update >/dev/null
+    apt_install_if_missing cloudflared
+    log_info "cloudflared installed. Human step required: cloudflared tunnel login (see handoff)"
+fi
+
+# ============================================================================
+# 17. Vector (Better Stack Logs agent)
+# ============================================================================
+
+log_step "[17/17] Vector (Better Stack Logs agent)"
+
+if [ "${INSTALL_LOG_AGENT:-no}" != "yes" ]; then
+    log_skip "INSTALL_LOG_AGENT=$INSTALL_LOG_AGENT (skipping)"
+elif command -v vector >/dev/null 2>&1; then
+    log_skip "vector: already installed ($(vector --version 2>&1 | head -1))"
+else
+    log_info "Adding Timberio (Vector) apt repo + installing..."
+    curl -1sLf 'https://repositories.timber.io/public/vector/setup.deb.sh' | bash >/dev/null
+    apt_install_if_missing vector
+    # Vector starts on boot but with the stock /etc/vector/vector.toml it
+    # ships no data anywhere. Human pastes their Better Stack source token
+    # into the config; see handoff. We don't enable + start the unit here
+    # because an unconfigured Vector spams its journal log.
+    systemctl disable vector 2>/dev/null || true
+    log_info "vector installed (stopped). Human step required: paste Better Stack token + config (see handoff)"
+fi
+
+# ============================================================================
+# 18. Handoff
 # ============================================================================
 
 HANDOFF=/root/handoff.txt
@@ -552,7 +647,7 @@ REVERB_APP_KEY=$(grep ^REVERB_APP_KEY= "$ENV_FILE" | cut -d= -f2)
 
 cat > "$HANDOFF" <<EOF
 ================================================================================
-  warp ($APP_ENV) bootstrap complete on $(hostname) — $(date -u +%Y-%m-%dT%H:%M:%SZ)
+  warp ($APP_ENV) bootstrap complete on $(hostname) - $(date -u +%Y-%m-%dT%H:%M:%SZ)
 ================================================================================
 
 The script set up everything that doesn't require human judgment or external
@@ -626,7 +721,7 @@ listed below in the order you should do it.
           su - deploy -c "cd $CHECKOUT_DIR && php artisan config:cache"
 
 --------------------------------------------------------------------------------
-5. Frontend (Vercel) — Reverb env vars
+5. Frontend (Vercel) - Reverb env vars
 --------------------------------------------------------------------------------
    In the Vercel dashboard for weft, add to the $APP_ENV environment:
 
@@ -640,7 +735,90 @@ listed below in the order you should do it.
    Then redeploy weft (Vercel rebuilds the bundle to inline NEXT_PUBLIC_* vars).
 
 --------------------------------------------------------------------------------
-6. Verify end-to-end
+6. Cloudflare Tunnel - finish setup (skip if INSTALL_CLOUDFLARED=no)
+--------------------------------------------------------------------------------
+   cloudflared is installed but unconfigured. Do this once per server:
+
+     a. Authenticate (opens browser on your laptop):
+          sudo cloudflared tunnel login
+        Pick the snadstudio.com (or nidlo.app) zone.
+
+     b. Create the tunnel:
+          sudo cloudflared tunnel create nidlo-netdata-$APP_ENV
+
+     c. Route DNS:
+          sudo cloudflared tunnel route dns nidlo-netdata-$APP_ENV netdata-$APP_ENV.snadstudio.com
+
+     d. Write /etc/cloudflared/config.yml (replace <tunnel-id>):
+          tunnel: nidlo-netdata-$APP_ENV
+          credentials-file: /root/.cloudflared/<tunnel-id>.json
+          ingress:
+            - hostname: netdata-$APP_ENV.snadstudio.com
+              service: http://127.0.0.1:19999
+            - service: http_status:404
+
+     e. Install + start the service:
+          sudo cloudflared service install
+          sudo systemctl enable --now cloudflared
+
+     f. In Cloudflare dashboard → Zero Trust → Access → Applications:
+        create a self-hosted app for netdata-$APP_ENV.snadstudio.com,
+        add a policy "allow email = $LE_EMAIL".
+
+--------------------------------------------------------------------------------
+7. Better Stack Logs - finish setup (skip if INSTALL_LOG_AGENT=no)
+--------------------------------------------------------------------------------
+   Vector is installed but not running (no token configured yet):
+
+     a. Sign up at betterstack.com (free tier: 1 GB/day logs).
+     b. Create a Logs source. Copy the install command they show - it
+        embeds your source token.
+     c. Replace /etc/vector/vector.toml with their generated config.
+     d. Append this stanza so Laravel's log file is also shipped:
+
+          [sources.laravel_log]
+          type = "file"
+          include = ["$CHECKOUT_DIR/storage/logs/laravel.log"]
+          read_from = "end"
+
+          [transforms.tag_env]
+          type = "remap"
+          inputs = ["journald", "laravel_log"]
+          source = '.environment = "$APP_ENV"'
+
+     e. Enable + start:
+          sudo systemctl enable --now vector
+          sudo systemctl status vector | head -10
+
+--------------------------------------------------------------------------------
+8. Better Stack Uptime - add HTTP monitors
+--------------------------------------------------------------------------------
+   In the same Better Stack account → Uptime → New Monitor:
+
+     warp-$APP_ENV       https://$DOMAIN/up                       HTTP 200, 3-min
+     reverb-$APP_ENV     wss://$DOMAIN/app/$REVERB_APP_KEY        WebSocket, 5-min
+
+   Alerts: route to Slack #nidlo-incidents + email $LE_EMAIL.
+   Threshold: 2 consecutive failures (avoids flapping).
+
+--------------------------------------------------------------------------------
+9. Healthchecks.io - scheduler heartbeat (optional)
+--------------------------------------------------------------------------------
+   Recommended if you have Laravel scheduled tasks:
+
+     a. Sign up at healthchecks.io (free tier: 20 checks).
+     b. Create a check "warp-$APP_ENV scheduler". Copy the ping URL.
+     c. Add to $ENV_FILE:
+          HEALTHCHECKS_PING_URL=https://hc-ping.com/<uuid>
+     d. In app/Console/Kernel.php (or routes/console.php), append to each
+        scheduled task:
+          ->thenPing(env('HEALTHCHECKS_PING_URL'))
+          ->thenPingOnFailure(env('HEALTHCHECKS_PING_URL').'/fail');
+     e. Re-cache:
+          su - deploy -c "cd $CHECKOUT_DIR && php artisan config:cache"
+
+--------------------------------------------------------------------------------
+10. Verify end-to-end
 --------------------------------------------------------------------------------
    After certs land:
 
@@ -655,6 +833,13 @@ listed below in the order you should do it.
 
      supervisorctl status $SUPERVISOR_PROG          # expect RUNNING
 
+   Then trigger each alert path once (so you know they actually fire):
+     - Break a Better Stack monitor URL briefly → wait → confirm Slack ping
+     - SSH in: logger -p user.err "test"             → confirm Vector ships it
+     - Pause cron / scheduler                        → confirm Healthchecks pings
+     - Throw a test exception in dev                 → confirm Sentry catches it
+     - Open https://netdata-$APP_ENV.snadstudio.com  → browser metrics load
+
 --------------------------------------------------------------------------------
 Reference
 --------------------------------------------------------------------------------
@@ -663,10 +848,12 @@ Reference
 - Nginx vhost:           $VHOST_AVAIL
 - Reverb supervisor:     $SUPERVISOR_CONF
 - Sudoers:               $SUDOERS
-- Full deploy runbook:   docs/deploy-runbook.md
+- Full deploy runbook:   docs/deploy-runbook.md (Phase I covers monitoring)
+- Observability ref:     docs/observability.md
+- Server split runbook:  docs/server-split-migration.md
 - Fitscan setup doc:     fitscan/docs/server-setup.md (in the fitscan repo)
 EOF
 
 echo
 log_step "Done. See: $HANDOFF"
-log_info "Re-run this script anytime — already-done steps will skip."
+log_info "Re-run this script anytime - already-done steps will skip."

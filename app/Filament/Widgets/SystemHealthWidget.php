@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
- * AD-NIDLO-DASHBOARD-09 — Surfaces critical-path infra health at a glance:
+ * AD-NIDLO-DASHBOARD-09 - Surfaces critical-path infra health at a glance:
  * Postgres, Redis, Reverb WebSocket, and the Fitscan ML service. Each check
  * is bounded so a single down dependency cannot stall the dashboard render.
  */
@@ -91,22 +91,39 @@ class SystemHealthWidget extends StatsOverviewWidget
      */
     private function checkReverb(): array
     {
-        $host = config('reverb.servers.reverb.hostname') ?? config('reverb.apps.apps.0.host');
-        $port = config('reverb.apps.apps.0.options.port', 8080);
+        // Probe the LOOPBACK bind address + port (REVERB_SERVER_HOST /
+        // REVERB_SERVER_PORT), not the public-facing host/port that nginx
+        // proxies. Reverb is a WebSocket daemon; a plain HTTP GET isn't a
+        // valid request shape, so we only check that the TCP port is
+        // listening - that's the strongest "daemon is alive" signal short
+        // of completing the Pusher handshake.
+        $host = (string) config('reverb.servers.reverb.host', '127.0.0.1');
+        $port = (int) config('reverb.servers.reverb.port', 8080);
 
-        if ($host === null) {
-            return ['ok' => false, 'detail' => 'Reverb host not configured'];
+        $errno = 0;
+        $errstr = '';
+        $conn = @stream_socket_client(
+            "tcp://{$host}:{$port}",
+            $errno,
+            $errstr,
+            2.0,
+            STREAM_CLIENT_CONNECT,
+        );
+
+        if ($conn === false) {
+            Log::warning('SystemHealthWidget: reverb check failed', [
+                'host' => $host,
+                'port' => $port,
+                'errno' => $errno,
+                'errstr' => $errstr,
+            ]);
+
+            return ['ok' => false, 'detail' => sprintf('TCP %s:%d unreachable', $host, $port)];
         }
 
-        try {
-            $response = Http::timeout(3)->get(sprintf('http://%s:%s/up', $host, $port));
+        fclose($conn);
 
-            return ['ok' => $response->successful(), 'detail' => sprintf('HTTP %d', $response->status())];
-        } catch (Throwable $e) {
-            Log::warning('SystemHealthWidget: reverb check failed', ['exception' => $e->getMessage()]);
-
-            return ['ok' => false, 'detail' => 'Worker unreachable'];
-        }
+        return ['ok' => true, 'detail' => sprintf('Listening on %s:%d', $host, $port)];
     }
 
     /**
@@ -120,8 +137,10 @@ class SystemHealthWidget extends StatsOverviewWidget
             return ['ok' => false, 'detail' => 'Service URL not configured'];
         }
 
+        // Fitscan's FastAPI router is mounted at /api/v1; the health
+        // endpoint sits inside that prefix. See fitscan/api/routes.py.
         try {
-            $response = Http::timeout(5)->get(rtrim($url, '/').'/health');
+            $response = Http::timeout(5)->get(rtrim($url, '/').'/api/v1/health');
 
             return ['ok' => $response->successful(), 'detail' => sprintf('HTTP %d', $response->status())];
         } catch (Throwable $e) {

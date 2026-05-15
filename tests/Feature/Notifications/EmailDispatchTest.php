@@ -31,7 +31,7 @@ it('ResendMailer is a no-op when RESEND_API_KEY is empty (dev path)', function (
     expect($result)->toBeNull();
 });
 
-// ── NotificationService email branch — toggle on / off ─────────────
+// ── NotificationService email branch - toggle on / off ─────────────
 
 it('dispatches email via the mailer when wantsChannel(email) is true', function (): void {
     $user = User::factory()->create([
@@ -225,12 +225,12 @@ it('composes the email payload with subject + html + unsubscribe url', function 
         'New order from Ama',
         'A 2-piece Kaba & Slit, due 2026-06-15.',
         ['order_id' => 'abc'],
-        'http://stitchhub.test:3000/orders/abc',
+        'http://nidlo.test:3000/orders/abc',
     );
 
     expect($payload['subject'])->toBe('New order on Nidlo');
     expect($payload['html'])->toContain('A 2-piece Kaba');
     expect($payload['html'])->toContain('Nidlo');
-    expect($payload['html'])->toContain('http://stitchhub.test:3000/orders/abc');
+    expect($payload['html'])->toContain('http://nidlo.test:3000/orders/abc');
     expect($payload['unsubscribeUrl'])->toContain('/notifications/unsubscribe/');
 });

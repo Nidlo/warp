@@ -1,6 +1,6 @@
 # Nidlo deploy runbook
 
-Top-to-bottom recipe for standing up Nidlo's infrastructure on fresh Ubuntu 24.04 servers. Written for someone who already runs Linux servers — pasteable command blocks, one-line rationales, no hand-holding. If a step needs a beginner-friendly explanation, see the commit history of this repo (the conversation that produced this doc walked through every edge case).
+Top-to-bottom recipe for standing up Nidlo's infrastructure on fresh Ubuntu 24.04 servers. Written for someone who already runs Linux servers - pasteable command blocks, one-line rationales, no hand-holding. If a step needs a beginner-friendly explanation, see the commit history of this repo (the conversation that produced this doc walked through every edge case).
 
 **Target topology (3 servers):**
 
@@ -33,6 +33,8 @@ Top-to-bottom recipe for standing up Nidlo's infrastructure on fresh Ubuntu 24.0
 
 Three servers, four hostnames, one domain.
 
+> **Single-VPS variant (current production).** The active production VPS runs warp + Fitscan + staging warp + staging Fitscan on **one box** rather than three separate ones. Phases A and B are still the recipe, just executed back-to-back on the same host. When you do this: (a) the swapfile in A.1.5 becomes non-optional (Fitscan's PyTorch processes spike memory hard during scans), (b) Reverb staging binds to `127.0.0.1:6002` instead of `6001` so the two envs don't collide, and (c) every supervisor / nginx / cron config file in `deploy/` has a per-env suffix (`-production` vs `-staging`) for the same reason. The Phase C migration recipe (and the generalized "Migrating to a new VPS" recipe in section 10) still applies when you decide to split off Fitscan or staging onto its own box.
+>
 > **Conventions in this doc:** placeholders look like `<PROD_HOST>`, `<FITSCAN_HOST>`, `<STAGING_HOST>` (IPv4). Commands run as `root` unless noted; `# (as deploy)` means switch via `su - deploy -c '...'` or `ssh deploy@host`. Anything in `${braces}` is a shell variable you set just above the block.
 
 ---
@@ -40,17 +42,18 @@ Three servers, four hostnames, one domain.
 ## Table of contents
 
 1. [Prerequisites](#1-prerequisites)
-2. [Phase A — Provision the production server](#2-phase-a--provision-the-production-server)
-3. [Phase B — Provision the fitscan server](#3-phase-b--provision-the-fitscan-server)
-4. [Phase C — Data migration (Contabo → production)](#4-phase-c--data-migration-contabo--production)
-5. [Phase D — Re-seed staging on the Contabo box](#5-phase-d--re-seed-staging-on-the-contabo-box)
-6. [Phase E — DNS swap to nidlo.app](#6-phase-e--dns-swap-to-nidloapp)
-7. [Phase F — Re-issue TLS certs via Let's Encrypt](#7-phase-f--re-issue-tls-certs-via-lets-encrypt)
-8. [Phase G — Update GitHub Actions secrets](#8-phase-g--update-github-actions-secrets)
-9. [Phase H — First end-to-end deploy + verification](#9-phase-h--first-end-to-end-deploy--verification)
-10. [Operations](#10-operations)
-11. [Pitfalls — rough edges to avoid](#11-pitfalls--rough-edges-to-avoid)
-12. [Appendix — templates](#12-appendix--templates)
+2. [Phase A - Provision the production server](#2-phase-a--provision-the-production-server)
+3. [Phase B - Provision the fitscan server](#3-phase-b--provision-the-fitscan-server)
+4. [Phase C - Data migration (Contabo → production)](#4-phase-c--data-migration-contabo--production)
+5. [Phase D - Re-seed staging on the Contabo box](#5-phase-d--re-seed-staging-on-the-contabo-box)
+6. [Phase E - DNS swap to nidlo.app](#6-phase-e--dns-swap-to-nidloapp)
+7. [Phase F - Re-issue TLS certs via Let's Encrypt](#7-phase-f--re-issue-tls-certs-via-lets-encrypt)
+8. [Phase G - Update GitHub Actions secrets](#8-phase-g--update-github-actions-secrets)
+9. [Phase H - First end-to-end deploy + verification](#9-phase-h--first-end-to-end-deploy--verification)
+10. [Phase I - Observability + alerting](#10-phase-i--observability--alerting)
+11. [Operations](#11-operations)
+12. [Pitfalls - rough edges to avoid](#12-pitfalls--rough-edges-to-avoid)
+13. [Appendix - templates](#13-appendix--templates)
 
 ---
 
@@ -59,12 +62,12 @@ Three servers, four hostnames, one domain.
 Before you start anything below:
 
 - [ ] **Three Ubuntu 24.04 boxes** ordered + reachable via SSH (production / fitscan / staging-is-current-Contabo).
-- [ ] **Local SSH keypair** at `~/.ssh/nidlo_deploy` (and `.pub`). If you don't have one: `ssh-keygen -t ed25519 -C "gh-actions-nidlo-deploy" -f ~/.ssh/nidlo_deploy -N ""`. The same key is used to SSH into all three servers — keep one key, use it everywhere; it's how GitHub Actions reaches each box.
-- [ ] **DNS provider** (where `nidlo.app` is registered) — you need to add A records and wait for propagation.
+- [ ] **Local SSH keypair** at `~/.ssh/nidlo_deploy` (and `.pub`). If you don't have one: `ssh-keygen -t ed25519 -C "gh-actions-nidlo-deploy" -f ~/.ssh/nidlo_deploy -N ""`. The same key is used to SSH into all three servers - keep one key, use it everywhere; it's how GitHub Actions reaches each box.
+- [ ] **DNS provider** (where `nidlo.app` is registered) - you need to add A records and wait for propagation.
 - [ ] **gh CLI** installed + authenticated locally (`gh auth status`).
 - [ ] **GitHub deploy-keys feature enabled** on the org. Check via `gh api /orgs/Nidlo --jq .deploy_keys_enabled_for_repositories`. If `false`, flip it: `gh api -X PATCH /orgs/Nidlo -F deploy_keys_enabled_for_repositories=true`.
-- [ ] **Contabo (staging) box** still running with the current data — Phase C dumps from it.
-- [ ] **Vercel project** for weft already configured — domains added in the Vercel dashboard.
+- [ ] **Contabo (staging) box** still running with the current data - Phase C dumps from it.
+- [ ] **Vercel project** for weft already configured - domains added in the Vercel dashboard.
 
 Variables you'll need throughout (set in each shell session):
 
@@ -77,11 +80,11 @@ export DEPLOY_EMAIL=<your-email>        # for Let's Encrypt registration
 
 ---
 
-## 2. Phase A — Provision the production server
+## 2. Phase A - Provision the production server
 
 Run **on the new production server** as `root`.
 
-### A.1 — System packages
+### A.1 - System packages
 
 ```bash
 set -e
@@ -113,7 +116,29 @@ nginx -v 2>&1
 composer --version | head -1
 ```
 
-### A.2 — UFW (firewall)
+### A.1.5 - Swap file (OOM guard)
+
+Production runs Postgres, Redis, PHP-FPM, 5+ queue workers, Reverb, and (on the single-VPS variant) Fitscan with its Python + PyTorch process. An AI scan can spike memory 1-3 GB per process. With no swap, a co-incidence of two scans + traffic peak triggers the OOM-killer, which picks a victim arbitrarily (often Postgres). Add a 4 GB swapfile as a safety net; it stays unused under normal load.
+
+```bash
+fallocate -l 4G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+
+# Persist across reboots
+grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+# Swap reluctantly (default 60 is too eager for a DB host)
+grep -q '^vm.swappiness' /etc/sysctl.conf || echo 'vm.swappiness=10' >> /etc/sysctl.conf
+sysctl -p
+
+# Verify
+free -h | grep Swap   # should show 4.0Gi
+cat /proc/sys/vm/swappiness   # should print 10
+```
+
+### A.2 - UFW (firewall)
 
 If `ufw` is active on the box and default-deny, port 80/443 won't reach Let's Encrypt:
 
@@ -125,7 +150,7 @@ ufw allow 22/tcp        # don't lose your SSH session
 ufw reload
 ```
 
-### A.3 — Create the deploy user
+### A.3 - Create the deploy user
 
 ```bash
 adduser --disabled-password --gecos "" deploy
@@ -141,12 +166,12 @@ chown -R deploy:deploy /home/deploy/.ssh
 #   ssh -i ~/.ssh/nidlo_deploy deploy@${PROD_HOST} echo ok
 ```
 
-### A.4 — PostgreSQL database + role
+### A.4 - PostgreSQL database + role
 
 ```bash
 systemctl is-active postgresql
 
-# Generate one strong password — saved to a root-only file for later
+# Generate one strong password - saved to a root-only file for later
 WARP_DB_PASS=$(openssl rand -base64 32 | tr -d '=' | tr '/' '_')
 umask 077
 cat > /root/.nidlo-db-creds <<EOF
@@ -165,16 +190,16 @@ PGPASSWORD="$WARP_DB_PASS" psql -h 127.0.0.1 -U nidlo -d nidlo -c 'SELECT curren
 redis-cli ping
 ```
 
-> Production has **one** DB on this server (no `_staging` here — that lives on the staging box).
+> Production has **one** DB on this server (no `_staging` here - that lives on the staging box).
 
-### A.5 — Per-repo SSH deploy keys (so deploy user can clone private repos)
+### A.5 - Per-repo SSH deploy keys (so deploy user can clone private repos)
 
 GitHub requires unique deploy keys per private repo. We generate one on the server, register the `.pub` as a deploy key on `Nidlo/warp`.
 
 ```bash
 mkdir -p /var/www/nidlo
 chown -R deploy:deploy /var/www/nidlo
-chmod 755 /var/www/nidlo            # PITFALL #1 — see Section 11
+chmod 755 /var/www/nidlo            # PITFALL #1 - see Section 11
 
 su - deploy -c '
 set -e
@@ -208,7 +233,7 @@ gh repo deploy-key list --repo Nidlo/warp
 rm /tmp/warp_prod_deploy.pub
 ```
 
-### A.6 — Clone warp + install deps
+### A.6 - Clone warp + install deps
 
 Back on the production server, as root:
 
@@ -225,7 +250,7 @@ composer install --no-dev --no-scripts --optimize-autoloader --no-interaction
 '
 ```
 
-### A.7 — Write production `.env`
+### A.7 - Write production `.env`
 
 ```bash
 set -a; source /root/.nidlo-db-creds; set +a
@@ -254,7 +279,7 @@ CACHE_STORE=redis
 QUEUE_CONNECTION=redis
 SESSION_DRIVER=redis
 # 30-day sliding session window. Re-OTP only after 30 days of total
-# inactivity — every authenticated request rolls the TTL forward.
+# inactivity - every authenticated request rolls the TTL forward.
 SESSION_LIFETIME=43200
 SESSION_EXPIRE_ON_CLOSE=false
 SESSION_DOMAIN=.nidlo.app
@@ -264,7 +289,7 @@ REDIS_CACHE_DB=1
 
 # SPA uses the Sanctum cookie flow, whose lifetime is governed by
 # SESSION_LIFETIME above. SANCTUM_EXPIRATION only matters if a future
-# mobile / CLI client mints a Bearer token — null = never expire.
+# mobile / CLI client mints a Bearer token - null = never expire.
 SANCTUM_EXPIRATION=null
 
 FRONTEND_URL=https://nidlo.app
@@ -285,7 +310,7 @@ MAIL_MAILER=log
 MAIL_FROM_ADDRESS=hello@nidlo.app
 MAIL_FROM_NAME=Nidlo
 
-# Third-party API keys — fill in before going live. See pitfall #4.
+# Third-party API keys - fill in before going live. See pitfall #4.
 MOOLRE_BASE_URL=https://api.moolre.com
 MOOLRE_API_USER=
 MOOLRE_PUBLIC_KEY=
@@ -308,7 +333,7 @@ HUBTEL_CLIENT_SECRET=
 SENTRY_LARAVEL_DSN=
 RESEND_API_KEY=
 
-# Fitscan service is on its own box — reach it via private network or HTTPS.
+# Fitscan service is on its own box - reach it via private network or HTTPS.
 # For internal-only, use a private IP. For public, the nidlo.app hostname.
 FITSCAN_URL=https://fitscan.nidlo.app
 ENV
@@ -321,14 +346,82 @@ su - deploy -c '
 set -e
 cd /var/www/nidlo/warp-production
 php artisan key:generate --no-interaction --force
-# Migrations are run AFTER data restore — see Phase C. Skip here.
+# Migrations are run AFTER data restore - see Phase C. Skip here.
 php artisan package:discover --ansi
 '
 ```
 
 > **Don't run migrations yet.** Phase C will restore the existing Contabo DB into this fresh `nidlo` database. Running `migrate` first would create empty tables that `pg_restore` then collides with.
 
-### A.8 — nginx vhost (HTTP first; TLS in Phase F)
+### A.7.5 - Env-var checklist (production)
+
+Use this table to verify the `.env` you wrote in A.7 has every key the app reads at runtime. Group A is boot-or-fail; B is feature-or-fail (the app boots, but the feature returns "service not configured" errors); C is hardening / production defaults; D is optional / deferred.
+
+| Key | Group | Production value pattern | Notes |
+|---|---|---|---|
+| `APP_NAME` | A | `Nidlo` | |
+| `APP_ENV` | A | `production` / `staging` | Drives default for `IMAGEKIT_FOLDER_PREFIX`, `SENTRY_ENVIRONMENT` |
+| `APP_KEY` | A | `base64:...` (32 bytes) | Generated by `php artisan key:generate` |
+| `APP_DEBUG` | A | `false` | NEVER true in production |
+| `APP_URL` | A | `https://warp.snadstudio.com` -> `https://api.nidlo.app` | |
+| `FRONTEND_URL` | A | `https://nidlo.snadstudio.com` -> `https://nidlo.app` | |
+| `DB_CONNECTION` | A | `pgsql` | Laravel defaults to mysql; must override |
+| `DB_HOST` `DB_PORT` `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | A | Local Postgres | |
+| `REDIS_HOST` `REDIS_PORT` | A | `127.0.0.1` `6379` | |
+| `REDIS_CLIENT` | A | `predis` | Project standard - pure PHP, no compile |
+| `REDIS_PASSWORD` | A | `null` | Only set if redis requires auth |
+| `REDIS_DB` `REDIS_CACHE_DB` | C | `0` `1` | Two-DB split: `cache:clear` shouldn't log everyone out |
+| `CACHE_STORE` `CACHE_PREFIX` | C | `redis` `nidlo_` | Prefix isolates this app on shared Redis |
+| `QUEUE_CONNECTION` | A | `redis` | |
+| `SESSION_DRIVER` | A | `redis` | |
+| `SESSION_DOMAIN` | A | `.snadstudio.com` (-> `.nidlo.app`) | Leading dot allows cross-subdomain cookie |
+| `SESSION_LIFETIME` | C | `43200` (30 days) | PWA - re-OTP costs paid SMS, keep long |
+| `SESSION_ENCRYPT` `SESSION_SECURE_COOKIE` `SESSION_EXPIRE_ON_CLOSE` `SESSION_PATH` | C | `true` `true` `false` `/` | |
+| `SANCTUM_STATEFUL_DOMAINS` | A | `nidlo.snadstudio.com` (-> `nidlo.app`) | Frontend hostname, no scheme |
+| `SANCTUM_EXPIRATION` | C | `null` | Cookie auth ignores this; only Bearer tokens use it |
+| `BROADCAST_CONNECTION` | A | `reverb` | |
+| `REVERB_APP_ID` `REVERB_APP_KEY` `REVERB_APP_SECRET` | A | Random per env, NOT defaults | Generate per A.11 |
+| `REVERB_HOST` `REVERB_PORT` `REVERB_SCHEME` | A | `warp.snadstudio.com` `443` `https` | Public-facing values |
+| `REVERB_SERVER_HOST` `REVERB_SERVER_PORT` | A | `127.0.0.1` `6001` (staging: `6002`) | Where the daemon binds |
+| `MAIL_MAILER` | B | `resend` (not `log`!) | `log` silently logs every transactional email to a file |
+| `RESEND_API_KEY` | B | `re_...` | Fill or no email goes out |
+| `MAIL_FROM_ADDRESS` `MAIL_FROM_NAME` | B | `hello@nidlo.app` `Nidlo` | Must match a verified Resend sender domain |
+| `ARKESEL_API_KEY` `ARKESEL_SENDER_ID` | B | from Arkesel | **Without this, OTP login fails - no one can sign up** |
+| `HUBTEL_CLIENT_ID` `HUBTEL_CLIENT_SECRET` `HUBTEL_SENDER_ID` | B | from Hubtel | SMS failover; single-provider risk if empty |
+| `MOOLRE_API_USER` `MOOLRE_PUBLIC_KEY` `MOOLRE_SECRET_KEY` `MOOLRE_ACCOUNT_NUMBER` `MOOLRE_WEBHOOK_SECRET` | B | from Moolre | Primary payment gateway |
+| `MOOLRE_BASE_URL` | C | `https://api.moolre.com` | |
+| `PAYSTACK_PUBLIC_KEY` `PAYSTACK_SECRET_KEY` `PAYSTACK_WEBHOOK_SECRET` | B | from Paystack | Payment fallback |
+| `PLATFORM_FEE_RATE` `PLATFORM_FEE_MINIMUM` | C | `10` `100` | Percent x 1, pesewas |
+| `AUTO_PAYOUT_ENABLED` | C | `true` (when ready) | Gate for the ProcessInstantPayout listener |
+| `IMAGEKIT_PUBLIC_KEY` `IMAGEKIT_PRIVATE_KEY` | B | from ImageKit | **Without this, every upload returns "service not configured"** |
+| `IMAGEKIT_URL_ENDPOINT` | A | `https://ik.imagekit.io/snad` | |
+| `IMAGEKIT_FOLDER_PREFIX` | C | `nidlo/production` (auto-derived from APP_ENV) | Env-scoping prevents staging cleanups from touching prod assets |
+| `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET` | B | from Google Cloud Console | OAuth |
+| `APPLE_CLIENT_ID` | B | `app.nidlo.<bundle>` | Apple Sign-In |
+| `LIGHTHOUSE_DEBUG` | C | `0` | Otherwise GraphQL leaks stack traces to clients |
+| `LIGHTHOUSE_SECURITY_DISABLE_INTROSPECTION` | C | `true` | Hide schema from public `/graphql` |
+| `LIGHTHOUSE_MAX_QUERY_COMPLEXITY` `LIGHTHOUSE_MAX_QUERY_DEPTH` | C | `300` `10` | DoS guard |
+| `FITSCAN_URL` `FITSCAN_API_KEY` `FITSCAN_ADMIN_API_KEY` | A | Phase B output | See A.11 + B.10 |
+| `CORS_ALLOWED_ORIGINS` | A | `https://nidlo.snadstudio.com` (-> `https://nidlo.app`) | Comma-separated |
+| `CORS_ALLOWED_ORIGINS_PATTERNS` | D | `#^https://nidlo-frontend-[a-z0-9-]+\.vercel\.app$#` | Only if Vercel preview URLs need API access |
+| `SENTRY_LARAVEL_DSN` | C | from Sentry | Without it the first incident leaves no audit trail |
+| `FIREBASE_CREDENTIALS` `FIREBASE_PROJECT_ID` | D | from Firebase | FCM push - schema-only / beta-deferred today |
+| `AWS_*` | D | Backblaze B2 keys | Off-CDN backup storage; planned, not wired |
+| `TERMS_VERSION` `PRIVACY_VERSION` | D | Bump when legal text changes | Has defaults in config |
+
+After populating, re-cache and verify the app boots:
+
+```bash
+su - deploy -c '
+cd /var/www/nidlo/warp-production
+php artisan config:cache
+php artisan route:cache
+php artisan event:cache
+'
+curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1/  # expect 200 / 302
+```
+
+### A.8 - nginx vhost (HTTP first; TLS in Phase F)
 
 ```bash
 cat > /etc/nginx/sites-available/warp-production <<'NGINX'
@@ -366,7 +459,7 @@ systemctl enable --now php8.4-fpm
 nginx -t && systemctl reload nginx
 ```
 
-### A.9 — Supervisor for Reverb
+### A.9 - Supervisor for Reverb
 
 ```bash
 cat > /etc/supervisor/conf.d/nidlo-reverb-production.conf <<'CONF'
@@ -387,7 +480,63 @@ supervisorctl update
 supervisorctl status nidlo-reverb-production
 ```
 
-### A.10 — Narrow sudoers for the deploy user
+> **Why we bind to 127.0.0.1:6001 (not 0.0.0.0:8080).** Public traffic enters at 443 on nginx, which proxies the `/app` and `/apps` paths to the loopback Reverb. Exposing Reverb directly to the internet bypasses the firewall rules and TLS termination. Staging mirrors this on `127.0.0.1:6002` so the two envs coexist on one VPS.
+
+### A.9.5 - Supervisor for the queue worker
+
+**Critical.** Without these workers, every dispatched job sits in Redis untouched: payouts queue but never execute, AI scans stay "pending" forever, no emails / push / SMS are sent, account deletion (RTBF) silently fails. `QUEUE_CONNECTION=redis` in the `.env` only routes jobs **to** Redis - something has to **consume** them.
+
+```bash
+cat > /etc/supervisor/conf.d/nidlo-queue-production.conf <<'CONF'
+[program:nidlo-queue-production]
+process_name=%(program_name)s_%(process_num)02d
+command=/usr/bin/php /var/www/nidlo/warp-production/artisan queue:work redis --sleep=3 --tries=3 --max-time=3600 --max-jobs=1000 --backoff=10
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=deploy
+numprocs=5
+redirect_stderr=true
+stdout_logfile=/var/log/supervisor/nidlo-queue-production.log
+stdout_logfile_maxbytes=10MB
+stdout_logfile_backups=5
+stopwaitsecs=3600
+CONF
+
+supervisorctl reread
+supervisorctl update
+supervisorctl status | grep nidlo-queue-production
+```
+
+Flag rationale (worth understanding because tuning these is a real choice you'll re-make under load):
+
+- `--sleep=3` - poll interval when the queue is empty. Low overhead + fast wake on a new job.
+- `--tries=3` - retry a failing job three times before moving it to `failed_jobs`. Anything past three is almost always a real bug, not a transient.
+- `--max-time=3600` + `--max-jobs=1000` - the worker exits after 1 hour or 1000 jobs, and supervisor restarts it. Two independent guardrails against PHP memory bloat over long-lived processes.
+- `--backoff=10` - 10s between retries. Gives transient Moolre / SMS provider errors room to recover before the next attempt.
+- `numprocs=5` - five parallel workers. Beta scale (2-3) works on as few as 2; AI scans are long-running so 5 keeps short jobs from starving behind them. Each worker is a separate PHP process (~50-80 MB) so do the multiplication when sizing the VPS.
+- `stopwaitsecs=3600` - supervisor waits up to an hour for an in-flight job to finish on `stop` / `restart`. Critical: a deploy mid-payment-transfer must not kill the worker between "debit buyer" and "credit designer". Matches `--max-time`.
+
+Quick sanity:
+
+```bash
+# Are the procs running and the queue draining?
+supervisorctl status | grep nidlo-queue-production
+redis-cli -n 0 LLEN queues:default     # should be near 0
+```
+
+If they're stuck in `STARTING` or flip to `FATAL`, the log is the first thing to check:
+
+```bash
+tail -50 /var/log/supervisor/nidlo-queue-production.log
+```
+
+The most common cause is a permissions mismatch: the `user=deploy` line must match the actual file owner of `/var/www/nidlo/warp-production/.env` (otherwise the workers can't read the env and immediately die).
+
+> **Deploy semantics.** `make deploy` runs `php artisan queue:restart`, which sets a Redis signal flag. Running workers check the flag between jobs; when they see it, they exit cleanly. Supervisor's `autorestart=true` brings them back, now running the new code. You do **not** need to `supervisorctl restart` the queue program on deploy. (Reverb is different - its WebSocket process holds long-lived connections, so the Makefile restarts it explicitly.)
+
+### A.10 - Narrow sudoers for the deploy user
 
 ```bash
 cat > /etc/sudoers.d/deploy <<'SUDO'
@@ -395,6 +544,7 @@ deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart php8.4-fpm
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.4-fpm
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx
 deploy ALL=(root) NOPASSWD: /usr/bin/supervisorctl restart nidlo-reverb-production
+deploy ALL=(root) NOPASSWD: /usr/bin/supervisorctl restart nidlo-queue-production:*
 SUDO
 chmod 440 /etc/sudoers.d/deploy
 visudo -cf /etc/sudoers.d/deploy
@@ -403,9 +553,9 @@ visudo -cf /etc/sudoers.d/deploy
 su - deploy -c 'sudo -n /usr/bin/systemctl reload nginx && echo OK'
 ```
 
-> **Pitfall #9:** use the full path `/usr/bin/systemctl`. `/bin/systemctl` looks correct but sudoers does literal matching — these are NOT interchangeable even though `/bin` is a symlink to `/usr/bin`.
+> **Pitfall #9:** use the full path `/usr/bin/systemctl`. `/bin/systemctl` looks correct but sudoers does literal matching - these are NOT interchangeable even though `/bin` is a symlink to `/usr/bin`.
 
-### A.11 — Generate Reverb keys + patch `.env`
+### A.11 - Generate Reverb keys + patch `.env`
 
 Reverb authenticates WebSocket handshakes against three values: `APP_ID`, `APP_KEY`, `APP_SECRET`. Without them set, every browser WSS connect attempt is rejected and chat / order-status / payment-status broadcasts go nowhere.
 
@@ -416,7 +566,7 @@ echo "REVERB_APP_KEY=$(openssl rand -hex 16)"
 echo "REVERB_APP_SECRET=$(openssl rand -hex 32)"
 ```
 
-Patch warp's `.env` with the three values, plus the **public-facing** Reverb host / port / scheme (these are what the frontend sees — not the internal bind address):
+Patch warp's `.env` with the three values, plus the **public-facing** Reverb host / port / scheme (these are what the frontend sees - not the internal bind address):
 
 ```bash
 # Replace <ID> / <KEY> / <SECRET> with the values you just generated.
@@ -434,14 +584,14 @@ su - deploy -c 'cd /var/www/nidlo/warp-production && php artisan config:cache'
 supervisorctl restart nidlo-reverb-production
 ```
 
-> **Three pairs that confuse people.** `REVERB_HOST/PORT/SCHEME` are frontend-visible (port 443, public hostname). `REVERB_SERVER_HOST/PORT` are where Reverb itself binds (`127.0.0.1:6001` — nginx proxies to it). `REVERB_APP_KEY` is public (frontend sends it in the WSS handshake); `REVERB_APP_SECRET` is server-only and must never appear in any Vercel env or browser bundle. See pitfall #5.
+> **Three pairs that confuse people.** `REVERB_HOST/PORT/SCHEME` are frontend-visible (port 443, public hostname). `REVERB_SERVER_HOST/PORT` are where Reverb itself binds (`127.0.0.1:6001` - nginx proxies to it). `REVERB_APP_KEY` is public (frontend sends it in the WSS handshake); `REVERB_APP_SECRET` is server-only and must never appear in any Vercel env or browser bundle. See pitfall #5.
 
-### A.12 — Add WSS proxy in nginx
+### A.12 - Add WSS proxy in nginx
 
-Browsers can't talk to internal `127.0.0.1:6001` directly — they connect over TLS to `wss://<DOMAIN>/app/<KEY>`, and nginx upgrades + proxies the connection through to Reverb. Two location blocks per env: `/app/` for the WebSocket itself, `/apps/` for warp's "trigger broadcast" HTTP calls.
+Browsers can't talk to internal `127.0.0.1:6001` directly - they connect over TLS to `wss://<DOMAIN>/app/<KEY>`, and nginx upgrades + proxies the connection through to Reverb. Two location blocks per env: `/app/` for the WebSocket itself, `/apps/` for warp's "trigger broadcast" HTTP calls.
 
 ```bash
-# Per-env snippet — change the upstream port for staging (6002 instead of 6001)
+# Per-env snippet - change the upstream port for staging (6002 instead of 6001)
 cat > /etc/nginx/snippets/reverb-production.conf <<'NGINX'
 location /app/ {
     proxy_pass http://127.0.0.1:6001;
@@ -470,7 +620,7 @@ grep -q 'snippets/reverb-production.conf' /etc/nginx/sites-available/warp-produc
 nginx -t && systemctl reload nginx
 ```
 
-### A.13 — Verify the WSS handshake
+### A.13 - Verify the WSS handshake
 
 ```bash
 APP_KEY="<the-REVERB_APP_KEY-you-set>"
@@ -487,13 +637,13 @@ Expect `< HTTP/1.1 101 Switching Protocols`. Any other response (especially 404,
 
 ---
 
-## 3. Phase B — Provision the fitscan server
+## 3. Phase B - Provision the fitscan server
 
-Run **on the new fitscan server** as `root`. This is leaner than Phase A — Python only, no PHP, no nginx (fitscan is reached via warp).
+Run **on the new fitscan server** as `root`. This is leaner than Phase A - Python only, no PHP, no nginx (fitscan is reached via warp).
 
 > **Fitscan-specific deep-dive lives in [`Nidlo/fitscan/docs/server-setup.md`](https://github.com/Nidlo/fitscan/blob/development/docs/server-setup.md).** That doc covers every fitscan env var (what it does + when to set), the full SMPL + HMR2 model download walkthrough (license-gated, ~700 MB total), the Anthropic API key wiring, and the end-to-end "fully working" audit checklist. Use this Phase B for OS + service plumbing, then jump to the fitscan doc for ML-asset + feature-flag flipping.
 
-### B.1 — System packages
+### B.1 - System packages
 
 ```bash
 set -e
@@ -516,7 +666,7 @@ psql --version
 redis-server --version | head -1
 ```
 
-### B.2 — UFW
+### B.2 - UFW
 
 If fitscan is **internal only** (reverse-proxied through warp), DON'T allow 80/443 from the world; only allow SSH + maybe a private port from the production server's IP.
 
@@ -532,7 +682,7 @@ ufw allow 443/tcp
 ufw reload
 ```
 
-### B.3 — Deploy user + SSH key (same pattern as A.3 + A.5)
+### B.3 - Deploy user + SSH key (same pattern as A.3 + A.5)
 
 ```bash
 adduser --disabled-password --gecos "" deploy
@@ -576,7 +726,7 @@ gh repo deploy-key add /tmp/fitscan_prod_deploy.pub --repo Nidlo/fitscan --title
 rm /tmp/fitscan_prod_deploy.pub
 ```
 
-### B.4 — PostgreSQL DB + role
+### B.4 - PostgreSQL DB + role
 
 ```bash
 FITSCAN_DB_PASS=$(openssl rand -base64 32 | tr -d '=' | tr '/' '_')
@@ -593,7 +743,7 @@ CREATE DATABASE fitscan OWNER fitscan;
 EOF
 ```
 
-### B.5 — Clone + install
+### B.5 - Clone + install
 
 ```bash
 su - deploy -c '
@@ -608,9 +758,9 @@ venv/bin/pip install -e . psycopg2-binary pgvector alembic --quiet
 '
 ```
 
-> The `pip install` is the slow step — PyTorch + MediaPipe + OpenCV total ~3GB of wheels. Allow 10-15 min on first run. If it fails on disk space, `df -h` to verify ≥20GB free.
+> The `pip install` is the slow step - PyTorch + MediaPipe + OpenCV total ~3GB of wheels. Allow 10-15 min on first run. If it fails on disk space, `df -h` to verify ≥20GB free.
 
-### B.6 — `.env` + alembic baseline
+### B.6 - `.env` + alembic baseline
 
 ```bash
 set -a; source /root/.fitscan-db-creds; set +a
@@ -642,7 +792,7 @@ chmod 600 /home/fitscan/app/.env
 su - deploy -c 'cd /home/fitscan/app && venv/bin/alembic upgrade head'
 ```
 
-### B.7 — systemd unit
+### B.7 - systemd unit
 
 ```bash
 cat > /etc/systemd/system/fitscan.service <<'UNIT'
@@ -677,7 +827,7 @@ systemctl status fitscan --no-pager | head -10
 curl -sI http://127.0.0.1:8000/api/v1/health
 ```
 
-### B.8 — Optional: public-facing fitscan via nginx + TLS
+### B.8 - Optional: public-facing fitscan via nginx + TLS
 
 If fitscan needs a public domain (frontend uploads photos directly), install nginx + a vhost that proxies to `127.0.0.1:8000`:
 
@@ -706,7 +856,7 @@ nginx -t && systemctl reload nginx
 # Certs handled in Phase F.
 ```
 
-### B.9 — Sudoers
+### B.9 - Sudoers
 
 ```bash
 cat > /etc/sudoers.d/deploy <<'SUDO'
@@ -718,17 +868,17 @@ chmod 440 /etc/sudoers.d/deploy
 visudo -cf /etc/sudoers.d/deploy
 ```
 
-### B.10 — Enable API-key auth + mint per-env keys
+### B.10 - Enable API-key auth + mint per-env keys
 
-Fitscan gates real measurement endpoints behind an `X-API-Key` header (per `FS-NIDLO-AUTH-03`). Admin operations — including minting new keys — are gated by a separate `X-Admin-API-Key`. In dev / CI we disable it with `FITSCAN_REQUIRE_API_KEY=false`; **in production it must be on**.
+Fitscan gates real measurement endpoints behind an `X-API-Key` header (per `FS-NIDLO-AUTH-03`). Admin operations - including minting new keys - are gated by a separate `X-Admin-API-Key`. In dev / CI we disable it with `FITSCAN_REQUIRE_API_KEY=false`; **in production it must be on**.
 
 ```bash
 # 1. Generate ONE strong admin secret. Save it locally; it's used in 3 places:
-#    - fitscan's .env (this box)        — to validate X-Admin-API-Key
-#    - warp-staging's .env              — for admin operations from warp
-#    - warp-production's .env           — same
+#    - fitscan's .env (this box)        - to validate X-Admin-API-Key
+#    - warp-staging's .env              - for admin operations from warp
+#    - warp-production's .env           - same
 ADMIN_KEY="fsk_admin_$(openssl rand -hex 32)"
-echo "ADMIN KEY (save now — won't be shown again): $ADMIN_KEY"
+echo "ADMIN KEY (save now - won't be shown again): $ADMIN_KEY"
 
 # 2. Patch fitscan's .env to enable auth + bind the admin key
 sed -i 's|^FITSCAN_REQUIRE_API_KEY=.*|FITSCAN_REQUIRE_API_KEY=true|' /home/fitscan/app/.env \
@@ -741,7 +891,7 @@ sudo -n /usr/bin/systemctl restart fitscan
 sleep 25
 
 # 4. Mint a key per warp environment. The admin key authenticates the call.
-#    Save the returned `api_key` strings — they're not shown again.
+#    Save the returned `api_key` strings - they're not shown again.
 echo "=== STAGING KEY ==="
 curl -sX POST http://127.0.0.1:8000/api/v1/keys/register \
   -H "X-Admin-API-Key: ${ADMIN_KEY}" \
@@ -768,9 +918,9 @@ Each `POST /keys/register` returns:
 
 Available tiers and quotas come from `fitscan/config.py`'s `Settings` (`free_tier_monthly_limit`, `pro_tier_monthly_limit`, `enterprise_tier_monthly_limit`). Override via env if you need bigger ceilings.
 
-### B.11 — Wire the keys into warp's `.env`
+### B.11 - Wire the keys into warp's `.env`
 
-Warp reads two env vars per [`config/services.php`](../config/services.php) — `FITSCAN_API_KEY` (the regular customer key, sent as `X-API-Key`) and `FITSCAN_ADMIN_API_KEY` (the shared admin secret).
+Warp reads two env vars per [`config/services.php`](../config/services.php) - `FITSCAN_API_KEY` (the regular customer key, sent as `X-API-Key`) and `FITSCAN_ADMIN_API_KEY` (the shared admin secret).
 
 ```bash
 ADMIN_KEY="<the-admin-key-from-step-B.10.1>"
@@ -802,7 +952,7 @@ cd /var/www/nidlo/warp-production && php artisan config:cache
 '
 ```
 
-### B.12 — Verify the auth gate enforces
+### B.12 - Verify the auth gate enforces
 
 ```bash
 echo "no-key  → $(curl -sX POST http://127.0.0.1:8000/api/v1/measure -o /dev/null -w '%{http_code}')"
@@ -820,22 +970,22 @@ stg-key → 422
 prd-key → 422
 ```
 
-The `422` is fitscan saying "auth passed; you forgot to attach an image". Anything else (especially `200`) means auth isn't gating — investigate.
+The `422` is fitscan saying "auth passed; you forgot to attach an image". Anything else (especially `200`) means auth isn't gating - investigate.
 
 > **Notes on key handling**
 >
 > - **Raw keys are shown once.** Fitscan stores only the SHA-256 hash. Lost a key? Mint a new one rather than recovering.
 > - **Revocation:** `psql -d fitscan -c "UPDATE api_keys SET is_active=false WHERE owner_name='<name>';"` or use the admin endpoint in `fitscan/api/admin_routes.py`.
-> - **Rotation:** mint a new key, swap warp's `.env`, `php artisan config:cache`, then deactivate the old key. The admin key itself rotates the same way — pick a new one, update fitscan + both warp envs, restart fitscan, re-cache warp.
+> - **Rotation:** mint a new key, swap warp's `.env`, `php artisan config:cache`, then deactivate the old key. The admin key itself rotates the same way - pick a new one, update fitscan + both warp envs, restart fitscan, re-cache warp.
 > - **Per-server admin key.** When fitscan splits to its own server (Phase B for a fresh box), generate a fresh `FITSCAN_ADMIN_API_KEY` for the new server. Only the production warp env needs to know that new admin key; staging keeps using the Contabo admin key.
 
 ---
 
-## 4. Phase C — Data migration (Contabo → production)
+## 4. Phase C - Data migration (Contabo → production)
 
 Move warp's existing data from the current Contabo box to the new production server.
 
-### C.1 — Dump on Contabo
+### C.1 - Dump on Contabo
 
 **On `${STAGING_HOST}` (Contabo) as root:**
 
@@ -857,9 +1007,9 @@ Copy the dump to the production server:
 scp -i ~/.ssh/nidlo_deploy /root/backups/nidlo-prod-${TODAY}.dump root@${PROD_HOST}:/root/
 ```
 
-> The `scp` is from your local laptop bouncing — or `rsync` directly between the boxes if they have SSH between them.
+> The `scp` is from your local laptop bouncing - or `rsync` directly between the boxes if they have SSH between them.
 
-### C.2 — Restore on production
+### C.2 - Restore on production
 
 **On `${PROD_HOST}` as root:**
 
@@ -894,18 +1044,18 @@ systemctl start php8.4-fpm nginx
 supervisorctl start nidlo-reverb-production
 ```
 
-### C.3 — Verify
+### C.3 - Verify
 
 ```bash
 curl -sI http://api.nidlo.app/up
 # Expect HTTP 200 (or 302 to login route, depending on app)
 ```
 
-> **Pitfall #5** — if you've already started warp on the new server before restoring, `Base.metadata.create_all` / Eloquent migrations may have created empty tables. `pg_restore` will hit `relation "X" already exists` errors. Drop the DB and recreate before restoring (the C.2 block above does this).
+> **Pitfall #5** - if you've already started warp on the new server before restoring, `Base.metadata.create_all` / Eloquent migrations may have created empty tables. `pg_restore` will hit `relation "X" already exists` errors. Drop the DB and recreate before restoring (the C.2 block above does this).
 
 ---
 
-## 5. Phase D — Re-seed staging on the Contabo box
+## 5. Phase D - Re-seed staging on the Contabo box
 
 Now that production data is safely on the new server, blow away the Contabo DB and recreate it as `nidlo_staging` from scratch.
 
@@ -937,16 +1087,16 @@ php artisan db:seed --force
 php artisan config:cache && php artisan route:cache
 '
 
-# Restart services on staging too — make sure they pick up the new DB name
+# Restart services on staging too - make sure they pick up the new DB name
 supervisorctl restart nidlo-reverb-staging
 sudo systemctl reload php8.4-fpm
 ```
 
-> If fitscan is staying single-box (i.e. you DON'T provision a separate fitscan-staging), the existing fitscan on Contabo can keep running — just update its `.env` to `APP_ENV=staging` and re-stamp alembic if you wiped its DB.
+> If fitscan is staying single-box (i.e. you DON'T provision a separate fitscan-staging), the existing fitscan on Contabo can keep running - just update its `.env` to `APP_ENV=staging` and re-stamp alembic if you wiped its DB.
 
 ---
 
-## 6. Phase E — DNS swap to nidlo.app
+## 6. Phase E - DNS swap to nidlo.app
 
 DNS-side changes at your registrar / DNS provider:
 
@@ -959,7 +1109,7 @@ DNS-side changes at your registrar / DNS provider:
 | `fitscan.nidlo.app` | A | `${FITSCAN_HOST}` | fitscan production (only if public) |
 | `fitscan.staging.nidlo.app` | A | `${STAGING_HOST}` | fitscan staging (only if public) |
 
-**Wait for propagation** — check before issuing certs:
+**Wait for propagation** - check before issuing certs:
 
 ```bash
 dig +short A api.nidlo.app
@@ -967,13 +1117,13 @@ dig +short A api.staging.nidlo.app
 dig +short A fitscan.nidlo.app   # if applicable
 ```
 
-Each should return the right IP. Vercel will tell you the exact CNAME target in its dashboard — use that, not `cname.vercel-dns.com` if it differs.
+Each should return the right IP. Vercel will tell you the exact CNAME target in its dashboard - use that, not `cname.vercel-dns.com` if it differs.
 
-> **Pitfall #7:** `curl ifconfig.me` may return your IPv6 address on Contabo — don't use that for `APP_URL` or you'll generate a malformed URL that Symfony rejects (`http://2a02:c207:...` is invalid; IPv6 in URLs needs `[brackets]`). Always use the IPv4.
+> **Pitfall #7:** `curl ifconfig.me` may return your IPv6 address on Contabo - don't use that for `APP_URL` or you'll generate a malformed URL that Symfony rejects (`http://2a02:c207:...` is invalid; IPv6 in URLs needs `[brackets]`). Always use the IPv4.
 
 ---
 
-## 7. Phase F — Re-issue TLS certs via Let's Encrypt
+## 7. Phase F - Re-issue TLS certs via Let's Encrypt
 
 Once DNS points at the right boxes, install certbot + issue certs.
 
@@ -995,7 +1145,7 @@ su - deploy -c 'cd /var/www/nidlo/warp-production && php artisan config:cache'
 curl -sI https://api.nidlo.app/up    # expect 200
 ```
 
-### Fitscan server (`${FITSCAN_HOST}`) — only if public
+### Fitscan server (`${FITSCAN_HOST}`) - only if public
 
 ```bash
 certbot --nginx \
@@ -1032,7 +1182,7 @@ su - deploy -c 'cd /var/www/nidlo/warp-staging && php artisan config:cache'
 
 ---
 
-## 8. Phase G — Update GitHub Actions secrets
+## 8. Phase G - Update GitHub Actions secrets
 
 Now that production lives on `${PROD_HOST}` and fitscan on `${FITSCAN_HOST}`, swap the existing secrets to the new IPs.
 
@@ -1066,11 +1216,11 @@ gh secret list --repo Nidlo/fitscan
 
 ---
 
-## 9. Phase H — First end-to-end deploy + verification
+## 9. Phase H - First end-to-end deploy + verification
 
 Trigger a deploy on each environment to confirm everything's wired.
 
-### H.1 — warp production
+### H.1 - warp production
 
 ```bash
 # Make any small commit on dev-snad (or use an existing one), PR through:
@@ -1083,7 +1233,7 @@ LATEST=$(gh run list --repo Nidlo/warp --workflow=deploy.yml --branch=production
 gh run watch $LATEST --repo Nidlo/warp
 ```
 
-### H.2 — fitscan production
+### H.2 - fitscan production
 
 ```bash
 # Same PR chain on Nidlo/fitscan triggers fitscan-ci.yml's deploy job
@@ -1091,9 +1241,9 @@ LATEST=$(gh run list --repo Nidlo/fitscan --workflow=fitscan-ci.yml --branch=pro
 gh run watch $LATEST --repo Nidlo/fitscan
 ```
 
-### H.3 — Verification matrix
+### H.3 - Verification matrix
 
-Run from your local machine — every row should pass:
+Run from your local machine - every row should pass:
 
 ```bash
 # warp production
@@ -1118,7 +1268,7 @@ systemctl status php8.4-fpm nginx postgresql redis-server fitscan --no-pager
 supervisorctl status
 ```
 
-### H.4 — Sentry wiring (BE-NIDLO-LAUNCH-01 / FS-NIDLO-OPS-01)
+### H.4 - Sentry wiring (BE-NIDLO-LAUNCH-01 / FS-NIDLO-OPS-01)
 
 Both services ship a one-shot probe that fires a tagged event when
 `SENTRY_DSN` is set, or exits 0 with a friendly skip message when it
@@ -1133,10 +1283,10 @@ ssh deploy@<PROD_HOST> "cd /var/www/nidlo/warp-production && php artisan sentry:
 ssh fitscan@<FITSCAN_HOST> "cd /home/fitscan/app && make sentry-smoke"
 ```
 
-### H.5 — Deep-link sanity (BE-NIDLO-NOTIF + FE-NIDLO-AUTH)
+### H.5 - Deep-link sanity (BE-NIDLO-NOTIF + FE-NIDLO-AUTH)
 
 Verifies the `FRONTEND_URL` env var on warp resolves to an absolute,
-production-host URL — without it, SMS/email links arrive as bare
+production-host URL - without it, SMS/email links arrive as bare
 `/orders/...` paths that mail clients won't open.
 
 ```bash
@@ -1149,17 +1299,17 @@ ssh deploy@<PROD_HOST> \
 Then end-to-end: open `https://nidlo.app/orders/<some-real-id>` in an
 incognito window. The auth guard should redirect to
 `/auth/phone?next=%2Forders%2F<id>`. After OTP login, you land on the
-order page — not `/dashboard`.
+order page - not `/dashboard`.
 
-### H.6 — fitscan admin gate (FS-NIDLO-AUTH-03)
+### H.6 - fitscan admin gate (FS-NIDLO-AUTH-03)
 
 ```bash
-# Unauthenticated — must reject with 401
+# Unauthenticated - must reject with 401
 curl -i -X POST https://fitscan.nidlo.app/api/v1/keys/register \
   -F owner_name=probe -F owner_email=probe@nidlo.test -F tier=free
-# expect: HTTP/1.1 401 (NOT 503 — 503 means FITSCAN_ADMIN_API_KEY is unset)
+# expect: HTTP/1.1 401 (NOT 503 - 503 means FITSCAN_ADMIN_API_KEY is unset)
 
-# With admin key — should mint a customer key
+# With admin key - should mint a customer key
 curl -X POST https://fitscan.nidlo.app/api/v1/keys/register \
   -H "X-Admin-API-Key: $FITSCAN_ADMIN_API_KEY" \
   -F owner_name="Nidlo Backend" -F owner_email=ops@nidlo.test -F tier=pro
@@ -1168,7 +1318,257 @@ curl -X POST https://fitscan.nidlo.app/api/v1/keys/register \
 
 ---
 
-## 10. Operations
+## 10. Phase I - Observability + alerting
+
+Wire up the monitoring stack so you can see what's happening on the server
+without SSHing in. **Run this after the app is healthy in Phase H** - the
+checks below assume `/up` and `/api/v1/health` already return 200.
+
+Full reference for which tool answers which question:
+[`observability.md`](./observability.md).
+
+### I.1 - Netdata Agent (server X-ray)
+
+Run **on each VPS** (production + staging + fitscan if separate). The
+bootstrap scripts install this by default when `INSTALL_NETDATA=yes`. If
+you skipped it, install manually:
+
+```bash
+wget -O /tmp/netdata-kickstart.sh https://my-netdata.io/kickstart.sh
+sh /tmp/netdata-kickstart.sh --dont-wait --stable-channel
+```
+
+Bind to localhost only (don't expose port 19999 publicly):
+
+```bash
+sudo sed -i 's|# bind socket to IP = \*|bind socket to IP = 127.0.0.1|' \
+  /etc/netdata/netdata.conf
+sudo systemctl restart netdata
+```
+
+Verify:
+
+```bash
+curl -s http://127.0.0.1:19999/api/v1/info | jq .version
+# expect: a Netdata version string
+```
+
+What you get automatically with zero config:
+- CPU per core, load avg, context switches
+- Memory + swap + page-cache hit rate
+- Disk I/O per device + space utilization
+- Network I/O per interface + TCP retransmits
+- Every systemd unit (cpu/mem per service)
+- postgres connections + transactions
+- redis ops per sec + memory
+- nginx requests per sec + status codes
+- php-fpm pool saturation
+
+### I.2 - Cloudflare Tunnel (`cloudflared`) for Netdata access
+
+Skip if your team will only ever access Netdata via SSH tunnel
+(`ssh -L 19999:127.0.0.1:19999 deploy@<host>`).
+
+Install once per server:
+
+```bash
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg \
+  | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] \
+  https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" \
+  | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt-get update
+sudo apt-get install -y cloudflared
+```
+
+Authenticate (one-time, opens a browser on your laptop):
+
+```bash
+# On the server:
+sudo cloudflared tunnel login
+# Pick the snadstudio.com (or nidlo.app) zone in the browser.
+```
+
+Create the tunnel + route DNS:
+
+```bash
+# Production server:
+sudo cloudflared tunnel create nidlo-netdata-prod
+sudo cloudflared tunnel route dns nidlo-netdata-prod netdata-prod.snadstudio.com
+
+# Staging server:
+sudo cloudflared tunnel create nidlo-netdata-stage
+sudo cloudflared tunnel route dns nidlo-netdata-stage netdata-stage.snadstudio.com
+```
+
+Write the tunnel config - `/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: nidlo-netdata-prod
+credentials-file: /root/.cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: netdata-prod.snadstudio.com
+    service: http://127.0.0.1:19999
+  - service: http_status:404
+```
+
+Install + start as a service:
+
+```bash
+sudo cloudflared service install
+sudo systemctl enable --now cloudflared
+sudo systemctl status cloudflared | head -10   # expect: active (running)
+```
+
+In the Cloudflare dashboard → Zero Trust → Access → Applications, create a
+self-hosted application for `netdata-prod.snadstudio.com` and add a policy:
+"allow `ops@nidlo.app` (or your team emails)". Free.
+
+Verify from your laptop:
+
+```bash
+open https://netdata-prod.snadstudio.com   # prompts for email-OTP, then opens Netdata
+```
+
+### I.3 - Better Stack Uptime (external probes)
+
+No server-side install. All configuration in the Better Stack web UI.
+
+1. Create account at `betterstack.com` (free tier: 10 monitors).
+2. Add the following monitors:
+
+| Monitor name | URL | Expected | Check interval |
+|---|---|---|---|
+| warp-production | `https://warp.snadstudio.com/up` | HTTP 200 | 3 min |
+| warp-staging | `https://warp-stage.snadstudio.com/up` | HTTP 200 | 3 min |
+| fitscan-production | `https://fitscan.snadstudio.com/api/v1/health` | HTTP 200 | 3 min |
+| fitscan-staging | `https://fitscan-stage.snadstudio.com/api/v1/health` | HTTP 200 | 3 min |
+| weft-production | `https://nidlo.snadstudio.com` | HTTP 200 | 3 min |
+| reverb-production | `https://warp.snadstudio.com/app/<REVERB_APP_KEY>` (WebSocket) | HTTP 101 | 5 min |
+
+For the Reverb monitor, use Better Stack's "WebSocket" probe type.
+
+3. Configure alerts → Slack `#nidlo-incidents` + email `ops@nidlo.app`.
+4. Set alert threshold: **2 consecutive failures** (avoids flapping on
+   one-off network blips).
+
+### I.4 - Better Stack Logs agent (server logs in browser)
+
+Run **on production servers only** (`vector` is what pipes the logs).
+
+Sign up at `betterstack.com` → Logs → create a new source → grab the install
+command. It'll look something like:
+
+```bash
+curl -sSL https://logs.betterstack.com/.../install.sh | sudo bash
+```
+
+Edit `/etc/vector/vector.toml` to also follow Laravel's log file (Vector
+defaults to journald only):
+
+```toml
+[sources.laravel_log]
+type = "file"
+include = ["/var/www/nidlo/warp-production/storage/logs/laravel.log"]
+read_from = "end"
+
+[transforms.tag_env]
+type = "remap"
+inputs = ["journald", "laravel_log"]
+source = '.environment = "production"'
+
+[sinks.betterstack]
+type = "http"
+inputs = ["tag_env"]
+# ... (auto-generated by the install script)
+```
+
+```bash
+sudo systemctl restart vector
+sudo systemctl status vector | head -10
+```
+
+In Better Stack UI:
+- Create a saved view "Production errors" - filter `level:error OR level:critical`.
+- Create an alert: "if `production errors` view exceeds 5 events in 1 min, ping `#nidlo-incidents`".
+
+### I.5 - Healthchecks.io (scheduler heartbeat)
+
+Sign up at `healthchecks.io` → create a check → copy the ping URL (looks
+like `https://hc-ping.com/<uuid>`).
+
+Add to `app/Console/Kernel.php` (or `routes/console.php` in Laravel 12)
+inside the `schedule:run` definition:
+
+```php
+$schedule->command('your:job')
+    ->everyMinute()
+    ->thenPing('https://hc-ping.com/<uuid>')   // healthchecks.io hits this on success
+    ->thenPingOnFailure('https://hc-ping.com/<uuid>/fail');
+```
+
+For Celery beat in fitscan, add a periodic task that hits the URL:
+
+```python
+# fitscan/fitscan/tasks/heartbeat.py
+import os, httpx
+from celery import shared_task
+
+@shared_task
+def heartbeat():
+    url = os.getenv("HEALTHCHECKS_PING_URL")
+    if url:
+        httpx.get(url, timeout=5)
+```
+
+Verify each check pings within its expected window in the Healthchecks UI.
+If a ping doesn't arrive, Healthchecks emails + Slack-pings you.
+
+### I.6 - Sentry environment + Performance toggle
+
+Already wired during Phase A.7 (warp `.env`) and Phase B (fitscan `.env`).
+Verify:
+
+```bash
+grep SENTRY_LARAVEL_DSN /var/www/nidlo/warp-production/.env
+grep APP_ENV /var/www/nidlo/warp-production/.env  # must be "production"
+```
+
+In Sentry UI:
+- Settings → Projects → warp → Performance → enable.
+- Set `traces_sample_rate=0.1` for warp (10% of requests), `0.05` for fitscan, `0.0` on staging projects.
+- Set up alert rule: "Critical-level errors → Slack `#nidlo-incidents`".
+
+### I.7 - Smoke test: trigger each alert path
+
+Before declaring observability "done", trigger each path so you know the
+alerts actually reach you:
+
+```bash
+# 1. Netdata reachable
+open https://netdata-prod.snadstudio.com
+
+# 2. Better Stack uptime: temporarily break a monitor URL (e.g. change
+#    /up to /upXX), wait 6 min, confirm Slack alert. Then revert.
+
+# 3. Better Stack Logs: SSH in and `logger -p user.err "test alert"`.
+#    Confirm the line appears in Better Stack within 30s.
+
+# 4. Healthchecks: pause the scheduler (`sudo systemctl stop cron` or
+#    comment out the schedule). Wait beyond the grace period.
+#    Confirm Healthchecks emails you.
+
+# 5. Sentry: trigger a test error in a non-production code path. Confirm
+#    it lands in Sentry with environment="production".
+```
+
+If any of the five doesn't fire - fix it before moving on. A monitor you
+don't trust is worse than no monitor.
+
+---
+
+## 11. Operations
 
 ### Reading logs
 
@@ -1201,7 +1601,7 @@ sudo systemctl restart fitscan
 Each deploy script does `git reset --hard origin/<branch>`. To roll back, force the branch to point at an older commit, then re-trigger the deploy:
 
 ```bash
-# Locally — revert the production branch to a known-good commit
+# Locally - revert the production branch to a known-good commit
 cd backend
 git checkout production
 git reset --hard <last-good-sha>
@@ -1217,11 +1617,11 @@ git push origin production --force-with-lease
 If you suspect compromise:
 
 ```bash
-# Local — generate a new key
+# Local - generate a new key
 ssh-keygen -t ed25519 -f ~/.ssh/nidlo_deploy_new -N ""
 
 # Add the .pub to each server's /home/deploy/.ssh/authorized_keys
-# (keep the old one until verified — then remove)
+# (keep the old one until verified - then remove)
 
 # Push the new private key to GH secrets (each repo)
 gh secret set PRODUCTION_SSH_KEY --repo Nidlo/warp --body-file ~/.ssh/nidlo_deploy_new
@@ -1238,21 +1638,88 @@ Add to `/etc/cron.d/nidlo-pg-backup` on each DB-hosting server:
 0 3 * * * postgres pg_dump -Fc -d nidlo > /var/backups/nidlo-$(date +\%Y\%m\%d).dump && find /var/backups -name "nidlo-*.dump" -mtime +14 -delete
 ```
 
-Replicate to off-box storage (S3, Backblaze, rsync to another VPS) — out of scope for this doc but don't skip it.
+Replicate to off-box storage (S3, Backblaze, rsync to another VPS) - out of scope for this doc but don't skip it.
+
+### Migrating to a new VPS (general server move)
+
+This generalizes Phase C (which is specifically "old Contabo -> new production server"). Use it for any move: VPS provider change, scaling up to a bigger box, swapping IPs, etc.
+
+```bash
+# ---------- Step 1. On the OLD server: snapshot everything you need ----------
+# Database
+sudo -u postgres pg_dump -Fc -d nidlo > /tmp/nidlo-final.dump
+
+# .env (contains keys, paths, all per-env config)
+cp /var/www/nidlo/warp-production/.env /tmp/warp-prod.env
+
+# Storage (signed JWTs, uploaded scan photos cached locally, etc.)
+tar -czf /tmp/warp-prod-storage.tgz -C /var/www/nidlo/warp-production storage
+
+# scp all three to the new box (or via an intermediary you control)
+scp /tmp/nidlo-final.dump /tmp/warp-prod.env /tmp/warp-prod-storage.tgz \
+    deploy@<NEW_HOST>:/tmp/
+
+# ---------- Step 2. On the NEW server: full Phase A ----------
+# Run this runbook end-to-end through A.13. Do NOT run migrations yet
+# (A.7 says "skip migrations - Phase C handles it"). The .env you write
+# in A.7 is throwaway; we overwrite it in Step 3.
+
+# ---------- Step 3. On the NEW server: restore data + env ----------
+# Stop services so nothing writes during restore
+supervisorctl stop nidlo-queue-production:* nidlo-reverb-production
+systemctl stop nginx
+
+# Restore env (this is your authoritative one - keep keys + secrets)
+cp /tmp/warp-prod.env /var/www/nidlo/warp-production/.env
+chown deploy:deploy /var/www/nidlo/warp-production/.env
+chmod 600 /var/www/nidlo/warp-production/.env
+
+# Restore DB - drop the fresh empty one A.4 created, replace with the dump
+sudo -u postgres dropdb nidlo
+sudo -u postgres createdb -O nidlo nidlo
+sudo -u postgres pg_restore -d nidlo --no-owner --role=nidlo /tmp/nidlo-final.dump
+
+# Restore storage (cached generated assets, local scan PII, etc.)
+sudo -u deploy tar -xzf /tmp/warp-prod-storage.tgz -C /var/www/nidlo/warp-production/
+
+# Bring up
+su - deploy -c 'cd /var/www/nidlo/warp-production && php artisan migrate --force'  # picks up any new migrations
+su - deploy -c 'cd /var/www/nidlo/warp-production && php artisan config:cache && php artisan route:cache && php artisan event:cache'
+systemctl start nginx
+supervisorctl start nidlo-queue-production:* nidlo-reverb-production
+
+# ---------- Step 4. DNS flip ----------
+# Lower the A record TTL to 60s an hour before the cutover so propagation is fast.
+# Point api.nidlo.app at <NEW_HOST>. Verify with `dig +short api.nidlo.app` from
+# a few networks. Frontend requires no change (it just resolves the hostname).
+
+# ---------- Step 5. Verify before decommissioning the old box ----------
+# Healthcheck the new server end-to-end
+curl -sf https://api.nidlo.app/up | head
+# Tail logs while doing one real action through the frontend (login + place order)
+make server-logs   # from the checkout on the new server
+
+# ---------- Step 6. Decommission ----------
+# Keep the old box read-only for 7 days as a fallback.
+# Snapshot one more pg_dump on the OLD box and stash it off-VPS.
+# Then destroy the old box.
+```
+
+> **What can go wrong.** (a) Sequence resets - `pg_restore` of a full Postgres dump preserves sequences correctly, but if you ever do a manual `INSERT` between Step 1 and Step 3 (e.g., to test the new server), serial PKs collide on the first real write. Re-dump if there's been any traffic to the new box. (b) Storage drift - the `.tgz` is a snapshot; anything new on the old box during the window between Step 1 and Step 4 is lost. Keep that window short (sub-hour). (c) The `.env` you copy may reference `127.0.0.1` for things the new box doesn't host (e.g. a managed Postgres URL). Audit it against A.7.5 before activating services.
 
 ---
 
-## 11. Pitfalls — rough edges to avoid
+## 12. Pitfalls - rough edges to avoid
 
 Hard-won from setting this up the first time. Read these *before* you start; they'll save hours.
 
-### #1 — Restrictive umask leaks into mkdir
+### #1 - Restrictive umask leaks into mkdir
 
 If a `umask 077` runs earlier in your shell (e.g. for writing a creds file), subsequent `mkdir -p /var/www/nidlo` inherits the umask and the directory becomes `drwx------`. nginx (`www-data`) then can't traverse it → bare 404s with no PHP-FPM involvement.
 
 **Fix:** `chmod 755 /var/www/nidlo` (or whichever parent) after creating.
 
-### #2 — Makefile self-update chicken-and-egg
+### #2 - Makefile self-update chicken-and-egg
 
 `backend/Makefile`'s `deploy` target itself runs `git fetch + git reset --hard`. The first deploy after a Makefile change uses the OLD recipe (make reads the Makefile once at startup). Workaround: manually pull on the server before the deploy:
 
@@ -1262,15 +1729,15 @@ ssh deploy@host 'cd /var/www/nidlo/warp-production && git fetch origin && git re
 
 Long-term fix: move the `git fetch + reset` into `deploy.yml`'s SSH script (before `make deploy`). Tracked as a follow-up.
 
-### #3 — `.env` vs `.env.test` priority in fitscan
+### #3 - `.env` vs `.env.test` priority in fitscan
 
 `alembic/env.py` loads dotenv files. The original code loaded `.env.test` *first*, which on production silently routed alembic at a sqlite file (because `.env.test` is checked into the repo as a CI fixture). The current code loads `.env` first; if you add new dotenv loading, mirror that order.
 
-### #4 — fitscan cold-start timing (don't shorten the healthcheck loop)
+### #4 - fitscan cold-start timing (don't shorten the healthcheck loop)
 
-PyTorch + MediaPipe + SMPL-X take ~20-30s to import. The deploy healthcheck polls every 2s for up to 60s. Don't replace with a flat `sleep 3` — the curl will fire before uvicorn is listening and the deploy fails for no good reason.
+PyTorch + MediaPipe + SMPL-X take ~20-30s to import. The deploy healthcheck polls every 2s for up to 60s. Don't replace with a flat `sleep 3` - the curl will fire before uvicorn is listening and the deploy fails for no good reason.
 
-### #5 — Reverb server-side vs client-side env vars
+### #5 - Reverb server-side vs client-side env vars
 
 | Variable | Used by |
 |---|---|
@@ -1279,7 +1746,7 @@ PyTorch + MediaPipe + SMPL-X take ~20-30s to import. The deploy healthcheck poll
 
 Setting only `REVERB_HOST=127.0.0.1 REVERB_PORT=6001` makes Reverb default-bind to `0.0.0.0:8080`. Always set the `_SERVER_*` pair.
 
-### #6 — Adopting alembic on an existing schema
+### #6 - Adopting alembic on an existing schema
 
 If postgres already has tables (created by Eloquent migrations OR `Base.metadata.create_all`), alembic's `upgrade head` tries to `CREATE TABLE` them again and fails with `relation already exists`. Run **once** per DB:
 
@@ -1289,7 +1756,7 @@ venv/bin/alembic stamp head
 
 This marks the current state as "already at head" without running DDL. Subsequent `upgrade head` calls are clean no-ops or apply new revisions.
 
-### #7 — UFW default-deny
+### #7 - UFW default-deny
 
 Contabo's stock Ubuntu image had UFW active with default-deny incoming and only 22/8001/8002 allowed. Let's Encrypt times out, certbot fails. Always:
 
@@ -1297,11 +1764,11 @@ Contabo's stock Ubuntu image had UFW active with default-deny incoming and only 
 ufw allow 22/tcp; ufw allow 80/tcp; ufw allow 443/tcp; ufw reload
 ```
 
-### #8 — `curl ifconfig.me` returns IPv6
+### #8 - `curl ifconfig.me` returns IPv6
 
 On Contabo, the network stack preferred IPv6 outbound. `APP_URL=http://$(curl ifconfig.me)` becomes `http://2a02:c207:...` which is a malformed URL (IPv6 needs `[brackets]`). Use `curl -4 ifconfig.me` or hardcode the IPv4 from your SSH connection string.
 
-### #9 — sudoers literal path matching
+### #9 - sudoers literal path matching
 
 `/etc/sudoers.d/<user>` rules must use the FULL real path of the binary. `/bin/systemctl` and `/usr/bin/systemctl` do not match each other even though `/bin → /usr/bin` is a symlink on Ubuntu 24.04. Always:
 
@@ -1311,7 +1778,7 @@ deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart fitscan
 
 If you sed a sudoers file, anchor your pattern: `s|/bin/systemctl|/usr/bin/systemctl|g` will recursively expand inside `/usr/bin/systemctl` and produce `/usr/usr/bin/systemctl`. Rewrite the file from scratch instead.
 
-### Bonus — GitHub org-level deploy-keys flag
+### Bonus - GitHub org-level deploy-keys flag
 
 `Nidlo` org had `deploy_keys_enabled_for_repositories=false` by default, which blocks every `gh repo deploy-key add` with HTTP 422. Re-enable:
 
@@ -1319,13 +1786,13 @@ If you sed a sudoers file, anchor your pattern: `s|/bin/systemctl|/usr/bin/syste
 gh api -X PATCH /orgs/Nidlo -F deploy_keys_enabled_for_repositories=true
 ```
 
-### Bonus — branch protection on private repos is paywalled
+### Bonus - branch protection on private repos is paywalled
 
 Free private repos don't get branch protection (classic API and Rulesets both 403 with "Upgrade to GitHub Pro"). `Nidlo/weft` is public so it's protected; warp + fitscan rely on the workflow discipline rule in memory.
 
 ---
 
-## 12. Appendix — templates
+## 13. Appendix - templates
 
 ### A. nginx vhost (Laravel)
 
@@ -1410,13 +1877,13 @@ deploy ALL=(root) NOPASSWD: /usr/bin/supervisorctl restart nidlo-reverb-staging
 
 See Phase A.7 above for the full template. The keys that *must* be set (or warp won't boot or won't serve correctly):
 
-- `APP_KEY` — generated by `php artisan key:generate`
-- `APP_URL` — full URL including `https://`
-- `DB_*` — credentials matching the postgres role
+- `APP_KEY` - generated by `php artisan key:generate`
+- `APP_URL` - full URL including `https://`
+- `DB_*` - credentials matching the postgres role
 - `REDIS_HOST`
-- `SESSION_DOMAIN` — `.nidlo.app` (leading dot to share cookies across subdomains)
-- `SANCTUM_STATEFUL_DOMAINS` — frontend domain that issues SPA requests
-- `CORS_ALLOWED_ORIGINS` — must include the frontend origin
+- `SESSION_DOMAIN` - `.nidlo.app` (leading dot to share cookies across subdomains)
+- `SANCTUM_STATEFUL_DOMAINS` - frontend domain that issues SPA requests
+- `CORS_ALLOWED_ORIGINS` - must include the frontend origin
 
 ### G. Deploy verification one-liner
 
@@ -1441,7 +1908,7 @@ Expect `200` (or `302` redirect, which means the request reached Laravel/the app
 Nidlo uses Sanctum SPA cookie auth backed by Redis. Sessions live in
 Redis DB 0; the app cache lives in Redis DB 1 (see `REDIS_DB` and
 `REDIS_CACHE_DB` in `.env.example`). With this topology, most artisan
-commands are session-safe — but a few will silently log every active
+commands are session-safe - but a few will silently log every active
 user out and force them to re-OTP. Burning paid SMS through Arkesel
 because somebody ran the wrong command on prod is a bad day; treat
 this section as the bright line.
@@ -1451,17 +1918,17 @@ this section as the bright line.
 | Command | What it touches | Effect on sessions |
 |---|---|---|
 | `php artisan migrate --force` | Schema (additive). Run on every deploy. | None |
-| `php artisan cache:clear` | Only Redis DB 1 (the `cache` connection) | None — sessions live in DB 0 |
+| `php artisan cache:clear` | Only Redis DB 1 (the `cache` connection) | None - sessions live in DB 0 |
 | `php artisan config:cache` / `config:clear` | Compiled config | None |
 | `php artisan route:cache` / `route:clear` | Compiled route table | None |
 | `php artisan view:cache` / `view:clear` | Compiled Blade templates | None |
 | `php artisan lighthouse:clear-cache` | Lighthouse schema AST | None |
 | `php artisan event:cache` | Compiled event-listener map | None |
-| `php artisan queue:restart` | Sends a signal to running workers | None — sessions not in the queue |
+| `php artisan queue:restart` | Sends a signal to running workers | None - sessions not in the queue |
 | `sudo supervisorctl restart nidlo-reverb-*` | WebSocket worker | None |
-| Restarting php-fpm | Process state | None — sessions in Redis, not in-process |
+| Restarting php-fpm | Process state | None - sessions in Redis, not in-process |
 
-**DANGEROUS — will log every user out:**
+**DANGEROUS - will log every user out:**
 
 | Command | Why it's destructive | What to do instead |
 |---|---|---|
@@ -1469,9 +1936,9 @@ this section as the bright line.
 | `php artisan db:wipe` | Same as above, no schema rebuild | Don't. |
 | `php artisan tinker` then `Redis::flushdb()` | Flushes the current Redis DB (default = DB 0, the session store) | If you need to flush cache, use `cache:clear`. |
 | `redis-cli FLUSHALL` | Flushes every Redis DB on the instance | Never run on a server that has live users. |
-| `redis-cli -n 0 FLUSHDB` | Flushes session DB explicitly | Same — never. |
-| Rotating `APP_KEY` | `SESSION_ENCRYPT=true` means old session payloads can't be decrypted with the new key — silent invalidation across the board | Schedule key rotations during a planned maintenance window. Email/push users in advance. |
-| Redis server restart **without** AOF or RDB persistence | In-memory data lost on restart, including all sessions | Production Redis MUST have AOF (`appendonly yes`) or RDB snapshots configured. Verify with `redis-cli CONFIG GET appendonly` — expect `yes`. |
+| `redis-cli -n 0 FLUSHDB` | Flushes session DB explicitly | Same - never. |
+| Rotating `APP_KEY` | `SESSION_ENCRYPT=true` means old session payloads can't be decrypted with the new key - silent invalidation across the board | Schedule key rotations during a planned maintenance window. Email/push users in advance. |
+| Redis server restart **without** AOF or RDB persistence | In-memory data lost on restart, including all sessions | Production Redis MUST have AOF (`appendonly yes`) or RDB snapshots configured. Verify with `redis-cli CONFIG GET appendonly` - expect `yes`. |
 
 **Session lifetime:** `SESSION_LIFETIME=43200` (30 days). Sliding-window:
 every authenticated request rewrites the Redis key's TTL, so an active
@@ -1480,18 +1947,18 @@ re-OTP. Tune up if your audience is weekly/monthly.
 
 **Verifying after a deploy:** `redis-cli -n 0 DBSIZE` before and after
 should be close (session count drops only as inactive users age out).
-A sudden drop to zero means something flushed DB 0 — investigate
+A sudden drop to zero means something flushed DB 0 - investigate
 immediately.
 
 ---
 
 ## Glossary
 
-- **warp** — backend repo (`Nidlo/warp`). Laravel 12 + Lighthouse GraphQL.
-- **weft** — frontend repo (`Nidlo/weft`). Next.js 16 + Vercel.
-- **fitscan** — AI body-scan service (`Nidlo/fitscan`). FastAPI + PyTorch.
-- **dev-snad** — working branch. All Snad's commits land here first.
-- **promotion chain** — `dev-snad → development → staging → production`, one PR per hop. Never push directly to `staging` or `production`.
+- **warp** - backend repo (`Nidlo/warp`). Laravel 12 + Lighthouse GraphQL.
+- **weft** - frontend repo (`Nidlo/weft`). Next.js 16 + Vercel.
+- **fitscan** - AI body-scan service (`Nidlo/fitscan`). FastAPI + PyTorch.
+- **dev-snad** - working branch. All Snad's commits land here first.
+- **promotion chain** - `dev-snad → development → staging → production`, one PR per hop. Never push directly to `staging` or `production`.
 
 ---
 
