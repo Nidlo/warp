@@ -13,7 +13,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('local');
-    // Sprint 33a: the mutation is now a dispatcher — fake the queue so
+    // Sprint 33a: the mutation is now a dispatcher - fake the queue so
     // tests don't actually call Fitscan.
     Bus::fake();
 });

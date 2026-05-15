@@ -16,14 +16,14 @@ use Illuminate\Validation\ValidationException;
  *
  * Three legitimate paths:
  *   1. The measurement belongs to the designer themselves (designer's own
- *      body vault — they're making something for their own body).
+ *      body vault - they're making something for their own body).
  *   2. The measurement belongs to the order's linked client (`client_id`).
  *   3. The measurement is parked against the order's `client_phone` as a
  *      pending (walk-in) row that will rebind to a future user at signup.
  *
  * Anything else is a smuggling attempt and the order mutation rejects
  * with a friendly error (S-13). Rejected attempts are NOT logged with
- * the offending row's owner_id — that would be an info-disclosure
+ * the offending row's owner_id - that would be an info-disclosure
  * footgun. (D-05)
  */
 final readonly class MeasurementAccessGuard

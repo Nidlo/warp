@@ -42,7 +42,7 @@ it('MeasurementService::claimByUserId reassigns a pending row to the target user
 
     expect($claimed->user_id)->toBe($target->id);
     expect($claimed->pending_client_phone)->toBeNull();
-    // First measurement on a user — should default to is_default=true,
+    // First measurement on a user - should default to is_default=true,
     // mirroring the at-signup claim path.
     expect($claimed->is_default)->toBeTrue();
 });

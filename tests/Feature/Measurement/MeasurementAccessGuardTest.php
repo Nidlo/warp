@@ -103,7 +103,7 @@ it('no-ops when measurementId is null (detaching is always allowed)', function (
     expect(true)->toBeTrue();
 });
 
-it('integrates with CreateInternalOrder — rejects unrelated measurement at the mutation boundary', function () {
+it('integrates with CreateInternalOrder - rejects unrelated measurement at the mutation boundary', function () {
     $designer = guardDesigner();
     $stranger = User::factory()->client()->create();
     $measurement = Measurement::factory()->create(['user_id' => $stranger->id]);
@@ -130,7 +130,7 @@ it('integrates with CreateInternalOrder — rejects unrelated measurement at the
     expect(Order::query()->where('designer_id', $designer->id)->count())->toBe(0);
 });
 
-it('integrates with CreateInternalOrder — accepts the designer\'s own measurement (no client)', function () {
+it('integrates with CreateInternalOrder - accepts the designer\'s own measurement (no client)', function () {
     $designer = guardDesigner();
     $measurement = Measurement::factory()->create(['user_id' => $designer->id]);
 

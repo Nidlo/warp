@@ -39,7 +39,7 @@ it('ignores active (non-soft-deleted) measurements regardless of age', function 
     config()->set('measurements.hard_delete_after_days', 90);
     $client = User::factory()->client()->create();
     $active = Measurement::factory()->create(['user_id' => $client->id]);
-    // Pretend the row has been around forever — still not soft-deleted, so
+    // Pretend the row has been around forever - still not soft-deleted, so
     // the purger must leave it alone.
     Measurement::where('id', $active->id)->update(['created_at' => now()->subDays(365)]);
 

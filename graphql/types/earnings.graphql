@@ -1,5 +1,5 @@
 """
-Per-designer earnings report. Derived from the `payouts` table —
+Per-designer earnings report. Derived from the `payouts` table -
 Nidlo does not hold balances; every entry here is a transfer that
 either reached the designer's MoMo (success) or is awaiting their
 payout-account setup (wallet_pending) / retry (failed).

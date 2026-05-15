@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Auth;
  * Designer-only earnings summary derived from the `payouts` table.
  *
  * Replaces `myWalletBalance`, which framed payouts as a withdrawable
- * platform-held balance. Nidlo never holds funds — every line item
+ * platform-held balance. Nidlo never holds funds - every line item
  * here is a transfer that either reached the designer's MoMo (success)
  * or is waiting on their payout-account setup (wallet_pending) /
  * retry (failed).
@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Auth;
  * Window semantics: `from` and `to` are inclusive and gate on
  * `payouts.created_at`. We use created_at rather than transferred_at
  * so wallet_pending rows (no transferred_at yet) still appear in their
- * earning window — the FE's "you earned X this month" shouldn't drop
+ * earning window - the FE's "you earned X this month" shouldn't drop
  * the un-disbursed ones.
  */
 class MyEarningsSummary

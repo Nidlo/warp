@@ -63,7 +63,7 @@ it('sends an SMS via SmsService and stamps pending_invite_sent_at', function () 
 
 it('deduplicates SMS per phone within the configured window', function () {
     $mock = $this->mock(SmsService::class);
-    // Two parks for the same phone — only the FIRST should fire SMS.
+    // Two parks for the same phone - only the FIRST should fire SMS.
     $mock->shouldReceive('send')->once()->andReturn(true);
 
     $first = park();
@@ -91,7 +91,7 @@ it('skips SMS entirely when auto_invite_enabled is false', function () {
 
     $row = park();
 
-    // Column is also untouched when the feature is off — there's nothing
+    // Column is also untouched when the feature is off - there's nothing
     // to audit if no outreach happened.
     expect($row->refresh()->pending_invite_sent_at)->toBeNull();
 });
