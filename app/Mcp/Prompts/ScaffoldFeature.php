@@ -35,12 +35,12 @@ class ScaffoldFeature extends Prompt
         $description = $request->get('description');
 
         $prompt = <<<PROMPT
-        You are scaffolding a new feature for StitchHub, a platform connecting clients with custom fashion designers in Ghana/West Africa.
+        You are scaffolding a new feature for Nidlo, a platform connecting clients with custom fashion designers in Ghana/West Africa.
 
         Feature: {$name}
         Description: {$description}
 
-        Generate the following for this feature, following StitchHub conventions:
+        Generate the following for this feature, following Nidlo conventions:
 
         1. **Eloquent Model** (`app/Models/{$name}.php`)
            - Use `declare(strict_types=1)`

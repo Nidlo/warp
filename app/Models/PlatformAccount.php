@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Singleton model representing the StitchHub platform account.
+ * Singleton model representing the Nidlo platform account.
  * Holds the platform wallet for receiving client payments and deducting fees.
  */
 class PlatformAccount extends Model implements Wallet

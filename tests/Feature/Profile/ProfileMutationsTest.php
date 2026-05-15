@@ -214,8 +214,8 @@ it('updates user avatar via file upload', function () {
     $mock->shouldReceive('upload')
         ->once()
         ->andReturn([
-            'url' => 'https://ik.imagekit.io/snad/stitchhub/avatars/test.jpg',
-            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/stitchhub/avatars/test.jpg',
+            'url' => 'https://ik.imagekit.io/snad/nidlo/testing/avatars/test.jpg',
+            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/nidlo/testing/avatars/test.jpg',
             'public_id' => 'avatar_file_id_123',
             'tags' => [],
         ]);
@@ -247,7 +247,7 @@ it('updates user avatar via file upload', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     expect($response->json('data.updateAvatar.avatarUrl'))
-        ->toBe('https://ik.imagekit.io/snad/stitchhub/avatars/test.jpg');
+        ->toBe('https://ik.imagekit.io/snad/nidlo/testing/avatars/test.jpg');
 });
 
 // --- Portfolio Mutations ---
@@ -259,8 +259,8 @@ it('adds a portfolio image via file upload', function () {
     $mock->shouldReceive('upload')
         ->once()
         ->andReturn([
-            'url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/img1.jpg',
-            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/stitchhub/portfolio/img1.jpg',
+            'url' => 'https://ik.imagekit.io/snad/nidlo/testing/portfolio/img1.jpg',
+            'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300,h-300,c-maintain_ratio,fo-auto/nidlo/testing/portfolio/img1.jpg',
             'public_id' => 'portfolio_file_id_img1',
             'tags' => [],
         ]);
@@ -295,7 +295,7 @@ it('adds a portfolio image via file upload', function () {
     $profile->refresh();
     $images = $profile->portfolio_images;
     expect($images)->toHaveCount(1);
-    expect($images[0]['url'])->toBe('https://ik.imagekit.io/snad/stitchhub/portfolio/img1.jpg');
+    expect($images[0]['url'])->toBe('https://ik.imagekit.io/snad/nidlo/testing/portfolio/img1.jpg');
     expect($images[0]['public_id'])->toBe('portfolio_file_id_img1');
     expect($images[0]['tags'])->toBe([]);
     expect($images[0]['caption'])->toBe('My first design');
@@ -304,9 +304,9 @@ it('adds a portfolio image via file upload', function () {
 it('removes a portfolio image by index and cleans up ImageKit', function () {
     [$user, $profile] = createDesignerWithProfile([], [
         'portfolio_images' => [
-            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/1.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/1.jpg', 'public_id' => 'file_id_1', 'tags' => [], 'caption' => 'A', 'order' => 0],
-            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/2.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/2.jpg', 'public_id' => 'file_id_2', 'tags' => [], 'caption' => 'B', 'order' => 1],
-            ['url' => 'https://ik.imagekit.io/snad/stitchhub/portfolio/3.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/3.jpg', 'public_id' => 'file_id_3', 'tags' => [], 'caption' => 'C', 'order' => 2],
+            ['url' => 'https://ik.imagekit.io/snad/nidlo/testing/portfolio/1.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/1.jpg', 'public_id' => 'file_id_1', 'tags' => [], 'caption' => 'A', 'order' => 0],
+            ['url' => 'https://ik.imagekit.io/snad/nidlo/testing/portfolio/2.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/2.jpg', 'public_id' => 'file_id_2', 'tags' => [], 'caption' => 'B', 'order' => 1],
+            ['url' => 'https://ik.imagekit.io/snad/nidlo/testing/portfolio/3.jpg', 'thumbnail_url' => 'https://ik.imagekit.io/snad/tr:w-300/3.jpg', 'public_id' => 'file_id_3', 'tags' => [], 'caption' => 'C', 'order' => 2],
         ],
     ]);
 

@@ -1,0 +1,11 @@
+# =============================================================================
+# Nidlo - Laravel Scheduler (staging)
+# =============================================================================
+# Mirror of nidlo-scheduler-production, pointed at the staging checkout.
+# Both can run on the same VPS; each schedule:run only sees its own checkout.
+#
+# Install: sudo crontab -u deploy -e   (then paste the line below)
+# Verify:  sudo crontab -u deploy -l
+# =============================================================================
+
+* * * * * cd /var/www/nidlo/warp-staging && /usr/bin/php artisan schedule:run >> /dev/null 2>&1

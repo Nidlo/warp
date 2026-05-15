@@ -37,13 +37,13 @@ return [
 
     'arkesel' => [
         'api_key' => env('ARKESEL_API_KEY'),
-        'sender_id' => env('ARKESEL_SENDER_ID', 'StitchHub'),
+        'sender_id' => env('ARKESEL_SENDER_ID', 'Nidlo'),
     ],
 
     'hubtel' => [
         'client_id' => env('HUBTEL_CLIENT_ID'),
         'client_secret' => env('HUBTEL_CLIENT_SECRET'),
-        'sender_id' => env('HUBTEL_SENDER_ID', 'StitchHub'),
+        'sender_id' => env('HUBTEL_SENDER_ID', 'Nidlo'),
     ],
 
     'google' => [
@@ -59,7 +59,7 @@ return [
     ],
 
     /*
-    | BE-NIDLO-NOTIF-08 — Resend transactional email. Empty key in dev
+    | BE-NIDLO-NOTIF-08 - Resend transactional email. Empty key in dev
     | makes ResendMailer no-op so the rest of the notification pipeline
     | (in-app, push, SMS) keeps working without a Resend account. The
     | production sender identity lives at noreply@<APP_DOMAIN> and must
@@ -73,12 +73,12 @@ return [
 
     'fitscan' => [
         'url' => env('FITSCAN_URL', 'http://localhost:8008'),
-        // First-time SMPL load + Claude validation can take 60–90s. The
+        // First-time SMPL load + Claude validation can take 60-90s. The
         // previous 30s default killed legitimate scans mid-pipeline,
         // which then logged as "AI measurement service is currently
         // unavailable" while Fitscan was actually still working.
         'timeout' => (int) env('FITSCAN_TIMEOUT', 120),
-        // FS-NIDLO-OPS-01 — shared secret for /api/v1/admin/* endpoints
+        // FS-NIDLO-OPS-01 - shared secret for /api/v1/admin/* endpoints
         // (separate from the per-tenant X-API-Key). Must match
         // FITSCAN_ADMIN_API_KEY on the fitscan service side.
         'admin_api_key' => env('FITSCAN_ADMIN_API_KEY'),

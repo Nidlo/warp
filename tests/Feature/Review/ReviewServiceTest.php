@@ -141,8 +141,8 @@ it('uploads photos via ImageKit on submission', function () {
     $mockImageKit->shouldReceive('upload')
         ->twice()
         ->andReturn([
-            'url' => 'https://ik.imagekit.io/snad/stitchhub/reviews/photo.jpg',
-            'thumbnail_url' => 'https://ik.imagekit.io/snad/stitchhub/reviews/photo_thumb.jpg',
+            'url' => 'https://ik.imagekit.io/snad/nidlo/testing/reviews/photo.jpg',
+            'thumbnail_url' => 'https://ik.imagekit.io/snad/nidlo/testing/reviews/photo_thumb.jpg',
             'public_id' => 'file_123',
             'tags' => [],
         ]);

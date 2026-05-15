@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
 # =============================================================================
-# StitchHub Backend — Server Setup & Deployment (Standalone)
+# Nidlo Backend (warp) - First-time server provisioning
 # =============================================================================
-# Self-contained script for provisioning an Ubuntu server for the Laravel backend.
-# Lives inside the backend repo — no dependency on the root monorepo.
+# Idempotent Ubuntu 22.04 / 24.04 LTS provisioner. Installs the full stack and
+# wires the per-env supervisor + nginx + cron configs that live in deploy/.
 #
 # Usage:
-#   ./deploy/setup-server.sh --staging      # First-time staging setup
-#   ./deploy/setup-server.sh --production   # First-time production setup
+#   sudo ./deploy/setup-server.sh --staging
+#   sudo ./deploy/setup-server.sh --production
 #
 # Or via Makefile:
 #   make deploy-staging
 #   make deploy-production
 #
-# For code updates, use:  make deploy
+# For code updates AFTER first-time setup, use:  make deploy
 #
-# ARCHITECTURE:
-#   Backend API     → Nginx + PHP-FPM 8.4
-#   Queue Worker    → Supervisor (2 processes, auto-restart)
-#   WebSocket       → Supervisor (Laravel Reverb, port 8080)
-#   Scheduler       → Cron job (every minute)
-#   Database        → PostgreSQL (local or managed)
-#   Cache/Queue     → Redis
-#   Frontend        → Vercel (NOT on this server)
+# Topology after this script runs:
+#   Backend API     -> Nginx + PHP-FPM 8.4 (port 443, TLS via certbot later)
+#   Queue Worker    -> Supervisor (5 processes, auto-restart, redis driver)
+#   WebSocket       -> Supervisor (Laravel Reverb, 127.0.0.1:6001 prod / :6002 staging)
+#   Scheduler       -> Cron (per-env user crontab, every minute)
+#   Database        -> PostgreSQL (local; managed Postgres is an option later)
+#   Cache + Queue   -> Redis (two logical DBs: sessions on 0, cache on 1)
+#   Swap            -> 4 GB swapfile, swappiness=10 (OOM guard for AI workload)
+#   Frontend        -> Vercel (NOT on this server)
 #
-# Designed for Ubuntu 22.04/24.04 LTS.
+# Both staging and production CAN coexist on a single VPS - the per-env config
+# filenames in deploy/supervisor/, deploy/nginx/, deploy/cron/ ensure no name
+# collisions. Reverb on 6001 (prod) vs 6002 (staging) keeps the WS ports
+# separate. Run this script once per env.
 # =============================================================================
 
 set -euo pipefail
@@ -44,18 +48,18 @@ info()    { echo -e "${BLUE}[INFO]${NC}  $*"; }
 success() { echo -e "${GREEN}[OK]${NC}    $*"; }
 warn()    { echo -e "${YELLOW}[WARN]${NC}  $*"; }
 error()   { echo -e "${RED}[ERR]${NC}   $*"; }
-step()    { echo -e "\n${BOLD}${CYAN}▸ $*${NC}"; }
+step()    { echo -e "\n${BOLD}${CYAN}=> $*${NC}"; }
 die()     { error "$@"; exit 1; }
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-# Resolve the backend directory (where this repo is cloned on the server)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEPLOY_DIR="$SCRIPT_DIR"
-APP_USER="www-data"
+APP_USER="deploy"
 PHP_VERSION="8.4"
+SWAP_SIZE_GB="4"
 
 # Flags
 MODE=""
@@ -82,14 +86,23 @@ if [ -z "$MODE" ]; then
     die "Specify --staging or --production"
 fi
 
+# Per-env identifiers. Keep in sync with deploy/supervisor/, deploy/nginx/, deploy/cron/.
+DB_NAME="nidlo_${MODE}"
+DB_USER="nidlo_${MODE}"
+REVERB_PORT="$([ "$MODE" = "production" ] && echo 6001 || echo 6002)"
+SUPERVISOR_QUEUE_CONF="nidlo-queue-${MODE}.conf"
+SUPERVISOR_REVERB_CONF="nidlo-reverb-${MODE}.conf"
+NGINX_CONF_NAME="nidlo-warp-${MODE}"
+CRON_FILE="nidlo-scheduler-${MODE}"
+
 # =============================================================================
 # FIRST-TIME SERVER SETUP
 # =============================================================================
 
 echo -e "\n${BOLD}${CYAN}"
-echo "  ╔═══════════════════════════════════════════╗"
-echo "  ║   StitchHub Backend — Setup ($MODE)  ║"
-echo "  ╚═══════════════════════════════════════════╝"
+echo "  ============================================"
+echo "    Nidlo Backend (warp) - Setup ($MODE)"
+echo "  ============================================"
 echo -e "${NC}"
 
 # Must be root
@@ -100,11 +113,10 @@ fi
 # ---------------------------------------------------------------------------
 # 1. System Packages
 # ---------------------------------------------------------------------------
-step "1/9 — Installing system packages"
+step "1/10 - Installing system packages"
 
 apt-get update -qq
 
-# Add PHP repository
 if ! command -v php$PHP_VERSION &>/dev/null; then
     apt-get install -y software-properties-common
     add-apt-repository -y ppa:ondrej/php
@@ -136,9 +148,29 @@ apt-get install -y \
 success "System packages installed"
 
 # ---------------------------------------------------------------------------
-# 2. Composer
+# 2. Swap file (OOM guard for AI workload colocation)
 # ---------------------------------------------------------------------------
-step "2/9 — Installing Composer"
+step "2/10 - Configuring ${SWAP_SIZE_GB}GB swap"
+
+if swapon --show | grep -q '/swapfile'; then
+    info "Swap already configured: $(swapon --show | grep /swapfile)"
+else
+    fallocate -l "${SWAP_SIZE_GB}G" /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile
+    swapon /swapfile
+    grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    # Swappiness 10 = swap reluctantly (default 60 is too eager for DB hosts)
+    grep -q '^vm.swappiness' /etc/sysctl.conf \
+        || echo 'vm.swappiness=10' >> /etc/sysctl.conf
+    sysctl -p >/dev/null
+    success "Swap enabled (${SWAP_SIZE_GB}G at /swapfile, vm.swappiness=10)"
+fi
+
+# ---------------------------------------------------------------------------
+# 3. Composer
+# ---------------------------------------------------------------------------
+step "3/10 - Installing Composer"
 
 if ! command -v composer &>/dev/null; then
     curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
@@ -146,150 +178,154 @@ fi
 success "Composer $(composer --version 2>/dev/null | grep -oP '\d+\.\d+\.\d+' | head -1)"
 
 # ---------------------------------------------------------------------------
-# 3. Database
+# 4. Deploy user
 # ---------------------------------------------------------------------------
-step "3/9 — Setting up PostgreSQL"
+step "4/10 - Ensuring deploy user exists"
+
+if ! id "$APP_USER" &>/dev/null; then
+    adduser --disabled-password --gecos "" "$APP_USER"
+    success "Created user '$APP_USER'"
+else
+    info "User '$APP_USER' already exists"
+fi
+
+# Make the checkout writable by the deploy user (the live server already has
+# this; idempotent re-run is safe)
+chown -R "$APP_USER:$APP_USER" "$BACKEND_DIR"
+
+# ---------------------------------------------------------------------------
+# 5. Database
+# ---------------------------------------------------------------------------
+step "5/10 - Setting up PostgreSQL"
 
 systemctl enable postgresql
 systemctl start postgresql
 
-# Create database & user (idempotent)
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='stitchhub'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE USER stitchhub WITH PASSWORD 'CHANGE_ME_IMMEDIATELY';"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 || \
+    sudo -u postgres psql -c "CREATE USER ${DB_USER} WITH PASSWORD 'CHANGE_ME_IMMEDIATELY';"
 
-sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='stitchhub'" | grep -q 1 || \
-    sudo -u postgres psql -c "CREATE DATABASE stitchhub OWNER stitchhub;"
+sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 || \
+    sudo -u postgres psql -c "CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};"
 
-if [ "$MODE" = "staging" ]; then
-    sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='stitchhub_testing'" | grep -q 1 || \
-        sudo -u postgres psql -c "CREATE DATABASE stitchhub_testing OWNER stitchhub;"
-fi
-
-success "PostgreSQL configured"
-warn "IMPORTANT: Change the database password in .env AND PostgreSQL"
+success "PostgreSQL configured (db=${DB_NAME}, user=${DB_USER})"
+warn "Rotate the placeholder DB password before going live - it is in the .env file you write next."
 
 # ---------------------------------------------------------------------------
-# 4. Redis
+# 6. Redis
 # ---------------------------------------------------------------------------
-step "4/9 — Configuring Redis"
+step "6/10 - Configuring Redis"
 
 systemctl enable redis-server
 systemctl start redis-server
 success "Redis running"
 
 # ---------------------------------------------------------------------------
-# 5. Application Code
+# 7. Application Code
 # ---------------------------------------------------------------------------
-step "5/9 — Setting up application"
+step "7/10 - Setting up application"
 
 cd "$BACKEND_DIR"
 
-# Install dependencies
+# Install dependencies as the deploy user (composer caches in $HOME)
 if [ "$MODE" = "production" ]; then
-    composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
+    sudo -u "$APP_USER" composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
 else
-    composer install --no-interaction --prefer-dist --optimize-autoloader
+    sudo -u "$APP_USER" composer install --no-interaction --prefer-dist --optimize-autoloader
 fi
 
 # Environment file
 if [ ! -f ".env" ]; then
-    cp .env.example .env
-    php artisan key:generate --force
-    warn "Created .env — update it with real credentials!"
+    sudo -u "$APP_USER" cp .env.example .env
+    sudo -u "$APP_USER" php artisan key:generate --force
+    warn "Created .env - fill in all third-party credentials before launch."
+    warn "See docs/deploy-runbook.md, section 'A.7.5 Env-var checklist'."
 fi
 
-# Migrations & seeding
-php artisan migrate --force
-php artisan db:seed --force
+# Migrations + seed (idempotent; safe to re-run)
+sudo -u "$APP_USER" php artisan migrate --force
+sudo -u "$APP_USER" php artisan db:seed --force
 
-# Storage link
-php artisan storage:link 2>/dev/null || true
+# Storage symlink
+sudo -u "$APP_USER" php artisan storage:link 2>/dev/null || true
 
-# Permissions
-chown -R $APP_USER:$APP_USER "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
+# Storage + bootstrap/cache permissions (acl gives nginx/php-fpm read while
+# keeping ownership with deploy)
+chown -R "$APP_USER:www-data" "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
 chmod -R 775 "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
 
 success "Application code ready"
 
 # ---------------------------------------------------------------------------
-# 6. Nginx
+# 8. Nginx
 # ---------------------------------------------------------------------------
-step "6/9 — Configuring Nginx"
+step "8/10 - Configuring Nginx (${NGINX_CONF_NAME})"
 
-NGINX_CONF="/etc/nginx/sites-available/stitchhub-backend"
+NGINX_SRC="$DEPLOY_DIR/nginx/${NGINX_CONF_NAME}.conf"
+NGINX_DST="/etc/nginx/sites-available/${NGINX_CONF_NAME}"
 
-if [ -f "$DEPLOY_DIR/nginx/stitchhub-backend.conf" ]; then
-    cp "$DEPLOY_DIR/nginx/stitchhub-backend.conf" "$NGINX_CONF"
-    ln -sf "$NGINX_CONF" /etc/nginx/sites-enabled/stitchhub-backend
+if [ -f "$NGINX_SRC" ]; then
+    cp "$NGINX_SRC" "$NGINX_DST"
+    ln -sf "$NGINX_DST" "/etc/nginx/sites-enabled/${NGINX_CONF_NAME}"
     rm -f /etc/nginx/sites-enabled/default
 
     if nginx -t 2>/dev/null; then
         systemctl reload nginx
         success "Nginx configured"
     else
-        warn "Nginx config has errors — run: sudo nginx -t"
+        warn "Nginx config has errors - run: sudo nginx -t"
+        warn "(TLS certs are not yet issued; certbot step happens later)"
     fi
 else
-    warn "No Nginx config found at $DEPLOY_DIR/nginx/"
-    info "Expected: $DEPLOY_DIR/nginx/stitchhub-backend.conf"
+    warn "Missing $NGINX_SRC - skipping nginx install"
 fi
 
 # ---------------------------------------------------------------------------
-# 7. Supervisor (Queue Worker + Reverb)
+# 9. Supervisor (queue worker + Reverb)
 # ---------------------------------------------------------------------------
-step "7/9 — Configuring Supervisor"
+step "9/10 - Configuring Supervisor (${SUPERVISOR_QUEUE_CONF}, ${SUPERVISOR_REVERB_CONF})"
 
 SUPERVISOR_DIR="/etc/supervisor/conf.d"
 
-# Queue worker
-if [ -f "$DEPLOY_DIR/supervisor/stitchhub-queue.conf" ]; then
-    sed "s|/var/www/stitchhub/backend|$BACKEND_DIR|g" \
-        "$DEPLOY_DIR/supervisor/stitchhub-queue.conf" > "$SUPERVISOR_DIR/stitchhub-queue.conf"
-    success "Queue worker config installed"
+if [ -f "$DEPLOY_DIR/supervisor/${SUPERVISOR_QUEUE_CONF}" ]; then
+    cp "$DEPLOY_DIR/supervisor/${SUPERVISOR_QUEUE_CONF}" "$SUPERVISOR_DIR/"
+    success "Queue worker config installed (5 procs, ${APP_USER}, redis)"
 else
-    warn "No queue supervisor config found"
+    warn "Missing $DEPLOY_DIR/supervisor/${SUPERVISOR_QUEUE_CONF}"
 fi
 
-# Reverb (WebSocket)
-if [ -f "$DEPLOY_DIR/supervisor/stitchhub-reverb.conf" ]; then
-    sed "s|/var/www/stitchhub/backend|$BACKEND_DIR|g" \
-        "$DEPLOY_DIR/supervisor/stitchhub-reverb.conf" > "$SUPERVISOR_DIR/stitchhub-reverb.conf"
-    success "Reverb supervisor config installed"
+if [ -f "$DEPLOY_DIR/supervisor/${SUPERVISOR_REVERB_CONF}" ]; then
+    cp "$DEPLOY_DIR/supervisor/${SUPERVISOR_REVERB_CONF}" "$SUPERVISOR_DIR/"
+    success "Reverb supervisor config installed (127.0.0.1:${REVERB_PORT})"
 else
-    warn "No Reverb supervisor config found"
+    warn "Missing $DEPLOY_DIR/supervisor/${SUPERVISOR_REVERB_CONF}"
 fi
 
 supervisorctl reread
 supervisorctl update
-supervisorctl start all 2>/dev/null || true
+supervisorctl start "nidlo-queue-${MODE}:*" 2>/dev/null || true
+supervisorctl start "nidlo-reverb-${MODE}" 2>/dev/null || true
 
-success "Supervisor configured"
-info "Check status: sudo supervisorctl status"
+info "Verify supervised processes: sudo supervisorctl status | grep ${MODE}"
 
 # ---------------------------------------------------------------------------
-# 8. Cron (Laravel Scheduler)
+# 10. Cron (Laravel Scheduler) + Optimize
 # ---------------------------------------------------------------------------
-step "8/9 — Configuring Cron (Scheduler)"
+step "10/10 - Configuring scheduler cron + optimizing"
 
-CRON_LINE="* * * * * cd $BACKEND_DIR && php artisan schedule:run >> /dev/null 2>&1"
+CRON_LINE="* * * * * cd $BACKEND_DIR && /usr/bin/php artisan schedule:run >> /dev/null 2>&1"
 
-if sudo crontab -u $APP_USER -l 2>/dev/null | grep -q "schedule:run"; then
-    success "Scheduler cron already configured"
+if crontab -u "$APP_USER" -l 2>/dev/null | grep -Fq "$BACKEND_DIR && /usr/bin/php artisan schedule:run"; then
+    success "Scheduler cron already configured for $APP_USER"
 else
-    (sudo crontab -u $APP_USER -l 2>/dev/null; echo "$CRON_LINE") | sudo crontab -u $APP_USER -
-    success "Scheduler cron installed (runs every minute)"
+    (crontab -u "$APP_USER" -l 2>/dev/null; echo "$CRON_LINE") | crontab -u "$APP_USER" -
+    success "Scheduler cron installed (runs every minute as $APP_USER)"
 fi
 
-# ---------------------------------------------------------------------------
-# 9. Cache & Optimize
-# ---------------------------------------------------------------------------
-step "9/9 — Optimizing"
-
 cd "$BACKEND_DIR"
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-php artisan event:cache 2>/dev/null || true
+sudo -u "$APP_USER" php artisan config:cache
+sudo -u "$APP_USER" php artisan route:cache
+sudo -u "$APP_USER" php artisan view:cache
+sudo -u "$APP_USER" php artisan event:cache 2>/dev/null || true
 success "Application optimized"
 
 # =============================================================================
@@ -297,30 +333,27 @@ success "Application optimized"
 # =============================================================================
 echo ""
 echo -e "${BOLD}${GREEN}"
-echo "  ╔═══════════════════════════════════════════╗"
-echo "  ║       Backend Server Setup Complete!      ║"
-echo "  ╚═══════════════════════════════════════════╝"
+echo "  ============================================"
+echo "        Server setup complete ($MODE)"
+echo "  ============================================"
 echo -e "${NC}"
 echo ""
-echo "  What's running:"
-echo "  ┌─────────────────────┬──────────────────────────────────┐"
-echo "  │ Service             │ Managed By                       │"
-echo "  ├─────────────────────┼──────────────────────────────────┤"
-echo "  │ PHP-FPM             │ systemd (auto-start on boot)     │"
-echo "  │ Nginx               │ systemd (auto-start on boot)     │"
-echo "  │ PostgreSQL          │ systemd (auto-start on boot)     │"
-echo "  │ Redis               │ systemd (auto-start on boot)     │"
-echo "  │ Queue Worker (x2)   │ Supervisor (auto-restart)        │"
-echo "  │ Reverb WebSocket    │ Supervisor (auto-restart)        │"
-echo "  │ Laravel Scheduler   │ Cron (every minute)              │"
-echo "  │ Frontend            │ Vercel (separate)                │"
-echo "  └─────────────────────┴──────────────────────────────────┘"
+echo "  Services:"
+printf "    %-22s %s\n" "PHP-FPM"           "systemd"
+printf "    %-22s %s\n" "Nginx"             "systemd"
+printf "    %-22s %s\n" "PostgreSQL"        "systemd"
+printf "    %-22s %s\n" "Redis"             "systemd"
+printf "    %-22s %s\n" "Queue worker (x5)" "supervisor (nidlo-queue-$MODE)"
+printf "    %-22s %s\n" "Reverb WebSocket"  "supervisor (nidlo-reverb-$MODE, :$REVERB_PORT)"
+printf "    %-22s %s\n" "Scheduler"         "cron (-u $APP_USER, every minute)"
+printf "    %-22s %s\n" "Swap"              "${SWAP_SIZE_GB}G at /swapfile (vm.swappiness=10)"
 echo ""
 echo "  Next steps:"
-echo "    1. Update $BACKEND_DIR/.env with real credentials"
-echo "    2. Update Nginx config with your domain name"
-echo "    3. Set up SSL: sudo certbot --nginx -d YOUR_DOMAIN"
-echo "    4. Point Vercel frontend env vars to this server's API URL"
+echo "    1. Fill credentials in $BACKEND_DIR/.env"
+echo "       (see docs/deploy-runbook.md section 'A.7.5 Env-var checklist')"
+echo "    2. Update server_name in /etc/nginx/sites-available/${NGINX_CONF_NAME}"
+echo "    3. Issue TLS:  sudo certbot --nginx -d <your-hostname>"
+echo "    4. Point Vercel frontend env vars at this server"
 echo ""
 echo "  Deploy updates:  cd $BACKEND_DIR && make deploy"
 echo "  Server status:   cd $BACKEND_DIR && make server-status"

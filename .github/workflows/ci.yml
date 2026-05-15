@@ -78,13 +78,13 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: stitchhub
+          POSTGRES_USER: nidlo
           POSTGRES_PASSWORD: secret
-          POSTGRES_DB: stitchhub_testing
+          POSTGRES_DB: nidlo_testing
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U stitchhub"
+          --health-cmd "pg_isready -U nidlo"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5

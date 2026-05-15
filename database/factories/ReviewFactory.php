@@ -43,8 +43,8 @@ class ReviewFactory extends Factory
     public function withPhotos(int $count = 2): static
     {
         $photos = array_map(fn (int $i) => [
-            'url' => "https://ik.imagekit.io/snad/stitchhub/reviews/photo_{$i}.jpg",
-            'thumbnail_url' => "https://ik.imagekit.io/snad/stitchhub/reviews/photo_{$i}_thumb.jpg",
+            'url' => "https://ik.imagekit.io/snad/nidlo/testing/reviews/photo_{$i}.jpg",
+            'thumbnail_url' => "https://ik.imagekit.io/snad/nidlo/testing/reviews/photo_{$i}_thumb.jpg",
             'public_id' => 'review_photo_'.fake()->uuid(),
         ], range(1, $count));
 

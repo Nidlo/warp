@@ -130,14 +130,14 @@ it('persists photo metadata on AI create (imagekit disk)', function () {
         unit: 'cm',
         data: ['upper_body' => ['bust' => 91.4]],
         source: 'ai_photo',
-        photoUrl: 'https://ik.imagekit.io/snad/stitchhub/measurements/foo_abc123.jpg',
+        photoUrl: 'https://ik.imagekit.io/snad/nidlo/testing/measurements/foo_abc123.jpg',
         photoPublicId: 'fileId_abc123',
         photoDisk: 'imagekit',
     );
 
     $fresh = $measurement->fresh();
     expect($fresh->photo_url)->toBe(
-        'https://ik.imagekit.io/snad/stitchhub/measurements/foo_abc123.jpg'
+        'https://ik.imagekit.io/snad/nidlo/testing/measurements/foo_abc123.jpg'
     );
     expect($fresh->photo_public_id)->toBe('fileId_abc123');
     expect($fresh->photo_disk)->toBe('imagekit');
