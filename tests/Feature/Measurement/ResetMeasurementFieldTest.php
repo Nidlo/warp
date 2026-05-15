@@ -44,7 +44,7 @@ it('snaps an overridden field back to the AI baseline', function () {
     expect($measurement->data_mm['upper_body']['bust'])->toBe(940);
     expect($measurement->manual_overrides_mm['upper_body']['bust'])->toBe(940);
 
-    // Reset bust → snap back to baseline
+    // Reset bust -> snap back to baseline
     $reset = $service->resetFieldToBaseline($measurement, 'upper_body', 'bust');
 
     expect($reset->data_mm['upper_body']['bust'])->toBe(914);

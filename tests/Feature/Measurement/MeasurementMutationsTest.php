@@ -56,7 +56,7 @@ it('creates a measurement profile', function () {
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.createMeasurement');
     expect($data['label'])->toBe('My Body');
-    // Server converted the cm input to canonical mm — 90.0cm bust → 900mm.
+    // Server converted the cm input to canonical mm - 90.0cm bust -> 900mm.
     expect($data['dataMm']['upper_body']['bust'])->toBe(900);
     expect($data['source'])->toBe('manual');
     expect($data['isDefault'])->toBeTrue(); // First profile auto-set as default
@@ -198,7 +198,7 @@ it('partial-updates only the keys that were sent (BE-MEAS-04)', function () {
     ]);
     $originalDataMm = $measurement->data_mm;
 
-    // Update only label — values must survive untouched. (Unit-only updates
+    // Update only label - values must survive untouched. (Unit-only updates
     // are a no-op post-S1c; values stay in canonical mm.)
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -301,7 +301,7 @@ it('soft-deletes a measurement and reassigns default', function () {
     expect($m2->is_default)->toBeTrue();
 });
 
-it('purges body-data PII on delete (right-to-be-forgotten — BE-MEAS-07)', function () {
+it('purges body-data PII on delete (right-to-be-forgotten - BE-MEAS-07)', function () {
     $user = User::factory()->client()->create();
     $m = Measurement::factory()->create([
         'user_id' => $user->id,
@@ -319,7 +319,7 @@ it('purges body-data PII on delete (right-to-be-forgotten — BE-MEAS-07)', func
 
     // The row still exists in `withTrashed()` (soft-delete keeps it for FK
     // integrity with orders.measurement_id), BUT the PII has been wiped:
-    //   - `data_mm` is now an empty array — none of the original numbers survive
+    //   - `data_mm` is now an empty array - none of the original numbers survive
     //   - `label` is replaced with `[deleted]` so admin row dumps don't
     //     leak a name like "Wedding Day Dress 2026" either.
     $trashed = Measurement::withTrashed()->find($m->id);

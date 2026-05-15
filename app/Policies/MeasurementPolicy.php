@@ -10,7 +10,7 @@ use App\Models\User;
 /**
  * Filament-scoped policy. The application-side measurement access lives
  * in MeasurementAccessGuard (designer/client/pending logic); this gate
- * is purely for the admin panel — same shape as SpecializationPolicy /
+ * is purely for the admin panel - same shape as SpecializationPolicy /
  * BlueprintOptionPolicy. super-admin gets a Gate::before blanket
  * elsewhere; support / finance / moderator can read via user.view.
  *
@@ -33,7 +33,7 @@ class MeasurementPolicy
     public function create(User $actor): bool
     {
         // Measurements are seeded by the user (Body Vault) or by a
-        // designer (walk-in capture) — never by admins via the panel.
+        // designer (walk-in capture) - never by admins via the panel.
         return false;
     }
 

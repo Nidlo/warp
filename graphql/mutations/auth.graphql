@@ -1,5 +1,5 @@
 extend type Mutation {
-    "Request a one-time password sent via SMS. Per-IP backstop is generous (30/hr) — the binding constraint is the per-phone limiter in `RequestOtp` resolver (3/hr), which is what stops SMS-budget burn and SMS-bombing of a single target. (BE-H7)"
+    "Request a one-time password sent via SMS. Per-IP backstop is generous (30/hr); the binding constraint is the per-phone limiter in `RequestOtp` resolver (3/hr), which is what stops SMS-budget burn and SMS-bombing of a single target. (BE-H7)"
     requestOtp(phone: String!): OtpResponse!
         @throttle(maxAttempts: 30, decayMinutes: 60)
         @field(resolver: "App\\GraphQL\\Mutations\\RequestOtp")
@@ -29,7 +29,7 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\Logout")
 
-    "Sign out of every device — revoke ALL Sanctum tokens AND delete every session row for this user. The current session is invalidated last."
+    "Sign out of every device. Revokes ALL Sanctum tokens AND deletes every session row for this user. The current session is invalidated last."
     signOutAllDevices: Boolean!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SignOutAllDevices")
@@ -48,7 +48,7 @@ extend type Mutation {
     declineRestore: Boolean!
         @field(resolver: "App\\GraphQL\\Mutations\\DeclineRestore")
 
-    "Re-accept the current canonical T&C version. Used when an authenticated user is sitting on stale `terms_accepted_version` and a re-accept dialog is shown — separate from onboarding so existing users don't get bounced through the wizard again."
+    "Re-accept the current canonical T&C version. Used when an authenticated user is sitting on stale `terms_accepted_version` and a re-accept dialog is shown. Separate from onboarding so existing users don't get bounced through the wizard again."
     acceptUpdatedTerms: User!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\AcceptUpdatedTerms")

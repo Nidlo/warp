@@ -22,7 +22,7 @@ function makeOrphan(int $daysAgo, string $phone = '+233241234567'): Measurement
             'vertical' => ['full_height' => 170.0],
         ],
     );
-    // Backdate created_at — fake() doesn't reach into the DB so we
+    // Backdate created_at - fake() doesn't reach into the DB so we
     // update directly without triggering observers.
     Measurement::where('id', $row->id)
         ->update(['created_at' => now()->subDays($daysAgo)]);
