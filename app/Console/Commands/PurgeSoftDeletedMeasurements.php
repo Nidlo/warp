@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  *
  * Only touches rows where `deleted_at` is older than the configured
  * window AND the deleted_at was set by the reaper (we don't second-guess
- * other soft-delete sources — but in practice MeasurementService::delete
+ * other soft-delete sources - but in practice MeasurementService::delete
  * is the only one).
  */
 class PurgeSoftDeletedMeasurements extends Command

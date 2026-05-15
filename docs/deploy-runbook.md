@@ -253,8 +253,19 @@ REDIS_PASSWORD=null
 CACHE_STORE=redis
 QUEUE_CONNECTION=redis
 SESSION_DRIVER=redis
-SESSION_LIFETIME=120
+# 30-day sliding session window. Re-OTP only after 30 days of total
+# inactivity — every authenticated request rolls the TTL forward.
+SESSION_LIFETIME=43200
+SESSION_EXPIRE_ON_CLOSE=false
 SESSION_DOMAIN=.nidlo.app
+# Separate cache DB from session DB so `cache:clear` can't log everyone
+# out. Default Redis ships with 16 logical DBs.
+REDIS_CACHE_DB=1
+
+# SPA uses the Sanctum cookie flow, whose lifetime is governed by
+# SESSION_LIFETIME above. SANCTUM_EXPIRATION only matters if a future
+# mobile / CLI client mints a Bearer token — null = never expire.
+SANCTUM_EXPIRATION=null
 
 FRONTEND_URL=https://nidlo.app
 SANCTUM_STATEFUL_DOMAINS=nidlo.app
@@ -1105,6 +1116,54 @@ On any server, also verify:
 ```bash
 systemctl status php8.4-fpm nginx postgresql redis-server fitscan --no-pager
 supervisorctl status
+```
+
+### H.4 — Sentry wiring (BE-NIDLO-LAUNCH-01 / FS-NIDLO-OPS-01)
+
+Both services ship a one-shot probe that fires a tagged event when
+`SENTRY_DSN` is set, or exits 0 with a friendly skip message when it
+isn't. Safe to re-run anywhere. Confirm the event lands at
+`https://sentry.io/issues/?query=is:unresolved` within ~30s.
+
+```bash
+# warp
+ssh deploy@<PROD_HOST> "cd /var/www/nidlo/warp-production && php artisan sentry:smoke-test"
+
+# fitscan
+ssh fitscan@<FITSCAN_HOST> "cd /home/fitscan/app && make sentry-smoke"
+```
+
+### H.5 — Deep-link sanity (BE-NIDLO-NOTIF + FE-NIDLO-AUTH)
+
+Verifies the `FRONTEND_URL` env var on warp resolves to an absolute,
+production-host URL — without it, SMS/email links arrive as bare
+`/orders/...` paths that mail clients won't open.
+
+```bash
+ssh deploy@<PROD_HOST> \
+  "cd /var/www/nidlo/warp-production && \
+   php artisan tinker --execute='echo config(\"app.frontend_url\");'"
+# expect: https://nidlo.app  (NOT empty, NOT localhost, NOT testing host)
+```
+
+Then end-to-end: open `https://nidlo.app/orders/<some-real-id>` in an
+incognito window. The auth guard should redirect to
+`/auth/phone?next=%2Forders%2F<id>`. After OTP login, you land on the
+order page — not `/dashboard`.
+
+### H.6 — fitscan admin gate (FS-NIDLO-AUTH-03)
+
+```bash
+# Unauthenticated — must reject with 401
+curl -i -X POST https://fitscan.nidlo.app/api/v1/keys/register \
+  -F owner_name=probe -F owner_email=probe@nidlo.test -F tier=free
+# expect: HTTP/1.1 401 (NOT 503 — 503 means FITSCAN_ADMIN_API_KEY is unset)
+
+# With admin key — should mint a customer key
+curl -X POST https://fitscan.nidlo.app/api/v1/keys/register \
+  -H "X-Admin-API-Key: $FITSCAN_ADMIN_API_KEY" \
+  -F owner_name="Nidlo Backend" -F owner_email=ops@nidlo.test -F tier=pro
+# expect: {"api_key":"fsk_...","tier":"pro","monthly_limit":1000}
 ```
 
 ---

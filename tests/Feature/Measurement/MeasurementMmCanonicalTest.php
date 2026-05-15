@@ -78,7 +78,7 @@ it('converts inches input to mm on create', function () {
     );
 
     $measurement->refresh();
-    // 36 in × 2.54 cm/in × 10 mm/cm = 914.4 mm → 914 (rounded)
+    // 36 in × 2.54 cm/in × 10 mm/cm = 914.4 mm -> 914 (rounded)
     expect($measurement->data_mm)->toEqual(['upper_body' => ['bust' => 914]]);
 });
 
@@ -112,7 +112,7 @@ it('rebuilds data_mm and manual_overrides_mm when data is updated on an AI row',
     expect($measurement->data_mm['upper_body']['bust'])->toBe(940);
     // ai_baseline_mm stays frozen
     expect($measurement->ai_baseline_mm['upper_body']['bust'])->toBe(914);
-    // The diff is sparse — only `bust` changed, so only bust appears
+    // The diff is sparse - only `bust` changed, so only bust appears
     expect($measurement->manual_overrides_mm)->toEqual([
         'upper_body' => ['bust' => 940],
     ]);
@@ -137,7 +137,7 @@ it('does not populate manual_overrides_mm when updating a manual row (no baselin
     ]);
 
     expect($measurement->ai_baseline_mm)->toBeNull();
-    // No baseline → no diff to compute → stays empty
+    // No baseline -> no diff to compute -> stays empty
     expect($measurement->manual_overrides_mm)->toEqual([]);
 });
 

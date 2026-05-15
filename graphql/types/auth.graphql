@@ -6,12 +6,12 @@ type OtpResponse {
 type AuthPayload {
     "Bearer token for backward compatibility. Prefer cookie-based session auth."
     token: String
-    "The authenticated user. When `pendingRestore` is set the caller has NOT been signed in yet — the user record is included for the restore prompt but no session has been started."
+    "The authenticated user. When `pendingRestore` is set the caller has NOT been signed in yet. The user record is included for the restore prompt but no session has been started."
     user: User!
     isNew: Boolean!
-    "Number of orphan orders that were parked against this user's phone and claimed at signup. Drives the post-login toast — 0 when there were no walk-in orders to claim."
+    "Number of orphan orders that were parked against this user's phone and claimed at signup. Drives the post-login toast; 0 when there were no walk-in orders to claim."
     claimedOrdersCount: Int!
-    "Number of orphan measurements that were parked against this user's phone and claimed at signup. Drives the post-login toast — 0 when there were no walk-in measurements to claim."
+    "Number of orphan measurements that were parked against this user's phone and claimed at signup. Drives the post-login toast; 0 when there were no walk-in measurements to claim."
     claimedMeasurementsCount: Int!
     "Populated when the OTP-verified phone belongs to a soft-deleted account still inside its recovery window. The caller has NOT been signed in; show the restore prompt and call `restoreAccount` or `declineRestore`."
     pendingRestore: PendingRestore

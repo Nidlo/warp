@@ -12,14 +12,14 @@ use Illuminate\Support\Facades\Log;
 /**
  * Pre-expiration reminder SMS. Walks unclaimed pending measurements that
  * are within `reminder_lead_days` of the retention cutoff and texts the
- * parked phone "your measurements will expire on $date — sign up to keep
+ * parked phone "your measurements will expire on $date - sign up to keep
  * them."
  *
  * Idempotent per phone via `pending_reminder_sent_at`: after a successful
  * send for phone P, EVERY pending measurement for P is marked, so
  * tomorrow's run skips them. A phone parks fresh measurements later? The
  * new rows have a null reminder stamp and will reach this command in
- * their own window — fresh window, fresh reminder.
+ * their own window - fresh window, fresh reminder.
  *
  * Skips the SMS path entirely (but still no-ops cleanly) when
  * `reminder_lead_days` is 0 or `auto_invite_enabled` is false (we use
@@ -51,7 +51,7 @@ class RemindPendingOrphanMeasurements extends Command
         $lead = (int) ($this->option('lead') ?? config('measurements.reminder_lead_days', 15));
 
         if ($lead < 1) {
-            $this->info('Reminder lead is 0 — feature disabled.');
+            $this->info('Reminder lead is 0 - feature disabled.');
 
             return self::SUCCESS;
         }
@@ -71,7 +71,7 @@ class RemindPendingOrphanMeasurements extends Command
 
         $dryRun = (bool) $this->option('dry-run');
 
-        // One row per unique phone — anyone parking 3 measurements for the
+        // One row per unique phone - anyone parking 3 measurements for the
         // same walk-in gets ONE reminder, not three. We take the oldest
         // row so the computed "expires on" date is the earliest reap point
         // for that phone (most urgent).
@@ -113,7 +113,7 @@ class RemindPendingOrphanMeasurements extends Command
             }
 
             // Stamp EVERY pending row for this phone so a future run
-            // doesn't re-fire. Bulk update — no per-row save chatter.
+            // doesn't re-fire. Bulk update - no per-row save chatter.
             Measurement::query()
                 ->pending()
                 ->where('pending_client_phone', $phone)

@@ -98,7 +98,7 @@ it('worker job marks the row completed and dispatches the broadcast event on Fit
     expect($fresh->status)->toBe(ScanJobStatus::Completed);
     expect($fresh->result_data['data']['upper_body']['waist'])->toBe(82.3);
     expect($fresh->completed_at)->not->toBeNull();
-    // Expiry shrinks once completed — measurement record takes ownership.
+    // Expiry shrinks once completed - measurement record takes ownership.
     expect(abs($fresh->expires_at->diffInHours(now())))->toBeLessThan(1);
 
     Event::assertDispatched(MeasurementScanCompleted::class);

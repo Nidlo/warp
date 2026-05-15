@@ -131,13 +131,13 @@ it('createMeasurement mutation parks the row when the caller is a designer', fun
     expect($parked)->not->toBeNull();
     expect($parked->user_id)->toBeNull();
     // The designer DID NOT get the measurement attached to their own
-    // account — the row is unowned until claim.
+    // account - the row is unowned until claim.
     expect(Measurement::query()->where('user_id', $designer->id)->count())->toBe(0);
 });
 
 it('createMeasurement mutation accepts loose phone input via normalization', function () {
     // Ghana local format (leading-zero) is normalized to +233 E.164 by
-    // PhoneValidationService::normalize — same lenient acceptance the
+    // PhoneValidationService::normalize - same lenient acceptance the
     // order-create flow already provides for client_phone.
     $designer = makePendingTestDesigner();
 
@@ -222,7 +222,7 @@ it('linkOrphansByPhone is a no-op when the user has no phone', function () {
         data: pendingMeasurementData(),
     );
 
-    // Social-login user without a phone — common when signing in via Google
+    // Social-login user without a phone - common when signing in via Google
     // before adding a phone to the profile.
     $user = User::factory()->client()->create(['phone' => null]);
     $auth = app(AuthService::class);

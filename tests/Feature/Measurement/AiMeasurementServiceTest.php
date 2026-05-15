@@ -9,14 +9,14 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
-// `system_settings` (tenant_api_key) leaks between cases without isolation —
+// `system_settings` (tenant_api_key) leaks between cases without isolation -
 // the "X-API-Key attached" test would taint the "omits when unconfigured"
 // case otherwise. Lazy variant matches the existing pattern (S6 isolation).
 uses(LazilyRefreshDatabase::class);
 
 beforeEach(function () {
     // Photos persist via the disk-pluggable MeasurementPhotoStorage. The
-    // default disk is 'local' — fake it so tests don't write to the real
+    // default disk is 'local' - fake it so tests don't write to the real
     // storage/app/private/ tree on every Http::fake() run.
     Storage::fake('local');
 });
@@ -129,7 +129,7 @@ it('does not forward the side image to Fitscan (front-view-only pipeline)', func
     );
 
     Http::assertSent(function ($request) {
-        // The legacy `left_side` part must not appear in Fitscan's body —
+        // The legacy `left_side` part must not appear in Fitscan's body -
         // /api/v1/measure rejects unknown form fields.
         return $request->hasFile('image')
             && ! $request->hasFile('left_side')
@@ -224,7 +224,7 @@ it('streams the uploaded file rather than buffering its content (BE-MEAS-03)', f
 
     Http::assertSent(function ($request) use ($front) {
         // The streaming optimisation is verified by the absence of
-        // `->getContent()` in the service — this test asserts the
+        // `->getContent()` in the service - this test asserts the
         // multipart body still carries the original bytes.
         return $request->hasFile('image')
             && str_contains($request->body(), file_get_contents($front->getRealPath()));

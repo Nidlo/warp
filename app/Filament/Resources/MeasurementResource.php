@@ -27,7 +27,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Support tool for parked walk-in measurements (the offline-client claim
  * flow). Defaults to "Pending only" because that's the support team's
- * primary use case — fixing a typo'd phone or force-claiming an orphan
+ * primary use case - fixing a typo'd phone or force-claiming an orphan
  * to the right user. Owned measurements stay viewable behind a filter
  * toggle but aren't editable here (the user's own body vault is the
  * source of truth for owned rows).
@@ -70,7 +70,7 @@ class MeasurementResource extends Resource
                 ->label('Owner')
                 ->content(function (?Measurement $record): string {
                     if ($record === null) {
-                        return '—';
+                        return '-';
                     }
                     if ($record->user_id === null) {
                         return 'Pending (no user yet)';
@@ -80,7 +80,7 @@ class MeasurementResource extends Resource
                     return $user ? "{$user->getFilamentName()} ({$user->id})" : "User {$record->user_id} (deleted)";
                 }),
             Placeholder::make('source')
-                ->content(fn (?Measurement $record): string => $record?->source ?? '—'),
+                ->content(fn (?Measurement $record): string => $record?->source ?? '-'),
             Placeholder::make('data_mm_summary')
                 ->label('Body data (mm)')
                 ->content(fn (?Measurement $record): string => self::summariseDataMm($record?->data_mm)),
@@ -98,11 +98,11 @@ class MeasurementResource extends Resource
                     ->sortable(),
                 TextColumn::make('user.email')
                     ->label('Owner')
-                    ->placeholder('— pending —')
+                    ->placeholder('- pending -')
                     ->toggleable(),
                 TextColumn::make('pending_client_phone')
                     ->label('Pending phone')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable()
                     ->copyable(),
                 TextColumn::make('source')
@@ -116,7 +116,7 @@ class MeasurementResource extends Resource
                     ->label('Unclaimed for')
                     ->state(fn (Measurement $record): string => $record->user_id === null && $record->created_at !== null
                         ? $record->created_at->diffForHumans(null, true)
-                        : '—'
+                        : '-'
                     ),
                 TextColumn::make('created_at')
                     ->since()
@@ -186,7 +186,7 @@ class MeasurementResource extends Resource
     private static function summariseDataMm(mixed $dataMm): string
     {
         if (! is_array($dataMm)) {
-            return '—';
+            return '-';
         }
         $bust = $dataMm['upper_body']['bust'] ?? null;
         $waist = $dataMm['upper_body']['waist'] ?? null;

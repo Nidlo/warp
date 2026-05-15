@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Storage;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    // Local disk default — no third-party calls during these tests.
+    // Local disk default - no third-party calls during these tests.
     Config::set('measurements.photo_disk', 'local');
     Config::set('measurements.local_disk', 'local');
     Config::set('measurements.photo_signed_url_ttl_minutes', 30);
@@ -76,7 +76,7 @@ it('removes the file from the local disk on delete', function () {
 
 it('swallows storage errors on delete (no-throw contract)', function () {
     // Asset already gone, or disk briefly unreachable. The contract is
-    // "log + carry on" — never let a delete failure block a soft-delete
+    // "log + carry on" - never let a delete failure block a soft-delete
     // upstream.
     expect(fn () => $this->storage->delete('measurements/does-not-exist.jpg', 'local'))
         ->not->toThrow(\Throwable::class);

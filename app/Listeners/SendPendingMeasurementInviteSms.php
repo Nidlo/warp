@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  * designer creating 3 measurements back-to-back for one walk-in only
  * sends 1 SMS.
  *
- * Disabled wholesale via `measurements.auto_invite_enabled=false` — the
+ * Disabled wholesale via `measurements.auto_invite_enabled=false` - the
  * default flips to false in `phpunit.xml` testing config so the test
  * suite doesn't fire SMS unless explicitly opted in.
  */
@@ -59,7 +59,7 @@ class SendPendingMeasurementInviteSms
         $measurement->forceFill(['pending_invite_sent_at' => now()])->save();
 
         if ($alreadyInvited) {
-            Log::info('Skipped auto-invite SMS — phone already invited within dedupe window', [
+            Log::info('Skipped auto-invite SMS - phone already invited within dedupe window', [
                 'measurement_id' => $measurement->id,
                 'phone' => substr($phone, 0, -4).'****',
                 'dedupe_hours' => $dedupeHours,
@@ -81,6 +81,6 @@ class SendPendingMeasurementInviteSms
     {
         $signupUrl = rtrim((string) config('app.frontend_url'), '/').'/auth/phone';
 
-        return "A designer just saved a measurement for you on Nidlo. Sign up at {$signupUrl} to keep it — it will expire if unclaimed.";
+        return "Nidlo: a designer just saved a measurement for you. Sign up at {$signupUrl} to keep it. Unclaimed records expire.";
     }
 }
