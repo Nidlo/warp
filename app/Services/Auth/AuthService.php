@@ -49,7 +49,7 @@ class AuthService
      * `is_new` path.
      *
      * @param  string|null  $invitationToken  Curated-beta invite token consumed
-     *                                        on first signup. No-op for existing users — invites are first-tap only.
+     *                                        on first signup. No-op for existing users; invites are first-tap only.
      *                                        (BE-NIDLO-AUTH-21)
      * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}, pending_restore: bool}
      */
@@ -141,10 +141,10 @@ class AuthService
                 ]);
                 // The matched user (linked by email) may already have a
                 // verified phone from an earlier OTP signup. Claim any
-                // orphans for that phone — closes the gap where a user
-                // who signed up via phone, parked orphans, then later
-                // signed in via Google with the same email wouldn't see
-                // their orphans claimed.
+                // orphans for that phone. This closes the gap where a
+                // user who signed up via phone, parked orphans, then
+                // later signed in via Google with the same email
+                // wouldn't see their orphans claimed.
                 $claimed = $this->linkOrphansByPhone($user);
 
                 return ['user' => $user, 'is_new' => false, 'claimed' => $claimed];
@@ -169,8 +169,8 @@ class AuthService
         ]));
 
         // A fresh social-login user has no phone yet, so claimByPhone is a
-        // no-op — but linkOrphansByPhone handles that gracefully and we
-        // keep the call here to stay consistent with the phone path.
+        // no-op. linkOrphansByPhone handles that gracefully and we keep
+        // the call here to stay consistent with the phone path.
         $claimed = $this->linkOrphansByPhone($user);
 
         return ['user' => $user, 'is_new' => true, 'claimed' => $claimed];
@@ -191,7 +191,7 @@ class AuthService
 
         if ($exists) {
             throw ValidationException::withMessages([
-                'phone' => 'This account was deleted. Contact support if this is a mistake — recovery is possible within 30 days of the deletion.',
+                'phone' => 'This account was deleted. Contact support if this is a mistake; recovery is possible within 30 days of the deletion.',
             ]);
         }
     }
@@ -208,7 +208,7 @@ class AuthService
 
         if ($exists) {
             throw ValidationException::withMessages([
-                'email' => 'This account was deleted. Contact support if this is a mistake — recovery is possible within 30 days of the deletion.',
+                'email' => 'This account was deleted. Contact support if this is a mistake; recovery is possible within 30 days of the deletion.',
             ]);
         }
     }
@@ -275,7 +275,7 @@ class AuthService
         // through the AuthManager's default guard, which Lighthouse's
         // AttemptAuthentication middleware swaps to `sanctum` for the
         // duration of the GraphQL request (config/lighthouse.php:guards).
-        // The sanctum guard is a RequestGuard and has no login() method —
+        // The sanctum guard is a RequestGuard and has no login() method:
         // calling it throws BadMethodCallException and surfaces to the FE
         // as "Internal server error" on verifyOtp / socialLogin.
         Auth::guard('web')->login($user);
@@ -314,14 +314,14 @@ class AuthService
      * SPA sessions on other devices invalidate at their next request.
      *
      * Returns the number of sessions deleted (excludes the current one, which
-     * is also wiped — the count is purely informational).
+     * is also wiped; the count is purely informational).
      */
     public function signOutAllDevices(User $user): int
     {
         $user->tokens()->delete();
 
         // The `database` session driver stores rows keyed by `user_id`.
-        // Deleting them invalidates every browser session this user holds —
+        // Deleting them invalidates every browser session this user holds,
         // including the current one, which then re-asserts via
         // `EnsureFrontendRequestsAreStateful` and gets bounced to /auth/phone
         // on the next request.
@@ -391,8 +391,8 @@ class AuthService
     /**
      * Restore a soft-deleted user, log them in, and return the same shape
      * `findOrCreateByPhone` does. Throws ValidationException if the row is
-     * not actually trashed or has aged past the recovery window — the
-     * resolver should treat those as "your account is gone".
+     * not actually trashed or has aged past the recovery window. In those
+     * cases the resolver should treat the request as "your account is gone".
      *
      * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}, pending_restore: bool}
      *
@@ -456,7 +456,7 @@ class AuthService
      * Claim every orphan record (orders + measurements) keyed by this
      * user's phone, in a single transaction so a failure mid-claim doesn't
      * leave the user with half their walk-in history. Safe to call on any
-     * code path that produces a freshly-authenticated user — no-ops when
+     * code path that produces a freshly-authenticated user; no-ops when
      * the user has no phone on record (e.g. social-login users who never
      * confirmed a phone).
      *

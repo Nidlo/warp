@@ -14,15 +14,15 @@ return [
     | is provisioned.
     |
     | Supported values:
-    |   'local'    — Laravel local disk, served behind a signed authed route.
-    |   'imagekit' — ImageKit CDN. URLs are stable but the asset leaves our
+    |   'local'    - Laravel local disk, served behind a signed authed route.
+    |   'imagekit' - ImageKit CDN. URLs are stable but the asset leaves our
     |                control; only enable when there's an explicit business
     |                reason (e.g. on-the-fly transforms).
-    |   's3'       — S3-compatible disk (Backblaze B2 in production). The
+    |   's3'       - S3-compatible disk (Backblaze B2 in production). The
     |                resolver returns a short-lived signed URL each read.
     |
     */
-    // Sprint 36 — when MEASUREMENTS_PHOTO_DISK is set, that wins.
+    // Sprint 36 - when MEASUREMENTS_PHOTO_DISK is set, that wins.
     // Otherwise we auto-detect: if ImageKit credentials are configured
     // (production + staging are), upload there so the FE gets a stable
     // CDN URL the LandmarkOverlay can render on review. Falls back to
@@ -51,7 +51,7 @@ return [
     | it via MeasurementService::delete (which wipes the body-data PII
     | and clears photo references first).
     |
-    | 90 days is the default — gives a walk-in 3 months to sign up,
+    | 90 days is the default - gives a walk-in 3 months to sign up,
     | matches the soft-deleted-user recovery window already in the
     | codebase, and stays well inside ISO 27001 retention norms for
     | body-shape PII. Override via MEASUREMENT_ORPHAN_RETENTION_DAYS
@@ -71,7 +71,7 @@ return [
     | reaped on YYYY-MM-DD". After this window, `measurements:purge-soft-
     | deleted` runs forceDelete() on the row.
     |
-    | 90 days past the reap point — combined with the 90-day reap window,
+    | 90 days past the reap point - combined with the 90-day reap window,
     | that's 180 total days from creation in the worst case before a
     | walk-in row is gone for good. Comfortably inside ISO 27001 norms.
     | Override via MEASUREMENT_HARD_DELETE_AFTER_DAYS for staging/dev.
@@ -85,7 +85,7 @@ return [
     |
     | Number of days BEFORE the reap deadline that
     | `measurements:remind-pending-orphans` fires an SMS to the walk-in's
-    | phone: "Your measurements at Nidlo will expire on $date — sign up to
+    | phone: "Your measurements at Nidlo will expire on $date - sign up to
     | claim them." Default 15 means a 90-day retention window triggers
     | reminders at day 75. Setting this to 0 disables the reminder.
     */

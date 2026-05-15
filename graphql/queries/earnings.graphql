@@ -2,7 +2,7 @@ extend type Query {
     """
     Designer-only earnings summary for an arbitrary window. Replaces
     the old `myWalletBalance` query, which framed payouts as a withdraw-
-    able balance — Nidlo never holds funds. This query reports money
+    able balance - Nidlo never holds funds. This query reports money
     that has moved (or is provably about to move) through the platform,
     aggregated over the window the FE filter exposes (day/month/year).
 

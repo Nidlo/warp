@@ -15,14 +15,14 @@ return new class extends Migration
             // freshly-parked orphans; the listener / reminder job set them after
             // an SMS goes out.
             //
-            //   pending_invite_sent_at   — parking-time SMS ("we saved your
+            //   pending_invite_sent_at   - parking-time SMS ("we saved your
             //                              record, sign up to claim it") was
             //                              dispatched. Phone-level dedupe so
             //                              multiple measurements parked to the
             //                              same phone in quick succession don't
             //                              spam.
             //
-            //   pending_reminder_sent_at — day-75 expiration reminder went
+            //   pending_reminder_sent_at - day-75 expiration reminder went
             //                              out. Marked on every pending row
             //                              for the phone after a successful
             //                              send, so the daily reminder job

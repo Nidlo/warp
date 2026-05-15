@@ -47,7 +47,7 @@ it('leaves landmarks_normalized null on manual rows', function () {
 });
 
 it('leaves landmarks_normalized null when caller omits the parameter', function () {
-    // AI source but no landmarks in input — e.g. legacy Flask path that
+    // AI source but no landmarks in input - e.g. legacy Flask path that
     // doesn't emit MediaPipe coords.
     $user = User::factory()->client()->create();
     $service = app(MeasurementService::class);
@@ -118,7 +118,7 @@ it('returns landmarksNormalized in myMeasurements query', function () {
     expect($first['landmarksNormalized']['left_shoulder']['visibility'])->toBe(0.9);
 });
 
-// ───────── S2.5c — disk-aware photo persistence (local default) ─────────
+// ───────── S2.5c - disk-aware photo persistence (local default) ─────────
 
 it('persists photo metadata on AI create (imagekit disk)', function () {
     $user = User::factory()->client()->create();
@@ -204,14 +204,14 @@ it('photoUrl resolver returns a signed route on local disk', function () {
 
     expect($row)->not->toBeNull();
     expect($row['photoDisk'])->toBe('local');
-    // Signed Laravel route — points back to /api/measurements/.../photo
+    // Signed Laravel route - points back to /api/measurements/.../photo
     expect($row['photoUrl'])->toContain("/api/measurements/{$measurement->id}/photo");
     expect($row['photoUrl'])->toContain('signature=');
 });
 
 it('delete clears the photo row + delegates removal to the storage service safely', function () {
     // PII deletion contract: even if the storage backend is unreachable,
-    // the row still deletes. The orphaned asset can be swept later —
+    // the row still deletes. The orphaned asset can be swept later -
     // leaving un-deletable PII is the unacceptable outcome.
     $user = User::factory()->client()->create();
     $service = app(MeasurementService::class);

@@ -83,7 +83,7 @@ it('skips phones already past the retention cutoff (the reaper handles them)', f
 it('only sends one SMS per phone even with multiple parked measurements', function () {
     $mock = $this->mock(SmsService::class);
     // 2 park-time SMS attempts (second deduped, but still goes through send call once)
-    // Actually: first park sends, second is deduped by listener → 1 park-time call.
+    // Actually: first park sends, second is deduped by listener -> 1 park-time call.
     // Plus 1 reminder = 2 total.
     $mock->shouldReceive('send')->twice()->andReturn(true);
 
@@ -126,7 +126,7 @@ it('ignores owned (claimed) measurements', function () {
 
 it('dry-run reports phone count without sending', function () {
     $mock = $this->mock(SmsService::class);
-    // Only park-time SMS — dry-run skips the reminder send.
+    // Only park-time SMS - dry-run skips the reminder send.
     $mock->shouldReceive('send')->once()->andReturn(true);
 
     $row = parkOlderThan(daysAgo: 80);

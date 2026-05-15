@@ -120,7 +120,7 @@ it('scopes strictly to the authenticated designer', function () {
     expect($response->json('data.myEarningsSummary.breakdown'))->toBe([]);
 });
 
-it('respects the from/to window — drops payouts outside it', function () {
+it('respects the from/to window - drops payouts outside it', function () {
     $designer = User::factory()->designer()->create();
     $client = User::factory()->client()->create();
     $order = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
