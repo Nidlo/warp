@@ -291,7 +291,7 @@ server-logs: ## Tail server logs (supervisor + nginx) for THIS env
 	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
 	@echo "Tailing $(APP_ENV) logs (Ctrl+C to stop)..."
 	@sudo tail -f /var/log/supervisor/nidlo-*-$(APP_ENV).log \
-	              /var/log/nginx/nidlo-warp-$(APP_ENV)-*.log
+	              /var/log/nginx/warp-$(APP_ENV)_*.log
 
 # =============================================================================
 # UTILITIES
