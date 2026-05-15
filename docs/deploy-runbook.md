@@ -1625,6 +1625,52 @@ The user-facing 503 page remains until you manually `php artisan up`. Investigat
 
 **Hard rule:** don't run `php artisan optimize:clear` directly on production. Use `make recache`. The raw command leaves a window where requests hit a half-configured app, and that's exactly the 500-storm we hit in the May 15 ops session that triggered this doc section.
 
+### Storage + bootstrap/cache permissions (the dual-user trap)
+
+The default Laravel deploy has a quiet trap: nginx + PHP-FPM run as `www-data` and write upload files as `www-data:www-data`, but the supervisor queue worker runs as `deploy` and can't read those files. Every async scan upload fails with `Permission denied` on the worker side. The web-facing layer keeps working so nothing pages, but the scan queue silently piles up failed jobs.
+
+This is the symptom:
+
+```
+fopen(/var/www/nidlo/warp-<env>/storage/app/private/scan-jobs/<uuid>/front.jpg): Failed to open stream: Permission denied
+```
+
+Three fixes layered on top of each other - `setup-server.sh` now applies all three on fresh provisioning. Re-apply by hand if you have a pre-existing box that wasn't set up with these:
+
+```bash
+# 1. Group-share storage + bootstrap/cache between deploy and www-data
+sudo chown -R deploy:www-data /var/www/nidlo/warp-<env>/storage \
+                              /var/www/nidlo/warp-<env>/bootstrap/cache
+sudo chmod -R u+rwX,g+rwX,o+rX /var/www/nidlo/warp-<env>/storage \
+                               /var/www/nidlo/warp-<env>/bootstrap/cache
+
+# 2. setgid on every directory so NEW files inherit the www-data group
+sudo find /var/www/nidlo/warp-<env>/storage \
+         /var/www/nidlo/warp-<env>/bootstrap/cache \
+         -type d -exec chmod g+s {} \;
+
+# 3. Put deploy IN the www-data group (covers reads of pre-existing files
+#    created before the setgid bit was set)
+sudo usermod -aG www-data deploy
+
+# 4. Restart workers so the new group membership takes effect
+sudo supervisorctl restart nidlo-queue-<env>:*
+```
+
+After this, run a scan from the admin / app and watch `/var/log/supervisor/nidlo-queue-<env>.log` - the `Processing` -> `Processed` lifecycle should complete without permission errors.
+
+**Deeper fix (eliminates the trap permanently)**: make PHP-FPM run as `deploy` so the whole stack uses one user.
+
+```bash
+sudo sed -i 's/^user = www-data/user = deploy/; s/^group = www-data/group = deploy/' \
+    /etc/php/8.4/fpm/pool.d/www.conf
+sudo systemctl reload php8.4-fpm
+```
+
+After this swap, every file in the checkout - whether created by a web upload, an artisan command, or the queue worker - is `deploy:deploy`. The group-share + setgid + usermod above all become redundant but stay harmless.
+
+`setup-server.sh` does NOT swap the FPM user automatically because the swap requires a brief FPM reload (in-flight requests dropped for ~1s) and operators should schedule it. Plan it for a quiet minute and run the two-line command above.
+
 ### Rollback to a previous commit
 
 Each deploy script does `git reset --hard origin/<branch>`. To roll back, force the branch to point at an older commit, then re-trigger the deploy:

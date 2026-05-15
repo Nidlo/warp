@@ -13,9 +13,8 @@ uses(RefreshDatabase::class);
 it('creates a super-admin user via the seeder when none exists', function (): void {
     Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'web']);
 
-    config()->set('app.env', 'testing');
-    putenv('INITIAL_ADMIN_EMAIL=bootstrap@nidlo.test');
-    putenv('INITIAL_ADMIN_PASSWORD=test-bootstrap-pw');
+    config()->set('admin.bootstrap.email', 'bootstrap@nidlo.test');
+    config()->set('admin.bootstrap.password', 'test-bootstrap-pw');
 
     $this->seed(InitialSuperAdminSeeder::class);
 
@@ -35,8 +34,8 @@ it('creates a super-admin user via the seeder when none exists', function (): vo
 it('is idempotent: a second run does not duplicate the super-admin', function (): void {
     Role::firstOrCreate(['name' => 'super-admin', 'guard_name' => 'web']);
 
-    putenv('INITIAL_ADMIN_EMAIL=idempotent@nidlo.test');
-    putenv('INITIAL_ADMIN_PASSWORD=test-bootstrap-pw');
+    config()->set('admin.bootstrap.email', 'idempotent@nidlo.test');
+    config()->set('admin.bootstrap.password', 'test-bootstrap-pw');
 
     $this->seed(InitialSuperAdminSeeder::class);
     $this->seed(InitialSuperAdminSeeder::class);
@@ -47,14 +46,17 @@ it('is idempotent: a second run does not duplicate the super-admin', function ()
 
     expect($count)->toBe(1);
 
-    // Only the FIRST run should have written an audit log entry.
+    // Only the FIRST run writes the create-event audit log. Subsequent
+    // no-ops don't audit (nothing changed). Updates that DO change state
+    // would write a separate admin_user.bootstrap_updated entry.
     $logCount = AuditLog::query()->where('action', 'admin_user.seeded_initial')->count();
     expect($logCount)->toBe(1);
 });
 
 it('is a no-op when the super-admin role does not yet exist', function (): void {
     // Note: no AdminRoleSeeder run, no Role created.
-    putenv('INITIAL_ADMIN_EMAIL=norole@nidlo.test');
+    config()->set('admin.bootstrap.email', 'norole@nidlo.test');
+    config()->set('admin.bootstrap.password', 'irrelevant');
 
     $this->seed(InitialSuperAdminSeeder::class);
 

@@ -248,10 +248,30 @@ sudo -u "$APP_USER" php artisan db:seed --force
 # Storage symlink
 sudo -u "$APP_USER" php artisan storage:link 2>/dev/null || true
 
-# Storage + bootstrap/cache permissions (acl gives nginx/php-fpm read while
-# keeping ownership with deploy)
+# Storage + bootstrap/cache permissions.
+#
+# Two-user trap this avoids: nginx + PHP-FPM upload files as their own
+# user (www-data on default Ubuntu), the supervisor queue worker reads
+# them as $APP_USER (deploy). Without group-sharing + the setgid bit on
+# directories, the worker fails with "Permission denied" on every scan
+# upload because it can't read www-data-owned files.
+#
+# Fix:
+#   - chown to $APP_USER:www-data so both writers + readers share a group
+#   - chmod 775 so the group has rwx access
+#   - setgid (g+s) on every directory so NEW files created inside inherit
+#     the www-data group regardless of who creates them
+#   - usermod $APP_USER into the www-data group as a belt+suspenders for
+#     the edge case where PHP-FPM has been swapped to run as www-data
+#     (default) rather than $APP_USER
+#
+# If you later swap PHP-FPM to run as $APP_USER directly (see /etc/php/8.4/
+# fpm/pool.d/www.conf), the dual-user trap is eliminated entirely and
+# these flags become redundant - they stay harmless.
 chown -R "$APP_USER:www-data" "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
-chmod -R 775 "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
+chmod -R u+rwX,g+rwX,o+rX "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache"
+find "$BACKEND_DIR/storage" "$BACKEND_DIR/bootstrap/cache" -type d -exec chmod g+s {} \;
+usermod -aG www-data "$APP_USER" || true
 
 success "Application code ready"
 

@@ -50,8 +50,12 @@ class FashionInterestSeeder extends Seeder
             ['name' => 'Chiffon', 'category' => 'fabric'],
         ];
 
+        // updateOrCreate so category re-classification or is_default flips
+        // propagate on re-seed. Name (the unique key) stays stable; if an
+        // entry's name changes, treat that as "add new entry + the old one
+        // becomes orphan data" - the seeder won't rename rows by primary key.
         foreach ($interests as $interest) {
-            FashionInterest::firstOrCreate(
+            FashionInterest::updateOrCreate(
                 ['name' => $interest['name']],
                 [
                     'slug' => Str::slug($interest['name']),
