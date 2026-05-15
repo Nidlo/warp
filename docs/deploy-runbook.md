@@ -50,9 +50,10 @@ Three servers, four hostnames, one domain.
 7. [Phase F - Re-issue TLS certs via Let's Encrypt](#7-phase-f--re-issue-tls-certs-via-lets-encrypt)
 8. [Phase G - Update GitHub Actions secrets](#8-phase-g--update-github-actions-secrets)
 9. [Phase H - First end-to-end deploy + verification](#9-phase-h--first-end-to-end-deploy--verification)
-10. [Operations](#10-operations)
-11. [Pitfalls - rough edges to avoid](#11-pitfalls--rough-edges-to-avoid)
-12. [Appendix - templates](#12-appendix--templates)
+10. [Phase I - Observability + alerting](#10-phase-i--observability--alerting)
+11. [Operations](#11-operations)
+12. [Pitfalls - rough edges to avoid](#12-pitfalls--rough-edges-to-avoid)
+13. [Appendix - templates](#13-appendix--templates)
 
 ---
 
@@ -1317,7 +1318,257 @@ curl -X POST https://fitscan.nidlo.app/api/v1/keys/register \
 
 ---
 
-## 10. Operations
+## 10. Phase I - Observability + alerting
+
+Wire up the monitoring stack so you can see what's happening on the server
+without SSHing in. **Run this after the app is healthy in Phase H** - the
+checks below assume `/up` and `/api/v1/health` already return 200.
+
+Full reference for which tool answers which question:
+[`observability.md`](./observability.md).
+
+### I.1 - Netdata Agent (server X-ray)
+
+Run **on each VPS** (production + staging + fitscan if separate). The
+bootstrap scripts install this by default when `INSTALL_NETDATA=yes`. If
+you skipped it, install manually:
+
+```bash
+wget -O /tmp/netdata-kickstart.sh https://my-netdata.io/kickstart.sh
+sh /tmp/netdata-kickstart.sh --dont-wait --stable-channel
+```
+
+Bind to localhost only (don't expose port 19999 publicly):
+
+```bash
+sudo sed -i 's|# bind socket to IP = \*|bind socket to IP = 127.0.0.1|' \
+  /etc/netdata/netdata.conf
+sudo systemctl restart netdata
+```
+
+Verify:
+
+```bash
+curl -s http://127.0.0.1:19999/api/v1/info | jq .version
+# expect: a Netdata version string
+```
+
+What you get automatically with zero config:
+- CPU per core, load avg, context switches
+- Memory + swap + page-cache hit rate
+- Disk I/O per device + space utilization
+- Network I/O per interface + TCP retransmits
+- Every systemd unit (cpu/mem per service)
+- postgres connections + transactions
+- redis ops per sec + memory
+- nginx requests per sec + status codes
+- php-fpm pool saturation
+
+### I.2 - Cloudflare Tunnel (`cloudflared`) for Netdata access
+
+Skip if your team will only ever access Netdata via SSH tunnel
+(`ssh -L 19999:127.0.0.1:19999 deploy@<host>`).
+
+Install once per server:
+
+```bash
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg \
+  | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] \
+  https://pkg.cloudflare.com/cloudflared $(lsb_release -cs) main" \
+  | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt-get update
+sudo apt-get install -y cloudflared
+```
+
+Authenticate (one-time, opens a browser on your laptop):
+
+```bash
+# On the server:
+sudo cloudflared tunnel login
+# Pick the snadstudio.com (or nidlo.app) zone in the browser.
+```
+
+Create the tunnel + route DNS:
+
+```bash
+# Production server:
+sudo cloudflared tunnel create nidlo-netdata-prod
+sudo cloudflared tunnel route dns nidlo-netdata-prod netdata-prod.snadstudio.com
+
+# Staging server:
+sudo cloudflared tunnel create nidlo-netdata-stage
+sudo cloudflared tunnel route dns nidlo-netdata-stage netdata-stage.snadstudio.com
+```
+
+Write the tunnel config - `/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: nidlo-netdata-prod
+credentials-file: /root/.cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: netdata-prod.snadstudio.com
+    service: http://127.0.0.1:19999
+  - service: http_status:404
+```
+
+Install + start as a service:
+
+```bash
+sudo cloudflared service install
+sudo systemctl enable --now cloudflared
+sudo systemctl status cloudflared | head -10   # expect: active (running)
+```
+
+In the Cloudflare dashboard → Zero Trust → Access → Applications, create a
+self-hosted application for `netdata-prod.snadstudio.com` and add a policy:
+"allow `ops@nidlo.app` (or your team emails)". Free.
+
+Verify from your laptop:
+
+```bash
+open https://netdata-prod.snadstudio.com   # prompts for email-OTP, then opens Netdata
+```
+
+### I.3 - Better Stack Uptime (external probes)
+
+No server-side install. All configuration in the Better Stack web UI.
+
+1. Create account at `betterstack.com` (free tier: 10 monitors).
+2. Add the following monitors:
+
+| Monitor name | URL | Expected | Check interval |
+|---|---|---|---|
+| warp-production | `https://warp.snadstudio.com/up` | HTTP 200 | 3 min |
+| warp-staging | `https://warp-stage.snadstudio.com/up` | HTTP 200 | 3 min |
+| fitscan-production | `https://fitscan.snadstudio.com/api/v1/health` | HTTP 200 | 3 min |
+| fitscan-staging | `https://fitscan-stage.snadstudio.com/api/v1/health` | HTTP 200 | 3 min |
+| weft-production | `https://nidlo.snadstudio.com` | HTTP 200 | 3 min |
+| reverb-production | `https://warp.snadstudio.com/app/<REVERB_APP_KEY>` (WebSocket) | HTTP 101 | 5 min |
+
+For the Reverb monitor, use Better Stack's "WebSocket" probe type.
+
+3. Configure alerts → Slack `#nidlo-incidents` + email `ops@nidlo.app`.
+4. Set alert threshold: **2 consecutive failures** (avoids flapping on
+   one-off network blips).
+
+### I.4 - Better Stack Logs agent (server logs in browser)
+
+Run **on production servers only** (`vector` is what pipes the logs).
+
+Sign up at `betterstack.com` → Logs → create a new source → grab the install
+command. It'll look something like:
+
+```bash
+curl -sSL https://logs.betterstack.com/.../install.sh | sudo bash
+```
+
+Edit `/etc/vector/vector.toml` to also follow Laravel's log file (Vector
+defaults to journald only):
+
+```toml
+[sources.laravel_log]
+type = "file"
+include = ["/var/www/nidlo/warp-production/storage/logs/laravel.log"]
+read_from = "end"
+
+[transforms.tag_env]
+type = "remap"
+inputs = ["journald", "laravel_log"]
+source = '.environment = "production"'
+
+[sinks.betterstack]
+type = "http"
+inputs = ["tag_env"]
+# ... (auto-generated by the install script)
+```
+
+```bash
+sudo systemctl restart vector
+sudo systemctl status vector | head -10
+```
+
+In Better Stack UI:
+- Create a saved view "Production errors" - filter `level:error OR level:critical`.
+- Create an alert: "if `production errors` view exceeds 5 events in 1 min, ping `#nidlo-incidents`".
+
+### I.5 - Healthchecks.io (scheduler heartbeat)
+
+Sign up at `healthchecks.io` → create a check → copy the ping URL (looks
+like `https://hc-ping.com/<uuid>`).
+
+Add to `app/Console/Kernel.php` (or `routes/console.php` in Laravel 12)
+inside the `schedule:run` definition:
+
+```php
+$schedule->command('your:job')
+    ->everyMinute()
+    ->thenPing('https://hc-ping.com/<uuid>')   // healthchecks.io hits this on success
+    ->thenPingOnFailure('https://hc-ping.com/<uuid>/fail');
+```
+
+For Celery beat in fitscan, add a periodic task that hits the URL:
+
+```python
+# fitscan/fitscan/tasks/heartbeat.py
+import os, httpx
+from celery import shared_task
+
+@shared_task
+def heartbeat():
+    url = os.getenv("HEALTHCHECKS_PING_URL")
+    if url:
+        httpx.get(url, timeout=5)
+```
+
+Verify each check pings within its expected window in the Healthchecks UI.
+If a ping doesn't arrive, Healthchecks emails + Slack-pings you.
+
+### I.6 - Sentry environment + Performance toggle
+
+Already wired during Phase A.7 (warp `.env`) and Phase B (fitscan `.env`).
+Verify:
+
+```bash
+grep SENTRY_LARAVEL_DSN /var/www/nidlo/warp-production/.env
+grep APP_ENV /var/www/nidlo/warp-production/.env  # must be "production"
+```
+
+In Sentry UI:
+- Settings → Projects → warp → Performance → enable.
+- Set `traces_sample_rate=0.1` for warp (10% of requests), `0.05` for fitscan, `0.0` on staging projects.
+- Set up alert rule: "Critical-level errors → Slack `#nidlo-incidents`".
+
+### I.7 - Smoke test: trigger each alert path
+
+Before declaring observability "done", trigger each path so you know the
+alerts actually reach you:
+
+```bash
+# 1. Netdata reachable
+open https://netdata-prod.snadstudio.com
+
+# 2. Better Stack uptime: temporarily break a monitor URL (e.g. change
+#    /up to /upXX), wait 6 min, confirm Slack alert. Then revert.
+
+# 3. Better Stack Logs: SSH in and `logger -p user.err "test alert"`.
+#    Confirm the line appears in Better Stack within 30s.
+
+# 4. Healthchecks: pause the scheduler (`sudo systemctl stop cron` or
+#    comment out the schedule). Wait beyond the grace period.
+#    Confirm Healthchecks emails you.
+
+# 5. Sentry: trigger a test error in a non-production code path. Confirm
+#    it lands in Sentry with environment="production".
+```
+
+If any of the five doesn't fire - fix it before moving on. A monitor you
+don't trust is worse than no monitor.
+
+---
+
+## 11. Operations
 
 ### Reading logs
 
@@ -1458,7 +1709,7 @@ make server-logs   # from the checkout on the new server
 
 ---
 
-## 11. Pitfalls - rough edges to avoid
+## 12. Pitfalls - rough edges to avoid
 
 Hard-won from setting this up the first time. Read these *before* you start; they'll save hours.
 
@@ -1541,7 +1792,7 @@ Free private repos don't get branch protection (classic API and Rulesets both 40
 
 ---
 
-## 12. Appendix - templates
+## 13. Appendix - templates
 
 ### A. nginx vhost (Laravel)
 
