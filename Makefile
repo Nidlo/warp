@@ -1,16 +1,16 @@
 # =============================================================================
-# StitchHub Backend — Makefile
+# StitchHub Backend - Makefile
 # =============================================================================
 # Self-contained build/deploy/test interface for the Laravel backend.
-# Works standalone — no dependency on the root monorepo Makefile.
+# Works standalone - no dependency on the root monorepo Makefile.
 #
 # Usage:
-#   make setup        — First-time local setup
-#   make dev          — Start all dev services (serve + queue + reverb)
-#   make test         — Run all tests
-#   make deploy       — Deploy update to server (pull + migrate + restart)
-#   make deploy-setup — First-time server provisioning
-#   make help         — Show all commands
+#   make setup        - First-time local setup
+#   make dev          - Start all dev services (serve + queue + reverb)
+#   make test         - Run all tests
+#   make deploy       - Deploy update to server (pull + migrate + restart)
+#   make deploy-setup - First-time server provisioning
+#   make help         - Show all commands
 # =============================================================================
 
 .DEFAULT_GOAL := help
@@ -19,15 +19,20 @@ SHELL := /bin/bash
 # Paths
 DEPLOY_DIR   := ./deploy
 PHP_VERSION  := 8.4
-APP_DIR      := /var/www/stitchhub/backend
-APP_USER     := www-data
 
 # Env-derived bits. Read from .env so deploy commands target the right
 # supervisor program / queue / etc. per environment.
 APP_ENV      ?= $(shell grep -E '^APP_ENV=' .env 2>/dev/null | cut -d= -f2 | tr -d '"' | head -1)
 
+# Server layout (matches deploy/supervisor/, deploy/nginx/, deploy/cron/):
+#   /var/www/nidlo/warp-production   (APP_ENV=production)
+#   /var/www/nidlo/warp-staging      (APP_ENV=staging)
+# Both checkouts owned by the `deploy` user (NOT www-data).
+APP_DIR      := /var/www/nidlo/warp-$(APP_ENV)
+APP_USER     := deploy
+
 # =============================================================================
-# SETUP — First-Time Local Installation
+# SETUP - First-Time Local Installation
 # =============================================================================
 
 .PHONY: setup setup-fresh install env
@@ -38,7 +43,7 @@ setup: install env migrate seed ## Full local setup (install + migrate + seed)
 	@echo "  Run 'make dev' to start development services."
 	@echo ""
 
-setup-fresh: install env ## Fresh setup — drops all tables + re-migrates (DEV ONLY — NEVER on prod/staging; logs every user out)
+setup-fresh: install env ## Fresh setup - drops all tables + re-migrates (DEV ONLY - NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 	php artisan migrate:fresh --seed --env=testing
 	@echo "Fresh setup complete"
@@ -50,13 +55,13 @@ env: ## Create .env from example if missing
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
 		php artisan key:generate; \
-		echo ".env created — update credentials"; \
+		echo ".env created - update credentials"; \
 	else \
 		echo ".env already exists"; \
 	fi
 	@if [ ! -f .env.testing ]; then \
 		cp .env.example .env.testing; \
-		echo ".env.testing created — update credentials"; \
+		echo ".env.testing created - update credentials"; \
 	fi
 
 # =============================================================================
@@ -144,7 +149,7 @@ format: pint ## Format code (alias for pint)
 migrate: ## Run database migrations
 	php artisan migrate
 
-migrate-fresh: ## Fresh migration — drops all tables (DEV ONLY — NEVER on prod/staging; logs every user out)
+migrate-fresh: ## Fresh migration - drops all tables (DEV ONLY - NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 
 migrate-test: ## Run testing database migrations
@@ -156,7 +161,7 @@ migrate-make: ## Create a new migration (usage: make migrate-make NAME=create_or
 seed: ## Run database seeders
 	php artisan db:seed
 
-db-reset: ## Reset dev + test databases (DEV ONLY — NEVER on prod/staging; logs every user out)
+db-reset: ## Reset dev + test databases (DEV ONLY - NEVER on prod/staging; logs every user out)
 	php artisan migrate:fresh --seed
 	php artisan migrate:fresh --seed --env=testing
 	@echo "Both databases reset"
@@ -186,7 +191,7 @@ optimize: cache ## Optimize for production (cache all)
 	@echo "Backend optimized"
 
 # =============================================================================
-# SERVER DEPLOYMENT — Self-contained (no root monorepo needed)
+# SERVER DEPLOYMENT - Self-contained (no root monorepo needed)
 # =============================================================================
 
 .PHONY: deploy deploy-setup deploy-staging deploy-production server-status server-logs
@@ -196,7 +201,7 @@ deploy: ## Deploy code update to server (fetch + reset + migrate + restart)
 	@echo "  Deploying update..."
 	@echo ""
 	# Pull the same branch this checkout is on (staging or production).
-	# `reset --hard` matches origin exactly — same idempotent pattern fitscan uses.
+	# `reset --hard` matches origin exactly - same idempotent pattern fitscan uses.
 	git fetch origin
 	git reset --hard origin/$$(git rev-parse --abbrev-ref HEAD)
 	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
@@ -216,7 +221,7 @@ deploy: ## Deploy code update to server (fetch + reset + migrate + restart)
 	@echo "  Verify: sudo supervisorctl status"
 	@echo ""
 
-deploy-setup: ## First-time server provisioning (interactive — picks staging or production)
+deploy-setup: ## First-time server provisioning (interactive - picks staging or production)
 	@bash $(DEPLOY_DIR)/setup-server.sh
 
 deploy-staging: ## First-time staging server setup
@@ -225,20 +230,20 @@ deploy-staging: ## First-time staging server setup
 deploy-production: ## First-time production server setup
 	@bash $(DEPLOY_DIR)/setup-server.sh --production
 
-deploy-configs: ## Install/update Nginx + Supervisor + Cron configs on server
-	@echo "Installing server configs..."
-	sudo cp $(DEPLOY_DIR)/nginx/stitchhub-backend.conf /etc/nginx/sites-available/stitchhub-backend
-	sudo ln -sf /etc/nginx/sites-available/stitchhub-backend /etc/nginx/sites-enabled/stitchhub-backend
-	sudo cp $(DEPLOY_DIR)/supervisor/stitchhub-queue.conf /etc/supervisor/conf.d/
-	sudo cp $(DEPLOY_DIR)/supervisor/stitchhub-reverb.conf /etc/supervisor/conf.d/
+deploy-configs: ## Install/update Nginx + Supervisor + Cron configs for THIS env on server
+	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
+	@echo "Installing server configs for $(APP_ENV)..."
+	sudo cp $(DEPLOY_DIR)/nginx/nidlo-warp-$(APP_ENV).conf /etc/nginx/sites-available/nidlo-warp-$(APP_ENV)
+	sudo ln -sf /etc/nginx/sites-available/nidlo-warp-$(APP_ENV) /etc/nginx/sites-enabled/nidlo-warp-$(APP_ENV)
+	sudo cp $(DEPLOY_DIR)/supervisor/nidlo-queue-$(APP_ENV).conf /etc/supervisor/conf.d/
+	sudo cp $(DEPLOY_DIR)/supervisor/nidlo-reverb-$(APP_ENV).conf /etc/supervisor/conf.d/
 	sudo supervisorctl reread
 	sudo supervisorctl update
 	@echo ""
-	@echo "Configs installed. Next:"
-	@echo "  1. Update domain in /etc/nginx/sites-available/stitchhub-backend"
-	@echo "  2. sudo nginx -t && sudo systemctl reload nginx"
-	@echo "  3. Set up cron: sudo crontab -u www-data -e"
-	@echo "     Add: * * * * * cd $(APP_DIR) && php artisan schedule:run >> /dev/null 2>&1"
+	@echo "Configs installed for $(APP_ENV). Next:"
+	@echo "  1. sudo nginx -t && sudo systemctl reload nginx"
+	@echo "  2. Install scheduler cron:  sudo crontab -u $(APP_USER) -e"
+	@echo "     Paste line from:         $(DEPLOY_DIR)/cron/nidlo-scheduler-$(APP_ENV)"
 
 server-status: ## Check server services status
 	@echo "=== Supervisor ==="
@@ -253,9 +258,11 @@ server-status: ## Check server services status
 	@echo "=== Cron ==="
 	@sudo crontab -u $(APP_USER) -l 2>/dev/null | grep -c "schedule:run" | xargs -I{} echo "Scheduler cron entries: {}"
 
-server-logs: ## Tail server logs (supervisor + nginx)
-	@echo "Tailing all logs (Ctrl+C to stop)..."
-	@sudo tail -f /var/log/supervisor/stitchhub-*.log /var/log/nginx/stitchhub-*.log
+server-logs: ## Tail server logs (supervisor + nginx) for THIS env
+	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
+	@echo "Tailing $(APP_ENV) logs (Ctrl+C to stop)..."
+	@sudo tail -f /var/log/supervisor/nidlo-*-$(APP_ENV).log \
+	              /var/log/nginx/nidlo-warp-$(APP_ENV)-*.log
 
 # =============================================================================
 # UTILITIES
@@ -285,7 +292,7 @@ storage-link: ## Create storage symlink
 
 help: ## Show this help message
 	@echo ""
-	@echo "  StitchHub Backend — Commands"
+	@echo "  StitchHub Backend - Commands"
 	@echo "  ════════════════════════════════════════════════════════════"
 	@echo ""
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
