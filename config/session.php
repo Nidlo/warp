@@ -127,9 +127,19 @@ return [
     |
     */
 
+    /*
+     * The cookie name is env-distinct by default (e.g. nidlo-production-session
+     * vs nidlo-staging-session). Staging + production share the parent domain
+     * .snadstudio.com for cross-subdomain SPA cookie auth; without the env
+     * segment the browser would send ONE cookie to both, and (when they share
+     * a Redis DB) each env would corrupt the other's session, surfacing as a
+     * Filament admin 403 only a manual cookie-wipe could clear. SESSION_COOKIE
+     * still overrides for any bespoke setup.
+     */
     'cookie' => env(
         'SESSION_COOKIE',
-        Str::slug((string) env('APP_NAME', 'laravel')).'-session'
+        Str::slug((string) env('APP_NAME', 'laravel'))
+            .'-'.env('APP_ENV', 'production').'-session'
     ),
 
     /*

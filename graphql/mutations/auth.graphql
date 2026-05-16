@@ -1,17 +1,17 @@
 extend type Mutation {
-    "Request a one-time password sent via SMS. Per-IP backstop is generous (30/hr); the binding constraint is the per-phone limiter in `RequestOtp` resolver (3/hr), which is what stops SMS-budget burn and SMS-bombing of a single target. (BE-H7)"
+    "Request a one-time password sent via SMS. Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): tight per-phone limit + loose per-IP backstop, registered as the `otp-request` named limiter. The binding constraint a user feels is the per-phone limiter in `RequestOtp` resolver (3/hr), which stops SMS-budget burn and SMS-bombing of a single target. (BE-H7)"
     requestOtp(phone: String!): OtpResponse!
-        @throttle(maxAttempts: 30, decayMinutes: 60)
+        @throttle(name: "otp-request")
         @field(resolver: "App\\GraphQL\\Mutations\\RequestOtp")
 
-    "Verify the OTP code and authenticate the user. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21)."
+    "Verify the OTP code and authenticate the user. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21). Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): per-phone limit + loose per-IP backstop via the `otp-verify` named limiter; the real wrong-code gate is OtpService's per-phone failed-attempt lockout."
     verifyOtp(phone: String!, code: String!, invitationToken: String): AuthPayload!
-        @throttle(maxAttempts: 10, decayMinutes: 15)
+        @throttle(name: "otp-verify")
         @field(resolver: "App\\GraphQL\\Mutations\\VerifyOtp")
 
-    "Authenticate via Google or Apple social provider. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21)."
+    "Authenticate via Google or Apple social provider. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21). Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): keyed on hash(provider+token) so distinct logins on a shared NAT IP never collide, with a loose per-IP backstop, via the `social-login` named limiter."
     socialLogin(provider: String!, token: String!, invitationToken: String): AuthPayload!
-        @throttle(maxAttempts: 10, decayMinutes: 60)
+        @throttle(name: "social-login")
         @field(resolver: "App\\GraphQL\\Mutations\\SocialLogin")
 
     "Activate designer capabilities for the current user."
@@ -39,9 +39,9 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\DeleteMyAccount")
 
-    "Restore a soft-deleted account inside its recovery window. Caller must have just completed an OTP verification that flagged a `pendingRestore`; the session marker set by `verifyOtp` ties the request to the right account."
+    "Restore a soft-deleted account inside its recovery window. Caller must have just completed an OTP verification that flagged a `pendingRestore`; the session marker set by `verifyOtp` ties the request to the right account. Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): keyed on the session id (the natural per-user key for this session-gated mutation) with a loose per-IP backstop, via the `account-restore` named limiter."
     restoreAccount: AuthPayload!
-        @throttle(maxAttempts: 10, decayMinutes: 15)
+        @throttle(name: "account-restore")
         @field(resolver: "App\\GraphQL\\Mutations\\RestoreAccount")
 
     "Discard a pending-restore decision. Clears the session marker set by `verifyOtp` so the soft-deleted account is left to run out its recovery window."

@@ -45,7 +45,7 @@ it('records a skipped tour without disturbing other entries', function () {
         ->toBe(['home' => 'completed', 'newOrder' => 'skipped']);
 });
 
-it('is idempotent — re-marking the same tour overwrites the same key', function () {
+it('is idempotent: re-marking the same tour overwrites the same key', function () {
     $user = User::factory()->create([
         'tour_progress' => ['home' => 'skipped'],
     ]);
@@ -56,6 +56,30 @@ it('is idempotent — re-marking the same tour overwrites the same key', functio
 
     expect($user->refresh()->tour_progress)->toBe(['home' => 'completed']);
 });
+
+it('accepts every tour id in the allowlist', function (string $tour) {
+    $user = User::factory()->create(['tour_progress' => []]);
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($tour: String!, $outcome: String!) {
+            markTourCompleted(tour: $tour, outcome: $outcome) { tourProgress }
+        }',
+        'variables' => ['tour' => $tour, 'outcome' => 'completed'],
+    ]);
+
+    $response->assertOk();
+    $response->assertJsonMissingPath('errors');
+    expect($response->json('data.markTourCompleted.tourProgress'))
+        ->toBe([$tour => 'completed']);
+})->with([
+    'home',
+    'newOrder',
+    'orderDetail',
+    'dashboard',
+    'measurements',
+    'profileEdit',
+    'messages',
+]);
 
 it('rejects an unknown tour id', function () {
     $user = User::factory()->create();
