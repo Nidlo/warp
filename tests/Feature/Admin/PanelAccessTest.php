@@ -34,15 +34,23 @@ it('grants /admin to a super-admin who has enrolled in 2FA', function (): void {
         ->assertSuccessful();
 });
 
-it('returns 403 for a regular user without an admin role', function (): void {
+// GracefulPanelAuthenticate (the fix for the recurring stale-session
+// 403 trap) converts the stock Filament hard 403 into a logout +
+// redirect to /admin/login. Authorization is NOT weakened: a non-admin
+// still never reaches the panel - they're bounced to login (302), the
+// same outcome an unauthenticated visitor gets, instead of a dead-end
+// 403 a stale cross-env cookie could only escape via a manual wipe.
+
+it('denies a regular user without an admin role (bounced to login, not the panel)', function (): void {
     $regular = User::factory()->client()->create();
 
     $this->actingAs($regular)
         ->get('/admin')
-        ->assertForbidden();
+        ->assertStatus(302)
+        ->assertRedirect('/admin/login');
 });
 
-it('returns 403 for a suspended super-admin (deactivated_at set)', function (): void {
+it('denies a suspended super-admin (deactivated_at set) by bouncing to login', function (): void {
     $admin = User::factory()->create([
         'deactivated_at' => now(),
     ]);
@@ -50,5 +58,6 @@ it('returns 403 for a suspended super-admin (deactivated_at set)', function (): 
 
     $this->actingAs($admin)
         ->get('/admin')
-        ->assertForbidden();
+        ->assertStatus(302)
+        ->assertRedirect('/admin/login');
 });
