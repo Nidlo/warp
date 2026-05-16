@@ -110,6 +110,7 @@ final readonly class UserPrivateField
      */
     public function designerProfile(User $user): ?DesignerProfile
     {
+        /** @var DesignerProfile|null $profile */
         $profile = $user->designerProfile;
 
         if ($profile === null) {

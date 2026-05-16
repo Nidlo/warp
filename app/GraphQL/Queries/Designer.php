@@ -38,6 +38,7 @@ final readonly class Designer
         // would discard a scrub done here). City lives on the User, so
         // it's gated here for the public view: a non-owner doesn't see
         // the designer's city unless they opted that section in.
+        /** @var \App\Models\DesignerProfile|null $profile */
         $profile = $user->designerProfile;
         $isOwner = Auth::id() !== null && Auth::id() === $user->id;
 
