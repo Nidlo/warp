@@ -55,6 +55,7 @@ final readonly class UpdateProfile
             'workshopLng' => 'workshop_lng',
             'languages' => 'languages',
             'socialLinks' => 'social_links',
+            'publicVisibility' => 'public_visibility',
         ];
 
         $data = [];

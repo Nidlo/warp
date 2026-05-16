@@ -269,7 +269,7 @@ it('filters designers by accepting orders only', function () {
     expect($response->json('data.designers.data.0.isAcceptingOrders'))->toBeTrue();
 });
 
-it('hides paused designers by default — no acceptingOnly filter (BE-NIDLO-SEARCH-07)', function () {
+it('hides paused designers by default - no acceptingOnly filter (BE-NIDLO-SEARCH-07)', function () {
     // Surfacing unavailable designers in default search is confusing UX,
     // so the server filters them out unless the client explicitly opts in.
     $accepting = User::factory()->designer()->create();
@@ -443,7 +443,7 @@ it('falls back to page 1 when the after cursor is invalid base64', function () {
 
     $response = $this->postJson('/graphql', [
         'query' => 'query ($a: String) { designers(first: 5, after: $a) { data { id } paginatorInfo { count } } }',
-        // base64_decode strict mode rejects this — service is documented
+        // base64_decode strict mode rejects this - service is documented
         // to no-op rather than crash on garbage input.
         'variables' => ['a' => '!!!not_real_base64!!!'],
     ]);
@@ -606,7 +606,7 @@ it('orders designers by studio location when sorting by distance, with personal-
     $userA = User::factory()->designer()->create([
         'first_name' => 'Studio',
         'last_name' => 'Near',
-        'location_lat' => 5.1054,   // Cape Coast — far from probe
+        'location_lat' => 5.1054,   // Cape Coast - far from probe
         'location_lng' => -1.2466,
     ]);
     DesignerProfile::factory()->searchable()->create([
@@ -616,7 +616,7 @@ it('orders designers by studio location when sorting by distance, with personal-
     ]);
 
     // Designer B: no studio pinned; personal location ~Kumasi (very far).
-    // Falls back to personal — should be ordered after A.
+    // Falls back to personal - should be ordered after A.
     $userB = User::factory()->designer()->create([
         'first_name' => 'Personal',
         'last_name' => 'Far',
@@ -706,7 +706,7 @@ it('still returns designers when neither studio nor personal location is set', f
     expect($response->json('data.designers.data.0.firstName'))->toBe('Pinned');
 });
 
-it('exposes workshop fields on the DesignerProfile type', function () {
+it('exposes workshop fields on the DesignerProfile type when the designer opts in', function () {
     $user = User::factory()->designer()->create(['first_name' => 'Kofi']);
     $profile = DesignerProfile::factory()->searchable()->create([
         'user_id' => $user->id,
@@ -714,6 +714,10 @@ it('exposes workshop fields on the DesignerProfile type', function () {
         'workshop_address' => '12 Independence Ave, Accra',
         'workshop_lat' => 5.6050,
         'workshop_lng' => -0.1860,
+        // Workshop is private-by-default (privacy-first). This test
+        // verifies the GraphQL type still exposes the fields once the
+        // designer makes the studio public.
+        'public_visibility' => ['workshop' => true],
     ]);
 
     $response = $this->postJson('/graphql', [
