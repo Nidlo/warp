@@ -1,0 +1,26 @@
+extend type Mutation {
+    "Originate a pre-order blueprint draft (client proposing, or designer pitching)."
+    createBlueprintDraft(input: CreateBlueprintDraftInput!): BlueprintDraftType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreateBlueprintDraft")
+
+    "Counter a draft with edits. Only valid on the party whose turn it is."
+    reviseBlueprintDraft(input: ReviseBlueprintDraftInput!): BlueprintDraftType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ReviseBlueprintDraft")
+
+    "Accept the current revision as-is. Only valid on the party whose turn it is."
+    acceptBlueprintDraft(draftId: ID!): BlueprintDraftType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AcceptBlueprintDraft")
+
+    "Convert an accepted draft into a pending order."
+    convertBlueprintDraftToOrder(draftId: ID!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ConvertBlueprintDraftToOrder")
+
+    "Withdraw (initiator) or decline (other party) an open draft."
+    closeBlueprintDraft(draftId: ID!, action: String!): BlueprintDraftType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CloseBlueprintDraft")
+}

@@ -1,0 +1,55 @@
+type BlueprintDraftType {
+    id: ID!
+    initiatorId: ID! @rename(attribute: "initiator_id")
+    initiatorRole: String! @rename(attribute: "initiator_role")
+    clientId: ID! @rename(attribute: "client_id")
+    designerId: ID! @rename(attribute: "designer_id")
+    blueprint: JSON!
+    budgetMin: Int @rename(attribute: "budget_min")
+    budgetMax: Int @rename(attribute: "budget_max")
+    proposedDeadline: Date @rename(attribute: "proposed_deadline")
+    status: String!
+    currentTurn: String! @rename(attribute: "current_turn")
+    convertedOrderId: ID @rename(attribute: "converted_order_id")
+    createdAt: DateTime! @rename(attribute: "created_at")
+    updatedAt: DateTime! @rename(attribute: "updated_at")
+    client: User @belongsTo(relation: "client")
+    designer: User @belongsTo(relation: "designer")
+    initiator: User @belongsTo(relation: "initiator")
+    convertedOrder: OrderType @belongsTo(relation: "convertedOrder")
+    revisions: [BlueprintDraftRevisionType!]! @hasMany(relation: "revisions")
+}
+
+type BlueprintDraftRevisionType {
+    id: ID!
+    authorId: ID! @rename(attribute: "author_id")
+    authorRole: String! @rename(attribute: "author_role")
+    blueprint: JSON!
+    budgetMin: Int @rename(attribute: "budget_min")
+    budgetMax: Int @rename(attribute: "budget_max")
+    proposedDeadline: Date @rename(attribute: "proposed_deadline")
+    message: String
+    createdAt: DateTime! @rename(attribute: "created_at")
+    author: User @belongsTo(relation: "author")
+}
+
+input CreateBlueprintDraftInput {
+    "The other party's user UUID. If you are a client, this is the designer; if you are a designer pitching, this is the client."
+    counterpartyId: ID!
+    "Which side you are on this draft: client or designer."
+    initiatorRole: String!
+    blueprint: JSON!
+    budgetMin: Int
+    budgetMax: Int
+    proposedDeadline: Date
+    message: String
+}
+
+input ReviseBlueprintDraftInput {
+    draftId: ID!
+    blueprint: JSON!
+    budgetMin: Int
+    budgetMax: Int
+    proposedDeadline: Date
+    message: String
+}
