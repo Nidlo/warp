@@ -30,7 +30,7 @@ type OrderType {
     updates: [OrderUpdateType!]! @hasMany
     "Cost-book entries (formerly `materials`)."
     items: [OrderItemType!]! @hasMany
-    "Deprecated alias for `items` — kept for one release."
+    "Deprecated alias for `items` - kept for one release."
     materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.")
     garmentEases: [OrderGarmentEaseType!]! @hasMany(relation: "garmentEases")
     conversation: ConversationType @hasOne
@@ -102,13 +102,13 @@ input SetOrderGarmentEaseInput {
 type ProfitSummary {
     "Sum of unit_cost × quantity across all items on the order."
     totalItemCost: Int!
-    "Deprecated alias for totalItemCost — kept for one release."
+    "Deprecated alias for totalItemCost - kept for one release."
     totalMaterialCost: Int! @deprecated(reason: "Use totalItemCost.")
     confirmedPrice: Int!
     profit: Int!
     marginPercent: Float!
     itemCount: Int!
-    "Deprecated alias for itemCount — kept for one release."
+    "Deprecated alias for itemCount - kept for one release."
     materialCount: Int! @deprecated(reason: "Use itemCount.")
     purchasedCount: Int!
 }
@@ -163,7 +163,7 @@ input AddItemInput {
     quantity: Int = 1
 }
 
-"Deprecated — use AddItemInput. Kept for one release so legacy callers still compile."
+"Deprecated - use AddItemInput. Kept for one release so legacy callers still compile."
 input AddMaterialInput {
     orderId: ID!
     name: String!
@@ -175,6 +175,7 @@ type ClientSearchResult {
     id: ID!
     fullName: String @rename(attribute: "full_name")
     phone: String
+    email: String
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
 }

@@ -101,7 +101,7 @@ it('does not expose clients who ordered from a different designer', function ():
         'status' => OrderStatus::Pending,
     ]);
 
-    // designer1 searches — should NOT see this client
+    // designer1 searches - should NOT see this client
     $response = $this->actingAs($designer1, 'sanctum')->postJson('/graphql', [
         'query' => SEARCH_QUERY,
         'variables' => ['query' => 'Yaw'],
@@ -111,4 +111,54 @@ it('does not expose clients who ordered from a different designer', function ():
     $ids = collect($response->json('data.searchClients'))->pluck('id');
 
     expect($ids)->not->toContain($sharedClient->id);
+});
+
+it('matches a client by email (within the designer-scoped set)', function (): void {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    $myClient = User::factory()->create([
+        'first_name' => 'Akua',
+        'last_name' => 'Owusu',
+        'email' => 'akua.owusu@example.com',
+    ]);
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $myClient->id,
+        'status' => OrderStatus::Pending,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query ($query: String!) {
+                searchClients(query: $query) { id email }
+            }
+        ',
+        'variables' => ['query' => 'akua.owusu@ex'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $rows = collect($response->json('data.searchClients'));
+    expect($rows->pluck('id'))->toContain($myClient->id);
+    expect($rows->firstWhere('id', $myClient->id)['email'])
+        ->toBe('akua.owusu@example.com');
+});
+
+it('does NOT match a strangers email (designer scope still enforced)', function (): void {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    // No order with this designer -> must stay invisible even by email.
+    User::factory()->create([
+        'first_name' => 'Stranger',
+        'email' => 'stranger@example.com',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => SEARCH_QUERY,
+        'variables' => ['query' => 'stranger@ex'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.searchClients'))->toBeEmpty();
 });
