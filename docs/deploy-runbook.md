@@ -370,10 +370,11 @@ Use this table to verify the `.env` you wrote in A.7 has every key the app reads
 | `REDIS_HOST` `REDIS_PORT` | A | `127.0.0.1` `6379` | |
 | `REDIS_CLIENT` | A | `predis` | Project standard - pure PHP, no compile |
 | `REDIS_PASSWORD` | A | `null` | Only set if redis requires auth |
-| `REDIS_DB` `REDIS_CACHE_DB` | C | `0` `1` | Two-DB split: `cache:clear` shouldn't log everyone out |
+| `REDIS_DB` `REDIS_CACHE_DB` | A | prod `0` `1`, **staging `2` `3`** | Two-DB split: `cache:clear` shouldn't log everyone out. On a shared single-VPS Redis, staging MUST differ from prod or the two envs corrupt each other's sessions (Filament 403). Group A, not C, on single-VPS deploys. |
 | `CACHE_STORE` `CACHE_PREFIX` | C | `redis` `nidlo_` | Prefix isolates this app on shared Redis |
 | `QUEUE_CONNECTION` | A | `redis` | |
 | `SESSION_DRIVER` | A | `redis` | |
+| `SESSION_COOKIE` | C | leave UNSET | Auto-derives to `nidlo-<APP_ENV>-session`. Only set for a bespoke name. The env segment is what keeps the browser from sending one cookie to both staging + prod on the shared `.snadstudio.com` parent domain. |
 | `SESSION_DOMAIN` | A | `.snadstudio.com` (-> `.nidlo.app`) | Leading dot allows cross-subdomain cookie |
 | `SESSION_LIFETIME` | C | `43200` (30 days) | PWA - re-OTP costs paid SMS, keep long |
 | `SESSION_ENCRYPT` `SESSION_SECURE_COOKIE` `SESSION_EXPIRE_ON_CLOSE` `SESSION_PATH` | C | `true` `true` `false` `/` | |
@@ -2024,6 +2025,46 @@ re-OTP. Tune up if your audience is weekly/monthly.
 should be close (session count drops only as inactive users age out).
 A sudden drop to zero means something flushed DB 0 - investigate
 immediately.
+
+### Cross-environment session collision (the recurring Filament 403)
+
+Symptom: an admin logs into staging, navigates away, returns later, and
+the panel shows a hard **403 Forbidden** that only a manual browser
+cookie-clear escapes. Recurs every few sessions.
+
+Cause (two halves, both required for the bug):
+
+1. The session cookie name used to derive from `APP_NAME` only, so
+   staging + production both emitted `nidlo-session`. On the shared
+   `.snadstudio.com` parent domain the browser sent that one cookie to
+   BOTH `warp.snadstudio.com` and `warp-stage.snadstudio.com`.
+2. Staging's `.env` left `REDIS_DB` unset, defaulting to `0` - the same
+   DB production uses for sessions. Both apps read/wrote the same Redis
+   session key. A login on one env overwrote the other's session; the
+   stale session resolved to a user who isn't an admin in THIS env's
+   DB, so `canAccessPanel()` failed and Filament aborted with 403.
+
+Permanent fix (shipped):
+
+- `config/session.php` now derives the cookie name as
+  `nidlo-<APP_ENV>-session`, so the browser keeps staging and production
+  cookies separate. No code change needed per env - it auto-derives from
+  `APP_ENV`.
+- Each env MUST also use a distinct `REDIS_DB` / `REDIS_CACHE_DB` (prod
+  `0`/`1`, staging `2`/`3`) so the SERVER side can't collide either. The
+  cookie split alone is not enough; you need both halves. See the
+  `REDIS_DB` row in the A.7.5 env checklist.
+- `EnsurePanelAccess` middleware (in the admin auth chain) converts any
+  residual "authenticated user fails `canAccessPanel()`" case into a
+  clean logout + redirect to `/admin/login` with a flash message,
+  instead of the dead-end 403. This is a safety net for ANY cause of
+  the symptom (role revoked mid-session, etc.), not just the cross-env
+  one. Authorization is unchanged: a non-admin is still denied, just
+  bounced to login rather than trapped.
+
+After deploying the cookie-name change, every admin re-logs in ONCE per
+env (their old `nidlo-session` cookie no longer matches
+`nidlo-<env>-session`), then it's stable forever.
 
 ---
 

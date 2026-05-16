@@ -234,6 +234,10 @@ class AuthService
         $user->refresh();
         /** @var DesignerProfile $profile */
         $profile = $user->designerProfile;
+        // Spatie sets the slug on create, but guarantee it here too so a
+        // factory / seeder / future create path can never leave a designer
+        // unreachable at /designer/{slug}. No-op when already set.
+        $profile->ensureSlug();
         $profile->recalculateCompleteness();
 
         return $user->refresh();
