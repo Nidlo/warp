@@ -1626,6 +1626,47 @@ The user-facing 503 page remains until you manually `php artisan up`. Investigat
 
 **Hard rule:** don't run `php artisan optimize:clear` directly on production. Use `make recache`. The raw command leaves a window where requests hit a half-configured app, and that's exactly the 500-storm we hit in the May 15 ops session that triggered this doc section.
 
+### Stale autoload classmap after a file rename (the wedged-routes-cache trap)
+
+Symptom, every request including `/up` (so the deploy health gate blocks):
+
+```
+require(.../bootstrap/cache/routes-v7.php): Failed to open stream: No such file or directory
+  at RouteServiceProvider::loadCachedRoutes()
+```
+
+Cause: `make deploy` runs `composer install --no-dev`, which is a **no-op
+when dependencies are unchanged**, so `--optimize-autoloader` never fires
+on a code-only push. After any `git mv` / file rename (e.g. a class moved
+to a new filename) the classmap in `vendor/composer/autoload_classmap.php`
+still points at the old path. The deploy's `php artisan optimize:clear`
+deletes `routes-v7.php`, then `route:cache` fails to resolve the moved
+class and never regenerates it - the app is wedged and the health gate
+holds it in maintenance mode.
+
+Recovery on a wedged box:
+
+```bash
+cd /var/www/nidlo/warp-<env>
+sudo -u deploy composer dump-autoload --optimize --classmap-authoritative
+sudo -u deploy php artisan optimize:clear
+sudo -u deploy php artisan config:cache && \
+sudo -u deploy php artisan route:cache && \
+sudo -u deploy php artisan view:cache && \
+sudo -u deploy php artisan event:cache
+sudo systemctl reload php8.4-fpm
+curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1/up   # want 200/302
+sudo -u deploy php artisan up
+```
+
+Permanent fix (already in the `make deploy` + `make recache` targets):
+`composer dump-autoload --optimize --classmap-authoritative` runs every
+deploy regardless of whether deps changed, and the cache rebuild is an
+explicit `config:cache && route:cache && view:cache && event:cache` chain
+(not the opaque `php artisan optimize`) so a failing step aborts the
+deploy with the real error while maintenance mode is still on, instead of
+leaving a wedged half-state for the health gate to report generically.
+
 ### Storage + bootstrap/cache permissions (the dual-user trap)
 
 The default Laravel deploy has a quiet trap: nginx + PHP-FPM run as `www-data` and write upload files as `www-data:www-data`, but the supervisor queue worker runs as `deploy` and can't read those files. Every async scan upload fails with `Permission denied` on the worker side. The web-facing layer keeps working so nothing pages, but the scan queue silently piles up failed jobs.
