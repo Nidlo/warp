@@ -7,6 +7,7 @@ namespace App\Services\Profile;
 use App\Models\DesignerProfile;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ProfileService
@@ -55,6 +56,22 @@ class ProfileService
                 }
             }
 
+            // Visibility is a partial patch: merge the incoming keys over
+            // whatever the designer already had so a toggle for one section
+            // doesn't silently reset the others. Only the eight known keys
+            // are kept (coerced to bool) so a malformed client payload
+            // can't smuggle arbitrary JSON into the column.
+            if (array_key_exists('public_visibility', $data) && is_array($data['public_visibility'])) {
+                $current = is_array($profile->public_visibility) ? $profile->public_visibility : [];
+                $incoming = [];
+                foreach (DesignerProfile::DEFAULT_PUBLIC_VISIBILITY as $section => $default) {
+                    if (array_key_exists($section, $data['public_visibility'])) {
+                        $incoming[$section] = (bool) $data['public_visibility'][$section];
+                    }
+                }
+                $data['public_visibility'] = array_merge($current, $incoming);
+            }
+
             $profile->update($data);
             $profile->recalculateCompleteness();
 
@@ -88,17 +105,23 @@ class ProfileService
     }
 
     /**
-     * Get a designer by slug via their designer profile.
+     * Resolve a designer from a public URL identifier.
+     *
+     * Accepts the pretty `slug` first; if that misses and the identifier
+     * looks like a UUID, falls back to the designer-profile id. The UUID
+     * path guarantees a shared link keeps working even before the designer
+     * customizes their shop name (when the slug is the auto-generated
+     * `designer-xxxxxxxx` token rather than something the sharer typed).
      */
-    public function getDesignerBySlug(string $slug): ?User
+    public function getDesignerBySlug(string $identifier): ?User
     {
-        $profile = DesignerProfile::where('slug', $slug)->first();
+        $profile = DesignerProfile::where('slug', $identifier)->first();
 
-        if (! $profile) {
-            return null;
+        if (! $profile && Str::isUuid($identifier)) {
+            $profile = DesignerProfile::find($identifier);
         }
 
-        return $profile->user;
+        return $profile?->user;
     }
 
     /**

@@ -19,8 +19,8 @@ use App\Filament\Widgets\SystemHealthWidget;
 use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
 use App\Http\Middleware\ForceAdminReauth;
+use App\Http\Middleware\GracefulPanelAuthenticate;
 use App\Http\Middleware\RedirectImpersonatedFromAdmin;
-use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -49,13 +49,13 @@ class AdminPanelProvider extends PanelProvider
             // TOTP / recovery-code challenge after a successful password
             // verification when the admin has 2FA enabled. Falls through to
             // standard Filament login (email + password + remember, no
-            // magic-link variant) for admins without 2FA — so the AUTH-006
+            // magic-link variant) for admins without 2FA - so the AUTH-006
             // constraint still holds.
             ->login(TwoFactorAwareLogin::class)
             // QA-AD-AUTH-009: Filament's stock RequestPasswordReset +
             // ResetPassword pages at /admin/password-reset/{request,reset}.
             // Audit logging is handled by LogAdminPasswordResetEvents
-            // listener (no page subclassing needed — the framework events
+            // listener (no page subclassing needed - the framework events
             // PasswordResetLinkSent + PasswordReset are the cleaner hook).
             ->passwordReset()
             ->brandName('Nidlo Admin')
@@ -126,7 +126,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->renderHook(
                 PanelsRenderHook::BODY_START,
-                // QA-AD-AUTH-004 (rev) — soft banner shown only when the
+                // QA-AD-AUTH-004 (rev) - soft banner shown only when the
                 // current admin has NO second factor enabled. Pre-check
                 // auth state in the closure so a banner that isn't going
                 // to show doesn't even compile a view (and so the closure
@@ -145,10 +145,20 @@ class AdminPanelProvider extends PanelProvider
                 },
             )
             ->authMiddleware([
-                Authenticate::class,
+                // Drop-in replacement for Filament\Http\Middleware\Authenticate.
+                // Identical behavior EXCEPT the "authenticated but
+                // !canAccessPanel" case: stock Filament aborts 403 (a dead
+                // end a stale cross-env session can only escape via a manual
+                // cookie wipe); this subclass logs the user out and bounces
+                // them to login instead. Authorization is unchanged - a
+                // non-admin is still denied, the FAILURE UX is just not a
+                // trap. Subclassing (not a sibling middleware) is required
+                // because Laravel middleware priority hoists the auth
+                // middleware ahead of any "run before it" sibling.
+                GracefulPanelAuthenticate::class,
                 // QA-AD-AUTH-004 (rev): the old EnforceTwoFactor middleware
                 // hard-bounced super-admin/finance to /admin/profile/2fa
-                // until they enrolled. The policy is now soft — admin
+                // until they enrolled. The policy is now soft - admin
                 // chooses TOTP / Email OTP / SMS OTP at login (cascade
                 // priority). Banner via renderHook below nudges those
                 // with zero methods, but never blocks the panel.

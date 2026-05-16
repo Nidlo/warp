@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Console\Commands\MakeFilamentUserCommand;
 use App\Models\User;
 use App\Policies\RolePolicy;
+use App\Services\Auth\PhoneValidationService;
 use App\Services\Media\ImageKitService;
 use App\Services\Notification\FcmService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -30,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
             try {
                 $messaging = app(Messaging::class);
             } catch (\Throwable) {
-                // Firebase not configured — FcmService will gracefully skip sends
+                // Firebase not configured - FcmService will gracefully skip sends
                 $messaging = null;
             }
 
@@ -43,7 +44,7 @@ class AppServiceProvider extends ServiceProvider
             $urlEndpoint = config('imagekit.url_endpoint');
 
             if (empty($publicKey) || empty($privateKey)) {
-                // Return service with null SDK — uploads will fail gracefully in dev
+                // Return service with null SDK - uploads will fail gracefully in dev
                 return new ImageKitService(null);
             }
 
@@ -58,7 +59,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // QA-BE-SEC-019 — N+1 detector on every non-prod env. Fails fast
+        // QA-BE-SEC-019 - N+1 detector on every non-prod env. Fails fast
         // in tests / dev when an iterable accesses a relationship that
         // wasn't eager-loaded; production keeps lazy-loading on so a
         // missed `with(...)` doesn't 500 a real user. Sentry still
@@ -79,7 +80,7 @@ class AppServiceProvider extends ServiceProvider
             $this->commands([MakeFilamentUserCommand::class]);
         }
 
-        // QA-AD-OPS-003 — Panel-wide 60/min/IP throttle for /admin/*. Sensitive
+        // QA-AD-OPS-003 - Panel-wide 60/min/IP throttle for /admin/*. Sensitive
         // Actions (refund, payout-retry, hard-delete, etc.) inherit this limit;
         // they don't need a tighter per-Action throttle because Policy + super-
         // admin gating already filters callers. Login throttle is separate
@@ -87,5 +88,113 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('admin-panel', fn (Request $request) => Limit::perMinute(60)->by(
             $request->user()?->getAuthIdentifier() ?? $request->ip(),
         ));
+
+        $this->registerAuthRateLimiters();
+    }
+
+    /**
+     * CGNAT-safe auth limiters (BE-NIDLO-AUTH-RL-01).
+     *
+     * Ghana's mobile carriers (MTN / Telecel / AT) run carrier-grade NAT:
+     * thousands of unrelated subscribers egress through a tiny pool of
+     * public IPs. Lighthouse's bare `@throttle` keys purely on
+     * `$request->ip()`, so one user tripping a low IP limit locks out
+     * everyone else on that NAT pool - the exact bug reported in the field
+     * ("different phone, same IP, still restricted").
+     *
+     * Each named limiter returns an ARRAY of Limits: a TIGHT
+     * phone/identity-keyed limit (the binding constraint a real user
+     * feels) plus a LOOSE IP-keyed backstop set high enough that a shared
+     * NAT pool never reaches it under legitimate use, while a single IP
+     * spraying thousands of distinct phones (SMS-bomb / brute-force) is
+     * still stopped. Lighthouse evaluates every Limit and all must pass.
+     *
+     * GraphQL variables arrive at `variables.<name>` (Apollo always sends
+     * the operationName + variables form). When the identity arg is
+     * absent - hand-crafted inline-query clients only, never the PWA - we
+     * fall back to the loose IP backstop alone so weird clients still get
+     * some protection without ever gating real app users by IP.
+     */
+    private function registerAuthRateLimiters(): void
+    {
+        // requestOtp: per-phone 3/hr is enforced earlier in the
+        // RequestOtp resolver (BE-H7) and emits the friendly message -
+        // this phone limit (5/hr) is defence-in-depth, and the 100/hr
+        // IP backstop is the anti-spray ceiling (one IP can't blast OTPs
+        // across many phones to burn SMS budget).
+        RateLimiter::for('otp-request', function (Request $request): array {
+            $limits = [Limit::perHour(100)->by('otp-req:ip:'.$request->ip())];
+
+            $phone = self::normalizedPhone($request);
+            if ($phone !== null) {
+                $limits[] = Limit::perHour(5)->by('otp-req:phone:'.$phone);
+            }
+
+            return $limits;
+        });
+
+        // verifyOtp: the real per-phone gate is OtpService's failed-
+        // attempt lockout (3 wrong codes -> 15min). 20 verify calls per
+        // phone / 15min is generous (legit users do <=3). 150/IP/15min
+        // is the anti-brute-force-spray backstop.
+        RateLimiter::for('otp-verify', function (Request $request): array {
+            $limits = [Limit::perMinutes(15, 150)->by('otp-vfy:ip:'.$request->ip())];
+
+            $phone = self::normalizedPhone($request);
+            if ($phone !== null) {
+                $limits[] = Limit::perMinutes(15, 20)->by('otp-vfy:phone:'.$phone);
+            }
+
+            return $limits;
+        });
+
+        // socialLogin: no phone yet. The Google/Apple ID token is
+        // effectively single-use and distinct per sign-in, so keying on
+        // hash(provider+token) makes abuse = token replay while legit
+        // distinct-token logins sail through. 60/IP/hr loose backstop.
+        RateLimiter::for('social-login', function (Request $request): array {
+            $limits = [Limit::perHour(60)->by('social:ip:'.$request->ip())];
+
+            $provider = (string) $request->input('variables.provider', '');
+            $token = (string) $request->input('variables.token', '');
+            if ($provider !== '' && $token !== '') {
+                $limits[] = Limit::perHour(10)->by(
+                    'social:tok:'.hash('sha256', $provider.'|'.$token),
+                );
+            }
+
+            return $limits;
+        });
+
+        // restoreAccount: session-marker gated (verifyOtp sets the
+        // pendingRestore marker), so the session id is the natural
+        // per-user key. Low traffic; a single 60/IP/15min loose backstop
+        // covers the no-session edge.
+        RateLimiter::for('account-restore', function (Request $request): array {
+            $limits = [Limit::perMinutes(15, 60)->by('restore:ip:'.$request->ip())];
+
+            $sessionId = $request->hasSession() ? $request->session()->getId() : null;
+            if ($sessionId !== null && $sessionId !== '') {
+                $limits[] = Limit::perMinutes(15, 10)->by('restore:sess:'.$sessionId);
+            }
+
+            return $limits;
+        });
+    }
+
+    /**
+     * Pull the GraphQL `phone` variable off the HTTP request and run it
+     * through the same normaliser the OTP resolver uses, so the limiter
+     * bucket matches regardless of how the caller formatted the number
+     * (0557..., +233557..., 233557...). Returns null when absent/blank.
+     */
+    private static function normalizedPhone(Request $request): ?string
+    {
+        $raw = $request->input('variables.phone');
+        if (! is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+
+        return PhoneValidationService::normalize(trim($raw));
     }
 }

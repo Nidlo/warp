@@ -20,6 +20,31 @@ class DesignerProfile extends Model
 
     protected $table = 'designer_profiles';
 
+    /**
+     * Privacy-first default visibility for the public profile. Sensitive
+     * sections (the studio's exact name + street address + map pin) are
+     * OFF until the designer explicitly opts in; everything that helps a
+     * prospective client trust them is ON. The owner viewing their own
+     * profile ignores this map entirely.
+     *
+     * `displayName`, `avatar`, `specializations`, `slug` and
+     * `isAcceptingOrders` are intentionally NOT here: they're the minimum
+     * a marketplace listing must show to function, so they're always
+     * public and not user-toggleable. `phone` / `email` are never public
+     * regardless and aren't part of this map.
+     *
+     * @var array<string, bool>
+     */
+    public const DEFAULT_PUBLIC_VISIBILITY = [
+        'bio' => true,
+        'pricing' => true,
+        'portfolio' => true,
+        'experience' => true,
+        'stats' => true,
+        'city' => true,
+        'workshop' => false,
+    ];
+
     protected $fillable = [
         'user_id',
         'display_name',
@@ -40,6 +65,7 @@ class DesignerProfile extends Model
         'workshop_lng',
         'languages',
         'social_links',
+        'public_visibility',
         'terms_accepted_at',
         'is_accepting_orders',
         'profile_completeness',
@@ -58,6 +84,7 @@ class DesignerProfile extends Model
             'education' => 'array',
             'languages' => 'array',
             'social_links' => 'array',
+            'public_visibility' => 'array',
             'is_accepting_orders' => 'boolean',
             'pricing_min' => 'integer',
             'pricing_max' => 'integer',
@@ -80,10 +107,132 @@ class DesignerProfile extends Model
     {
         return SlugOptions::create()
             ->generateSlugsFrom(function (DesignerProfile $model): string {
-                return $model->display_name ?? $model->user?->full_name ?? 'designer';
+                // A designer who became a designer but hasn't set a display
+                // name (or even a personal name yet) must STILL get a unique,
+                // shareable slug. The old 'designer' fallback collided for
+                // everyone in that state and Spatie's -1/-2 disambiguation
+                // produced opaque URLs. A short token off the row's own UUID
+                // is stable, unique, and resolvable from day one; the slug
+                // upgrades to a pretty one the moment they set a name.
+                $name = $model->display_name ?: $model->user?->full_name;
+
+                if (filled($name)) {
+                    return $name;
+                }
+
+                // `user_id` is assigned by the relation before any model
+                // event fires, so it's reliably present here even though
+                // the row's own UUID may not be (trait boot order).
+                return 'designer-'.substr((string) $model->user_id, 0, 8);
             })
             ->saveSlugsTo('slug')
-            ->slugsShouldBeNoLongerThan(120);
+            ->slugsShouldBeNoLongerThan(120)
+            // Collision handling. The FIRST/only designer with a given
+            // name keeps the clean slug (e.g. `fd`). Same-name collisions
+            // do NOT get sequential `-1/-2` - those are ugly AND let
+            // anyone enumerate (`fd-1`, `fd-2`, ...) and count how many
+            // same-named designers exist. Instead append a short random
+            // token (`fd-k7x2`): unpredictable, unguessable, still short.
+            // Spatie's makeSlugUnique loop re-rolls until the DB unique
+            // constraint is satisfied, so a rare token clash self-heals.
+            ->usingSuffixGenerator(
+                fn (string $slug, int $iteration): string => bin2hex(random_bytes(2))
+            );
+    }
+
+    /**
+     * Fill `slug` for a row that somehow has none (factory / seeder / raw
+     * insert that bypassed Spatie's model events). Spatie regenerates from
+     * the source whenever it saves a model with an empty slug, so a plain
+     * save() is enough. No-op when the slug is already set.
+     */
+    public function ensureSlug(): void
+    {
+        if (filled($this->slug)) {
+            return;
+        }
+
+        // Spatie regenerates the slug on Eloquent's `updating` event, but
+        // that event only fires when the row is dirty. A NULL slug on its
+        // own isn't a dirty attribute, so a bare save() would no-op and
+        // leave the slug NULL. Nudging the attribute makes the save go
+        // through; Spatie's saving hook then overwrites this placeholder
+        // with the real slug derived from the name (or the fallback).
+        $this->slug = '';
+        $this->save();
+    }
+
+    /**
+     * The effective visibility map: the designer's stored choices layered
+     * over the privacy-first defaults. Unknown / stale keys in the stored
+     * map are ignored so a future default addition is private-by-default
+     * for everyone until they opt in.
+     *
+     * @return array<string, bool>
+     */
+    public function effectiveVisibility(): array
+    {
+        $stored = is_array($this->public_visibility) ? $this->public_visibility : [];
+        $map = self::DEFAULT_PUBLIC_VISIBILITY;
+
+        foreach (array_keys($map) as $section) {
+            if (array_key_exists($section, $stored)) {
+                $map[$section] = (bool) $stored[$section];
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Whether a toggleable section is visible to the public. Sections that
+     * aren't in the map (always-public identity fields) return true.
+     */
+    public function isSectionPublic(string $section): bool
+    {
+        return $this->effectiveVisibility()[$section] ?? true;
+    }
+
+    /**
+     * Scrub sections the designer has marked private from THIS in-memory
+     * model so a non-owner GraphQL request can't read them. This is the
+     * server-side enforcement - the FE also hides them, but never trust
+     * the client. Numeric stat columns are NON-NULL in the schema, so
+     * hiding `stats` zeroes them rather than nulling (a hidden stat reads
+     * as "not disclosed", and the contract stays intact).
+     *
+     * `city` lives on the related User, so the caller scrubs that.
+     */
+    public function applyPublicVisibility(): void
+    {
+        $vis = $this->effectiveVisibility();
+
+        if (! $vis['bio']) {
+            $this->bio = null;
+        }
+        if (! $vis['pricing']) {
+            $this->pricing_min = null;
+            $this->pricing_max = null;
+        }
+        if (! $vis['portfolio']) {
+            $this->portfolio_images = [];
+        }
+        if (! $vis['experience']) {
+            $this->years_of_experience = null;
+        }
+        if (! $vis['stats']) {
+            $this->rating_avg = 0;
+            $this->total_reviews = 0;
+            $this->orders_completed = 0;
+            $this->on_time_rate = 0;
+            $this->response_time_avg = null;
+        }
+        if (! $vis['workshop']) {
+            $this->workshop_name = null;
+            $this->workshop_address = null;
+            $this->workshop_lat = null;
+            $this->workshop_lng = null;
+        }
     }
 
     public function user(): BelongsTo

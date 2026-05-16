@@ -84,4 +84,6 @@ input UpdateProfileInput {
     workshopLng: Float
     languages: [String!]
     socialLinks: JSON
+    "Public-visibility toggle map. Keys: bio, pricing, portfolio, experience, stats, city, workshop. Only keys present are updated; omitted keys keep their current (or default) value."
+    publicVisibility: JSON
 }

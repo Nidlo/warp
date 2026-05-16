@@ -1,0 +1,11 @@
+extend type Query {
+    "Drafts where the authenticated user is the client or the designer."
+    myBlueprintDrafts(status: String): [BlueprintDraftType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\MyBlueprintDrafts")
+
+    "A single draft by id (only if the authenticated user is a participant)."
+    blueprintDraft(id: ID!): BlueprintDraftType
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\BlueprintDraftDetail")
+}

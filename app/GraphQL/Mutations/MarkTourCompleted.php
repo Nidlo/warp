@@ -18,6 +18,10 @@ final readonly class MarkTourCompleted
         'home',
         'newOrder',
         'orderDetail',
+        'dashboard',
+        'measurements',
+        'profileEdit',
+        'messages',
     ];
 
     private const array OUTCOMES = ['completed', 'skipped'];
