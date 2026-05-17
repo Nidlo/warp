@@ -208,10 +208,26 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	git fetch origin
 	git reset --hard origin/$$(git rev-parse --abbrev-ref HEAD)
 	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
-	# 3. Migrate + rebuild caches from the freshly-pulled code + .env
+	# `composer install` is a NO-OP when dependencies are unchanged, so
+	# `--optimize-autoloader` above never fires on a code-only push. After
+	# any `git mv` / file rename the classmap then goes stale and
+	# `route:cache` below fails to resolve the moved class. Force a fresh
+	# authoritative classmap every deploy - this is the single line that
+	# prevents the wedged-routes-cache incident from recurring.
+	composer dump-autoload --optimize --classmap-authoritative --no-interaction
+	# 3. Migrate, then rebuild caches from the freshly-pulled code + .env.
+	#    The cache steps are EXPLICIT + chained with `&&` (not the opaque
+	#    `php artisan optimize`) so a failing step - e.g. route:cache
+	#    hitting a bad route file - aborts the deploy RIGHT HERE with the
+	#    real error, while maintenance mode is still on, instead of
+	#    silently leaving a half-cached wedged app for the health gate to
+	#    catch with a generic "investigate the log".
 	php artisan migrate --force
 	php artisan optimize:clear
-	php artisan optimize
+	php artisan config:cache \
+		&& php artisan route:cache \
+		&& php artisan view:cache \
+		&& php artisan event:cache
 	php artisan lighthouse:clear-cache 2>/dev/null || true
 	# 4. Reload PHP-FPM so its opcache + workers pick up the new bytecode.
 	#    Without this, workers serve old code until they naturally recycle.
@@ -240,7 +256,13 @@ recache: ## Re-read .env into the runtime config cache safely (run after editing
 	@echo "\n  Rebuilding $(APP_ENV) caches under maintenance mode...\n"
 	php artisan down --retry=15 --render="errors::503" || true
 	php artisan optimize:clear
-	php artisan optimize
+	# Explicit + chained (not opaque `php artisan optimize`) so a failing
+	# cache step aborts here with the real error instead of leaving a
+	# wedged half-state for the health gate to report generically.
+	php artisan config:cache \
+		&& php artisan route:cache \
+		&& php artisan view:cache \
+		&& php artisan event:cache
 	sudo systemctl reload php$(PHP_VERSION)-fpm
 	@if ! curl -sf -o /dev/null http://127.0.0.1/up; then \
 		echo "\n  Health check FAILED. Staying in maintenance mode."; \

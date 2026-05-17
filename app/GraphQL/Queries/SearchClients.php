@@ -33,7 +33,7 @@ final readonly class SearchClients
             return collect();
         }
 
-        // Scope to clients who already have an order with THIS designer —
+        // Scope to clients who already have an order with THIS designer -
         // the resolver previously ILIKE-searched the entire users table,
         // turning a designer login into a phone-book exfiltration tool
         // (audit BE-C9). External-payment-only clients (no order row yet)
@@ -49,6 +49,7 @@ final readonly class SearchClients
             })
             ->where(function ($q) use ($search) {
                 $q->where('phone', 'ILIKE', "%{$search}%")
+                    ->orWhere('email', 'ILIKE', "%{$search}%")
                     ->orWhere('first_name', 'ILIKE', "%{$search}%")
                     ->orWhere('last_name', 'ILIKE', "%{$search}%")
                     ->orWhereRaw(
