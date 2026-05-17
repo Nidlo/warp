@@ -77,23 +77,56 @@ class PhoneValidationService
     }
 
     /**
-     * Normalize phone to international format.
+     * Normalize a phone number to E.164 (+{cc}{local}).
+     *
+     * `$countryIso2` disambiguates a bare local number. Without it we
+     * cannot tell a Ghanaian `24XXXXXXXX` from a Nigerian one, so a
+     * country-less bare local previously became garbage like
+     * `+24XXXXXXXX` that never matched `users.phone` - the silent
+     * non-linking orphan bug. With a country we prefix the right dial
+     * code (stripping a leading zero where that country writes one).
      */
-    public static function normalize(string $phone): string
+    public static function normalize(string $phone, ?string $countryIso2 = null): string
     {
         $phone = self::clean($phone);
 
-        // Ghana local format
+        if ($phone === '') {
+            return $phone;
+        }
+
+        // Already international.
+        if (str_starts_with($phone, '+')) {
+            return $phone;
+        }
+
+        // Ghana legacy local format (0XXXXXXXXX).
         if (str_starts_with($phone, '0') && strlen($phone) === 10) {
-            $phone = '+233'.substr($phone, 1);
+            return '+233'.substr($phone, 1);
         }
 
-        // Missing + prefix
-        if (! str_starts_with($phone, '+') && ctype_digit($phone)) {
-            $phone = '+'.$phone;
+        if (! ctype_digit($phone)) {
+            return $phone;
         }
 
-        return $phone;
+        // Bare digits with an explicit country context: prefix that
+        // country's dial code.
+        if ($countryIso2 !== null) {
+            $country = self::activeCountriesStatic()
+                ->first(fn (Country $c) => $c->iso2 === $countryIso2);
+
+            if ($country !== null) {
+                $local = ($country->phone_starts_with_zero && str_starts_with($phone, '0'))
+                    ? substr($phone, 1)
+                    : $phone;
+
+                return '+'.$country->phone_code.$local;
+            }
+        }
+
+        // Legacy fallback: assume the digits are already {cc}{local}
+        // (e.g. 233241234567). Callers that need linking should pass a
+        // country and validate with isValid() before trusting this.
+        return '+'.$phone;
     }
 
     private static function clean(string $phone): string
@@ -110,6 +143,17 @@ class PhoneValidationService
      * @return \Illuminate\Database\Eloquent\Collection<int, Country>
      */
     private function getActiveCountries(): \Illuminate\Database\Eloquent\Collection
+    {
+        return self::activeCountriesStatic();
+    }
+
+    /**
+     * Single cached source for active countries, callable from the
+     * static `normalize()` as well as the instance methods.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Country>
+     */
+    private static function activeCountriesStatic(): \Illuminate\Database\Eloquent\Collection
     {
         return Cache::remember('active_countries', 300, function () {
             return Country::where('is_active', true)
