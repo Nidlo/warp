@@ -20,6 +20,7 @@ final readonly class CreateInternalOrder
     public function __construct(
         private OrderNotificationService $notifications,
         private MeasurementAccessGuard $measurementAccess,
+        private PhoneValidationService $phoneValidation,
     ) {}
 
     /**
@@ -50,7 +51,23 @@ final readonly class CreateInternalOrder
         }
 
         if (! $clientId && ! empty($input['clientPhone'])) {
-            $clientPhone = PhoneValidationService::normalize($input['clientPhone']);
+            $rawPhone = $input['clientPhone'];
+            // Best-effort country context for a bare local number so a
+            // designer who types "24XXXXXXXX" (no +233, no leading 0)
+            // still resolves to the right E.164.
+            $countryContext = $this->phoneValidation->detectCountry($rawPhone);
+            $clientPhone = PhoneValidationService::normalize($rawPhone, $countryContext);
+
+            // Reject anything that didn't normalise to a valid number for
+            // an active country. Without this guard the order was parked
+            // against a malformed phone that could NEVER match a real
+            // user's phone, so the client could never claim it and never
+            // got SMS - a silent dead end.
+            if (! $this->phoneValidation->isValid($clientPhone)) {
+                throw ValidationException::withMessages([
+                    'clientPhone' => ['Enter the client\'s phone in full international format (e.g. +233 24 123 4567) so they can claim the order and receive SMS updates.'],
+                ]);
+            }
 
             $existingUser = User::where('phone', $clientPhone)->first();
             if ($existingUser) {
@@ -99,7 +116,7 @@ final readonly class CreateInternalOrder
 
         $measurementId = $input['measurementId'] ?? null;
 
-        // Ownership gate — closes the hole where a designer could
+        // Ownership gate - closes the hole where a designer could
         // attach any measurement by UUID. Legitimate attachments:
         // own / linked-client / pending-phone-match. (A-01)
         $this->measurementAccess->assertCanAttach(
