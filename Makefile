@@ -235,7 +235,13 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	# 5. HEALTH GATE - if the app doesn't 200 on /up, leave maintenance
 	#    mode ON so operators see the failure (and users see the 503 page)
 	#    instead of letting a broken deploy go live.
-	@if ! curl -sf -o /dev/null http://127.0.0.1/up; then \
+	# curl targets 127.0.0.1 with the real Host header so nginx routes the
+	# request to the matching server block (without it the default block
+	# returns a connection close and gives a false negative every time).
+	# sleep 2 gives php-fpm reload a moment to finish before we probe.
+	@sleep 2; \
+	HOST=$$(grep -m1 '^APP_URL=' .env | cut -d= -f2- | tr -d "'" | tr -d '"' | sed 's|https*://||' | cut -d/ -f1); \
+	if ! curl -sf -o /dev/null -H "Host: $$HOST" http://127.0.0.1/up; then \
 		echo "\n  Health check FAILED. Staying in maintenance mode."; \
 		echo "  Investigate: tail storage/logs/laravel.log"; \
 		echo "  Once fixed:  sudo -u $(APP_USER) php artisan up"; \
@@ -264,7 +270,9 @@ recache: ## Re-read .env into the runtime config cache safely (run after editing
 		&& php artisan view:cache \
 		&& php artisan event:cache
 	sudo systemctl reload php$(PHP_VERSION)-fpm
-	@if ! curl -sf -o /dev/null http://127.0.0.1/up; then \
+	@sleep 2; \
+	HOST=$$(grep -m1 '^APP_URL=' .env | cut -d= -f2- | tr -d "'" | tr -d '"' | sed 's|https*://||' | cut -d/ -f1); \
+	if ! curl -sf -o /dev/null -H "Host: $$HOST" http://127.0.0.1/up; then \
 		echo "\n  Health check FAILED. Staying in maintenance mode."; \
 		echo "  Once fixed:  sudo -u $(APP_USER) php artisan up"; \
 		exit 1; \
