@@ -2,11 +2,22 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+// Ping Healthchecks.io every minute to confirm the scheduler is ticking.
+// HEALTHCHECKS_SCHEDULER_URL is env-specific; omit it in local/testing to
+// skip the ping without any code change.
+Schedule::call(function () {
+    $url = config('services.healthchecks.scheduler_url');
+    if ($url) {
+        rescue(fn () => Http::timeout(5)->get($url));
+    }
+})->everyMinute()->name('healthchecks-ping')->withoutOverlapping();
 
 // Refund unclaimed payouts (designer never added wallet account) every 4 hours
 Schedule::command('payouts:refund-unclaimed --hours=24')
@@ -21,7 +32,7 @@ Schedule::command('sanctum:prune-expired --hours=24')
     ->withoutOverlapping();
 
 // Hard-delete users past the 30-day RTBF recovery window. This is the
-// boundary the GDPR contract relies on — frees up phone/email unique
+// boundary the GDPR contract relies on - frees up phone/email unique
 // slots so post-window re-registrations can create a fresh account.
 Schedule::command('users:purge-soft-deleted --days=30')
     ->dailyAt('03:30')
@@ -29,7 +40,7 @@ Schedule::command('users:purge-soft-deleted --days=30')
     ->appendOutputTo(storage_path('logs/users-purge.log'));
 
 // Fitscan continuous-learning data tap. Weekly export of the AI-vs-
-// human measurement deltas to JSONL — the calibrator trainer (Phase 5,
+// human measurement deltas to JSONL - the calibrator trainer (Phase 5,
 // not built yet) consumes these files. Runs Sunday 03:45 UTC, AFTER
 // the daily 03:30 user-purge so any users hard-deleted during the
 // previous day are already gone from the source view.
@@ -48,7 +59,7 @@ Schedule::command('fitscan:purge-correction-exports --days=90')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/fitscan-export.log'));
 
-// Sweeps `measurement_scan_jobs` rows past their expires_at — failed
+// Sweeps `measurement_scan_jobs` rows past their expires_at - failed
 // jobs keep their images 24h so users can retry; completed jobs flip
 // to 5-minute expiry once the FE has picked up the result. Daily at
 // 04:15 to avoid colliding with the correction-export sweep above.
@@ -58,9 +69,9 @@ Schedule::command('scan-jobs:purge-expired')
 
 // Retention reaper for walk-in measurements that never got claimed.
 // Soft-deletes orphans (user_id IS NULL + non-null pending_client_phone)
-// past config('measurements.orphan_retention_days') — default 90.
+// past config('measurements.orphan_retention_days') - default 90.
 // Routes through MeasurementService::delete for the PII-wipe path.
-// Daily at 04:30 — staggered after the scan-jobs sweep.
+// Daily at 04:30 - staggered after the scan-jobs sweep.
 Schedule::command('measurements:reap-unclaimed-orphans')
     ->dailyAt('04:30')
     ->withoutOverlapping()
@@ -77,7 +88,7 @@ Schedule::command('measurements:remind-pending-orphans')
 // Second-stage hard-delete purger for measurement rows past the reap
 // window. Frees storage + removes the tombstone row entirely once it has
 // sat soft-deleted for `hard_delete_after_days` (default 90 = ~180 total
-// from creation). Daily at 04:45 — runs AFTER the reaper so a same-day
+// from creation). Daily at 04:45 - runs AFTER the reaper so a same-day
 // reap doesn't immediately become a purge candidate.
 Schedule::command('measurements:purge-soft-deleted')
     ->dailyAt('04:45')
