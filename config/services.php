@@ -18,10 +18,6 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
-    'resend' => [
-        'key' => env('RESEND_API_KEY'),
-    ],
-
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
@@ -69,6 +65,10 @@ return [
         'key' => env('RESEND_API_KEY'),
         'from_address' => env('MAIL_FROM_ADDRESS', 'noreply@nidlo.test'),
         'from_name' => env('MAIL_FROM_NAME', 'Nidlo'),
+    ],
+
+    'healthchecks' => [
+        'scheduler_url' => env('HEALTHCHECKS_SCHEDULER_URL'),
     ],
 
     'fitscan' => [
