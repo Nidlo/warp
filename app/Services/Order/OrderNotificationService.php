@@ -104,7 +104,7 @@ class OrderNotificationService
         if ($notifyClient && $this->shouldNotify($order)) {
             $message = match ($newStatus) {
                 OrderStatus::FabricReady => 'Nidlo: Great news! The fabric for your order is ready. Production is starting soon.',
-                OrderStatus::Ready => 'Nidlo: Your order is ready for pickup! Contact your designer to arrange collection.',
+                OrderStatus::Ready => 'Nidlo: Your order is ready! Tap the link to confirm once you receive it.',
                 OrderStatus::Delivered => 'Nidlo: Your order has been delivered. Thank you for choosing Nidlo!',
                 OrderStatus::Cancelled => 'Nidlo: Your order has been cancelled. Contact your designer for more details.',
                 default => null,
@@ -122,11 +122,14 @@ class OrderNotificationService
         $reference = $order->reference;
 
         if ($notifyClient && $order->client !== null) {
+            $body = $newStatus === OrderStatus::Ready
+                ? "Your order #{$reference} is ready. Tap to confirm once you receive it."
+                : "Your order #{$reference} is now: {$statusLabel}";
             $this->notifications->send(
                 user: $order->client,
                 type: NotificationType::OrderStatusChanged,
                 title: 'Order Update',
-                body: "Your order #{$reference} is now: {$statusLabel}",
+                body: $body,
                 data: [
                     'order_id' => $order->id,
                     'status' => $newStatus->value,
