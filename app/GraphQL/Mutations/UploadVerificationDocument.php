@@ -38,6 +38,20 @@ final readonly class UploadVerificationDocument
         // Documents accept PDF in addition to images.
         $this->validator->validateDocument($args['file']);
 
+        // Dedup: if this user already submitted the exact same file
+        // for this document type, return the existing record. Avoids a
+        // pointless ImageKit upload + duplicate row when a reviewer
+        // hasn't acted yet and the user re-submits the same doc.
+        $hash = hash_file('sha256', $args['file']->getRealPath());
+        $existing = VerificationDocument::query()
+            ->where('user_id', $user->id)
+            ->where('type', $type)
+            ->where('document_file_hash', $hash)
+            ->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+
         $result = $this->imageKitService->upload($args['file'], 'verification');
 
         return VerificationDocument::create([
@@ -45,6 +59,7 @@ final readonly class UploadVerificationDocument
             'type' => $type,
             'document_url' => $result['url'],
             'document_public_id' => $result['public_id'],
+            'document_file_hash' => $hash,
             'status' => DocumentStatus::Pending,
         ]);
     }
