@@ -114,6 +114,37 @@ it('does not push to a phantom client when the order is a walk-in (no client_id)
     )->toBe(1);
 });
 
+it('tells the client to confirm delivery (not just "your order is ready") when the order is Ready', function () {
+    config(['app.frontend_url' => 'https://nidlo.test']);
+
+    $captured = [];
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldReceive('send')
+        ->withArgs(function (string $phone, string $message) use (&$captured) {
+            $captured[] = $message;
+
+            return true;
+        });
+    app()->instance(SmsService::class, $sms);
+
+    $client = User::factory()->client()->create();
+    $order = makeOrder(clientId: $client->id);
+
+    app(OrderNotificationService::class)
+        ->notifyStatusUpdate($order, OrderStatus::Ready, $order->designer);
+
+    // SMS prompts for confirmation, not just "ready for pickup".
+    expect($captured[0])->toContain('confirm once you receive it');
+
+    // In-app body also nudges toward confirmation.
+    $bell = \App\Models\Notification::query()
+        ->where('user_id', $client->id)
+        ->latest('id')
+        ->first();
+    expect($bell)->not->toBeNull();
+    expect($bell->body)->toContain('Tap to confirm');
+});
+
 it('appends the order deep-link to client SMS so they can tap straight through', function () {
     config(['app.frontend_url' => 'https://nidlo.test']);
 
