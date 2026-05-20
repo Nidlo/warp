@@ -114,9 +114,12 @@ class OrderService
             return $order->refresh();
         });
 
-        // Send SMS notification for key milestones
+        // Send SMS notification for key milestones. Pass the actor so
+        // the notifier routes the in-app push to the OTHER party - a
+        // client confirming delivery should notify the designer, not
+        // bounce the alert back at the client who just clicked the button.
         if (in_array($to, self::NOTIFIABLE_STATUSES, true)) {
-            $this->notifications->notifyStatusUpdate($order, $to);
+            $this->notifications->notifyStatusUpdate($order, $to, $actor);
         }
 
         return $order;

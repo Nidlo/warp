@@ -43,7 +43,7 @@ class NotificationService
             'action_url' => $actionUrl,
         ]);
 
-        // 2. Check quiet hours — skip push/SMS delivery, DB record still exists
+        // 2. Check quiet hours: skip push/SMS delivery, DB record still exists
         if ($user->isInQuietHours()) {
             Log::debug('Notification queued (quiet hours)', [
                 'user_id' => $user->id,
@@ -60,12 +60,12 @@ class NotificationService
             $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
         }
 
-        // 4. SMS fallback — only for dormant users (no activity in 30 min)
+        // 4. SMS fallback: only for dormant users (no activity in 30 min)
         if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
             $this->sendSms($user, $title, $body, $absoluteActionUrl);
         }
 
-        // 4b. Transactional email via Resend. No dormant-only gate here —
+        // 4b. Transactional email via Resend. No dormant-only gate here.
         // email is the operationally important channel (security alerts,
         // payment receipts) that the user expects regardless of recent
         // activity. Skipped silently when the user has no email on file.
@@ -123,8 +123,8 @@ class NotificationService
 
     /**
      * Build the SMS body with the deep-link URL appended. The URL line is
-     * built first and reserved so truncation of {title} — {body} for the
-     * 160-char window can never sever the link — otherwise the SMS would
+     * built first and reserved so truncation of {title}: {body} for the
+     * 160-char window can never sever the link, otherwise the SMS would
      * look broken in clients that auto-detect bare URLs (most mobile OSes).
      *
      * Public + static so tests can pin the truncation/URL-preserves invariants
@@ -136,7 +136,7 @@ class NotificationService
         $urlSuffix = $absoluteActionUrl !== null ? " View: {$absoluteActionUrl}" : '';
         $textBudget = 160 - mb_strlen($prefix) - mb_strlen($urlSuffix);
 
-        $text = "{$title} — {$body}";
+        $text = "{$title}: {$body}";
         if (mb_strlen($text) > $textBudget) {
             $text = $textBudget > 3
                 ? mb_substr($text, 0, $textBudget - 3).'...'
@@ -149,7 +149,7 @@ class NotificationService
     /**
      * Absolutize an actionUrl. Nulls pass through. Already-absolute URLs
      * (http:// or https://) are kept as-is. Bare paths get the frontend
-     * base prepended so SMS/email recipients land on the right host —
+     * base prepended so SMS/email recipients land on the right host,
      * we never want a relative href in an email or a bare /path string
      * in an SMS body where most OS auto-linkifiers won't match it.
      */
@@ -189,7 +189,7 @@ class NotificationService
                 unsubscribeUrl: $payload['unsubscribeUrl'],
             );
         } catch (\Throwable $e) {
-            // Email is fire-and-forget — a Resend hiccup must not roll
+            // Email is fire-and-forget. A Resend hiccup must not roll
             // back the in-app notification row. Swallow + log.
             Log::warning('Email notification failed', [
                 'user_id' => $user->id,

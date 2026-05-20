@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\Profile\DesignerStats;
+use App\Services\Profile\DesignerStatsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -19,6 +21,16 @@ class DesignerProfile extends Model
     use HasFactory, HasSlug, HasUuids, SoftDeletes;
 
     protected $table = 'designer_profiles';
+
+    /**
+     * Memoized live stats for the lifetime of this model instance. One
+     * service call regardless of how many of the @method stat fields the
+     * GraphQL query selected. Set to `DesignerStats::zeros()` when the
+     * owner has hidden the stats section.
+     */
+    private ?DesignerStats $cachedStats = null;
+
+    private bool $statsHidden = false;
 
     /**
      * Privacy-first default visibility for the public profile. Sensitive
@@ -221,6 +233,11 @@ class DesignerProfile extends Model
             $this->years_of_experience = null;
         }
         if (! $vis['stats']) {
+            // The legacy column writes are kept so any code path that
+            // reads the columns directly still sees zeros; the GraphQL
+            // fields now route through compute* methods that honor this
+            // flag.
+            $this->statsHidden = true;
             $this->rating_avg = 0;
             $this->total_reviews = 0;
             $this->orders_completed = 0;
@@ -233,6 +250,52 @@ class DesignerProfile extends Model
             $this->workshop_lat = null;
             $this->workshop_lng = null;
         }
+    }
+
+    /**
+     * Live track-record metrics for this designer (Lighthouse `@method`
+     * resolvers below all delegate here). Memoized so a query that selects
+     * five stat fields still hits the database once. Returns zeroed stats
+     * when the owner has marked the stats section private.
+     */
+    public function stats(): DesignerStats
+    {
+        if ($this->statsHidden) {
+            return DesignerStats::zeros();
+        }
+
+        return $this->cachedStats ??= app(DesignerStatsService::class)
+            ->forUser($this->user_id);
+    }
+
+    public function computeRatingAvg(): float
+    {
+        return $this->stats()->ratingAvg;
+    }
+
+    public function computeTotalReviews(): int
+    {
+        return $this->stats()->totalReviews;
+    }
+
+    public function computeOrdersCompleted(): int
+    {
+        return $this->stats()->ordersCompleted;
+    }
+
+    public function computeActiveOrders(): int
+    {
+        return $this->stats()->activeOrders;
+    }
+
+    public function computeOnTimeRate(): float
+    {
+        return $this->stats()->onTimeRate;
+    }
+
+    public function computeResponseTimeAvg(): ?int
+    {
+        return $this->stats()->responseTimeAvg;
     }
 
     public function user(): BelongsTo
@@ -294,7 +357,7 @@ class DesignerProfile extends Model
         if ($this->user?->city) {
             $score += 10;
         }
-        if ($this->orders_completed > 0) {
+        if ($this->computeOrdersCompleted() > 0) {
             $score += 10;
         }
 
