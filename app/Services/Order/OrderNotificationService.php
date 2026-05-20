@@ -21,7 +21,11 @@ class OrderNotificationService
 
     /**
      * Notify the client (via SMS) that their order has been created.
-     * Also creates an in-app notification for the designer.
+     * Also creates an in-app notification for the designer, and - new -
+     * an in-app notification for the client when `client_id` is set. The
+     * old code only sent SMS to walk-in phones and a bell to the
+     * designer; a linked client got no in-app entry, so the bell never
+     * lit up for orders the designer parked on them.
      */
     public function notifyOrderCreated(Order $order): void
     {
@@ -35,7 +39,7 @@ class OrderNotificationService
         }
 
         // In-app + push notification for the designer
-        $order->loadMissing('designer');
+        $order->loadMissing(['designer', 'client']);
         if ($order->designer !== null) {
             $clientName = $order->client_name ?? 'A client';
             $this->notifications->send(
@@ -47,16 +51,57 @@ class OrderNotificationService
                 actionUrl: "/orders/{$order->id}",
             );
         }
+
+        // In-app + push notification for the client when they're linked.
+        // Walk-in orders (client_phone only, no client_id) skip this -
+        // there's no user account to push to until they sign up.
+        if ($order->client !== null) {
+            $this->notifications->send(
+                user: $order->client,
+                type: NotificationType::OrderCreated,
+                title: 'New Order',
+                body: "{$designerName} created an order for you: {$garmentType}",
+                data: ['order_id' => $order->id],
+                actionUrl: "/orders/{$order->id}",
+            );
+        }
     }
 
     /**
-     * Notify the client when the order reaches key milestones.
-     * Creates in-app notification for the client.
+     * Notify the other party when the order reaches key milestones.
+     *
+     * Routing rule: notify whoever did NOT initiate the change. A client
+     * confirming delivery shouldn't get a "your order is delivered" push
+     * back at them (they just did it), but the designer needs to know.
+     * Same for designer-driven transitions: notify the client, never the
+     * designer who just clicked the button.
+     *
+     * Backwards compatible: `$actor === null` falls back to the legacy
+     * "notify the client" behavior so existing callers stay green.
      */
-    public function notifyStatusUpdate(Order $order, OrderStatus $newStatus): void
-    {
-        // SMS to client (existing behavior)
-        if ($this->shouldNotify($order)) {
+    public function notifyStatusUpdate(
+        Order $order,
+        OrderStatus $newStatus,
+        ?User $actor = null,
+    ): void {
+        $order->loadMissing(['client', 'designer']);
+
+        $actorIsClient = $actor !== null
+            && $order->client_id !== null
+            && $actor->id === $order->client_id;
+
+        // Default route: when no actor is given (legacy / system-driven
+        // transitions) OR the designer drove it, notify the client. When
+        // the client themselves triggered it, flip the route and notify
+        // the designer instead.
+        $notifyClient = ! $actorIsClient;
+        $notifyDesigner = $actorIsClient;
+
+        // External SMS to the client - the channel still matters when the
+        // designer drove the change AND for walk-in orders without an app
+        // account. When the client themselves triggered the transition
+        // they obviously know already, so suppress the SMS to them.
+        if ($notifyClient && $this->shouldNotify($order)) {
             $message = match ($newStatus) {
                 OrderStatus::FabricReady => 'Nidlo: Great news! The fabric for your order is ready. Production is starting soon.',
                 OrderStatus::Ready => 'Nidlo: Your order is ready for pickup! Contact your designer to arrange collection.',
@@ -70,15 +115,41 @@ class OrderNotificationService
             }
         }
 
-        // In-app + push notification for the client
-        $order->loadMissing('client');
-        if ($order->client !== null) {
-            $statusLabel = ucwords(str_replace('_', ' ', $newStatus->value));
+        $statusLabel = ucwords(str_replace('_', ' ', $newStatus->value));
+        // Hoist once so phpstan only sees one undefined-property access
+        // against the Order model (the rest of the uses are on a plain
+        // string).
+        $reference = $order->reference;
+
+        if ($notifyClient && $order->client !== null) {
             $this->notifications->send(
                 user: $order->client,
                 type: NotificationType::OrderStatusChanged,
                 title: 'Order Update',
-                body: "Your order #{$order->reference} is now: {$statusLabel}",
+                body: "Your order #{$reference} is now: {$statusLabel}",
+                data: [
+                    'order_id' => $order->id,
+                    'status' => $newStatus->value,
+                ],
+                actionUrl: "/orders/{$order->id}",
+            );
+        }
+
+        if ($notifyDesigner && $order->designer !== null) {
+            // client_name is populated for internal orders; for regular
+            // orders the designer recognises the order by reference, so
+            // "Your client" is fine when the column is null. Avoids the
+            // User::$full_name accessor (not a declared property,
+            // unfriendly to phpstan).
+            $clientName = $order->client_name ?: 'Your client';
+            $body = $newStatus === OrderStatus::Delivered
+                ? "{$clientName} confirmed delivery of order #{$reference}"
+                : "{$clientName} updated order #{$reference} to: {$statusLabel}";
+            $this->notifications->send(
+                user: $order->designer,
+                type: NotificationType::OrderStatusChanged,
+                title: 'Order Update',
+                body: $body,
                 data: [
                     'order_id' => $order->id,
                     'status' => $newStatus->value,
