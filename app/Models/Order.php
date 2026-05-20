@@ -44,6 +44,7 @@ class Order extends Model
         'client_name',
         'is_internal',
         'deadline_start',
+        'client_request_id',
     ];
 
     protected function casts(): array
@@ -200,7 +201,7 @@ class Order extends Model
                 ->filter(fn (ExternalPayment $ep) => $ep->status === ExternalPaymentStatus::Confirmed)
                 ->sum('amount');
 
-            // External payments are untyped — apply to balance first, overflow to deposit
+            // External payments are untyped - apply to balance first, overflow to deposit
             $balanceDeficit = max(0, $balanceAmount - $gatewayBalancePaid);
             $externalAppliedToBalance = min($totalPaidExternal, $balanceDeficit);
             $externalAppliedToDeposit = $totalPaidExternal - $externalAppliedToBalance;
