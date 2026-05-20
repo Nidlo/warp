@@ -31,11 +31,25 @@ final readonly class DesignerStatsService
         );
     }
 
+    /**
+     * Orders the designer has finished. Ready counts because the
+     * garment is done; the client confirmation is the client's move,
+     * not designer work. Internal walk-in orders flow straight to
+     * Delivered via the designer's own action and stay counted here.
+     */
+    private const COMPLETED_STATUSES = [
+        OrderStatus::Ready,
+        OrderStatus::Delivered,
+    ];
+
     private function ordersCompleted(string $userId): int
     {
         return Order::query()
             ->where('designer_id', $userId)
-            ->where('status', OrderStatus::Delivered->value)
+            ->whereIn('status', array_map(
+                fn (OrderStatus $s) => $s->value,
+                self::COMPLETED_STATUSES,
+            ))
             ->count();
     }
 
@@ -44,6 +58,7 @@ final readonly class DesignerStatsService
         return Order::query()
             ->where('designer_id', $userId)
             ->whereNotIn('status', [
+                OrderStatus::Ready->value,
                 OrderStatus::Delivered->value,
                 OrderStatus::Cancelled->value,
                 OrderStatus::Declined->value,
@@ -52,39 +67,44 @@ final readonly class DesignerStatsService
     }
 
     /**
-     * Fraction (0.0-1.0) of delivered orders whose `delivered_at` is at or
-     * before the agreed `deadline`. Orders missing either timestamp are
-     * excluded from both numerator and denominator. Mirrors the Filament
-     * leaderboard so the two surfaces never disagree.
+     * Fraction (0.0-1.0) of finished orders whose `ready_at` is at or
+     * before the agreed `deadline`. Measures the DESIGNER's punctuality
+     * on their part of the work, not when the client got around to
+     * confirming receipt. Orders missing either timestamp are excluded
+     * from both numerator and denominator. Mirrored in the Filament
+     * leaderboard.
      */
     private function onTimeRate(string $userId): float
     {
-        $delivered = Order::query()
+        $finished = Order::query()
             ->where('designer_id', $userId)
-            ->where('status', OrderStatus::Delivered->value)
-            ->whereNotNull('delivered_at')
+            ->whereIn('status', array_map(
+                fn (OrderStatus $s) => $s->value,
+                self::COMPLETED_STATUSES,
+            ))
+            ->whereNotNull('ready_at')
             ->whereNotNull('deadline')
-            ->get(['delivered_at', 'deadline']);
+            ->get(['ready_at', 'deadline']);
 
-        if ($delivered->isEmpty()) {
+        if ($finished->isEmpty()) {
             return 0.0;
         }
 
         // Larastan can't see Order's 'datetime' casts through a partial
-        // select(), so it widens delivered_at / deadline to string. Cast
+        // select(), so it widens ready_at / deadline to string. Cast
         // explicitly to Carbon for the comparison.
-        $onTime = $delivered->filter(function (Order $o): bool {
-            $deliveredAt = $o->delivered_at;
+        $onTime = $finished->filter(function (Order $o): bool {
+            $readyAt = $o->ready_at;
             $deadline = $o->deadline;
-            if (! $deliveredAt instanceof \Illuminate\Support\Carbon
+            if (! $readyAt instanceof \Illuminate\Support\Carbon
                 || ! $deadline instanceof \Illuminate\Support\Carbon) {
                 return false;
             }
 
-            return $deliveredAt->lessThanOrEqualTo($deadline);
+            return $readyAt->lessThanOrEqualTo($deadline);
         })->count();
 
-        return round($onTime / $delivered->count(), 4);
+        return round($onTime / $finished->count(), 4);
     }
 
     private function ratingAvg(string $userId): float
