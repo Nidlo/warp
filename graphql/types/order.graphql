@@ -208,6 +208,8 @@ input CreateInternalOrderInput {
     additionalDetails: [String!]
     description: String
     referenceImages: [String!]
+    "ImageKit asset identifiers paired index-by-index with referenceImages. Persist so cancelled / edited orders can release the assets from ImageKit (without these the asset leaks)."
+    referenceImagePublicIds: [String!]
     measurementId: ID
     blueprint: JSON
     # Client-generated UUID per submission. The server returns the same order
@@ -227,6 +229,8 @@ input UpdateOrderInput {
     notes: String
     description: String
     referenceImages: [String!]
+    "Send alongside referenceImages so the server can delete any removed assets from ImageKit. Existing orders submitted without these stay backwards-compatible (legacy refs simply can't be cleaned up retroactively)."
+    referenceImagePublicIds: [String!]
     fabricTypes: [String!]
     additionalDetails: [String!]
     measurementId: ID

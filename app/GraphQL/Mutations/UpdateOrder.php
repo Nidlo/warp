@@ -10,6 +10,7 @@ use App\Models\OrderUpdate;
 use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementAccessGuard;
+use App\Services\Media\ImageKitService;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -20,6 +21,7 @@ final readonly class UpdateOrder
     public function __construct(
         private OrderNotificationService $notifications,
         private MeasurementAccessGuard $measurementAccess,
+        private ImageKitService $imageKit,
     ) {}
 
     /**
@@ -54,7 +56,7 @@ final readonly class UpdateOrder
         // Once a price has been confirmed (designer accepted, client may
         // already have paid a deposit), the budget envelope and confirmed
         // price are locked. Re-negotiation flows through the counter-offer
-        // path, not silent edits — otherwise a designer could escalate the
+        // path, not silent edits; otherwise a designer could escalate the
         // bill after the deposit is in.
         $budgetTouched = array_key_exists('budgetMin', $input)
             || array_key_exists('budgetMax', $input)
@@ -100,6 +102,24 @@ final readonly class UpdateOrder
         if (array_key_exists('referenceImages', $input)) {
             $blueprint['reference_images'] = $input['referenceImages'];
             $changes[] = 'Reference images updated';
+        }
+
+        if (array_key_exists('referenceImagePublicIds', $input)) {
+            $oldIds = (array) ($blueprint['reference_image_public_ids'] ?? []);
+            $newIds = (array) ($input['referenceImagePublicIds'] ?? []);
+            $blueprint['reference_image_public_ids'] = $newIds;
+
+            // Best-effort cleanup: delete every publicId the client
+            // dropped from the array. ImageKit failures are logged but
+            // not re-raised - we'd rather leak one asset than block the
+            // order edit (the leak is bounded; blocking the edit
+            // strands the user with a half-saved order).
+            $removed = array_values(array_diff($oldIds, $newIds));
+            foreach ($removed as $publicId) {
+                if (is_string($publicId) && $publicId !== '') {
+                    $this->imageKit->delete($publicId);
+                }
+            }
         }
 
         if (array_key_exists('fabricTypes', $input)) {
@@ -157,7 +177,7 @@ final readonly class UpdateOrder
 
         // Measurement
         if (array_key_exists('measurementId', $input)) {
-            // Ownership gate — same shape as CreateInternalOrder. The
+            // Ownership gate, same shape as CreateInternalOrder. The
             // candidate's legitimacy is evaluated against the
             // *post-update* client_id / client_phone if either is also
             // being changed in this mutation, since the caller is

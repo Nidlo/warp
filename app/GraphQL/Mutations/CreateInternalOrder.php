@@ -146,6 +146,10 @@ final readonly class CreateInternalOrder
             $blueprint['reference_images'] = $input['referenceImages'];
         }
 
+        if (! empty($input['referenceImagePublicIds'])) {
+            $blueprint['reference_image_public_ids'] = $input['referenceImagePublicIds'];
+        }
+
         $deadline = Carbon::parse($input['deadline']);
         $rushThreshold = config('blueprint.validation.rush_threshold_days', 7);
         $isRush = now()->diffInDays($deadline) < $rushThreshold;
