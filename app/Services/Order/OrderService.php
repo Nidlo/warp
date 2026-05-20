@@ -247,6 +247,18 @@ class OrderService
             return $this->transition($order, OrderStatus::Cancelled, $actor, $reason);
         });
 
+        // Release reference images from ImageKit. The order is now
+        // cancelled and won't reference them again. Best-effort: log
+        // and move on if ImageKit hiccups, since the cancellation has
+        // already committed and blocking on cleanup would strand the
+        // user.
+        $publicIds = (array) ($order->blueprint['reference_image_public_ids'] ?? []);
+        foreach ($publicIds as $publicId) {
+            if (is_string($publicId) && $publicId !== '') {
+                $this->imageKit->delete($publicId);
+            }
+        }
+
         // Auto-refund deposit if cancelled before cutting stage
         if (in_array($previousStatus, [OrderStatus::Confirmed, OrderStatus::FabricReady], true)) {
             $depositPayment = $order->payments()
