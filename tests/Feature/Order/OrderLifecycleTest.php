@@ -150,6 +150,10 @@ it('allows designer to advance through production stages sequentially', function
         $response->assertOk()->assertJsonMissingPath('errors');
         expect($response->json('data.updateOrderStatus.status'))->toBe($stage);
     }
+
+    // ready_at stamped when the designer reached Ready, so stats can
+    // measure designer punctuality independent of client confirmation.
+    expect($order->refresh()->ready_at)->not->toBeNull();
 });
 
 it('rejects skipping production stages', function () {

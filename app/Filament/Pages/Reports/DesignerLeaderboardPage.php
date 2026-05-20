@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-02 — Top-50 designer leaderboard. Ranks designers by orders
+ * AD-NIDLO-RPT-02: Top-50 designer leaderboard. Ranks designers by orders
  * delivered in the date range, plus rating, on-time rate, gross GHS and
  * payout net. Joins orders -> users -> designer_profiles in a single
  * query; aggregates per-designer using collection groupBy.
@@ -67,8 +67,8 @@ class DesignerLeaderboardPage extends Page implements HasForms
     public function form(Form $form): Form
     {
         return $form->schema([
-            DatePicker::make('from')->label('Delivered from')->required(),
-            DatePicker::make('until')->label('Delivered until')->required(),
+            DatePicker::make('from')->label('Completed from')->required(),
+            DatePicker::make('until')->label('Completed until')->required(),
             Select::make('country_code')
                 ->label('Country')
                 ->options(fn (): array => User::query()
@@ -87,9 +87,16 @@ class DesignerLeaderboardPage extends Page implements HasForms
     {
         [$from, $until] = $this->resolveRange();
 
+        // Designer-complete window: Ready counts because the designer
+        // finished the garment, the client just hasn't confirmed yet.
+        // Range filters on ready_at so the leaderboard measures the
+        // designer's punctuality, not the client's confirmation latency.
         $orders = Order::query()
-            ->where('status', OrderStatus::Delivered->value)
-            ->whereBetween('delivered_at', [$from->copy()->startOfDay(), $until->copy()->endOfDay()])
+            ->whereIn('status', [
+                OrderStatus::Ready->value,
+                OrderStatus::Delivered->value,
+            ])
+            ->whereBetween('ready_at', [$from->copy()->startOfDay(), $until->copy()->endOfDay()])
             ->with([
                 'designer:id,first_name,last_name,country_code',
                 'designer.designerProfile:user_id,display_name,rating_avg,total_reviews',
@@ -115,13 +122,13 @@ class DesignerLeaderboardPage extends Page implements HasForms
                 continue;
             }
 
-            $totalDelivered = $set->count();
+            $totalCompleted = $set->count();
             $onTime = $set->filter(
-                fn (Order $o) => $o->delivered_at !== null
+                fn (Order $o) => $o->ready_at !== null
                     && $o->deadline !== null
-                    && $o->delivered_at->lessThanOrEqualTo($o->deadline)
+                    && $o->ready_at->lessThanOrEqualTo($o->deadline)
             )->count();
-            $onTimeRate = $totalDelivered > 0 ? $onTime / $totalDelivered : 0.0;
+            $onTimeRate = $totalCompleted > 0 ? $onTime / $totalCompleted : 0.0;
 
             $grossPesewas = (int) $set->sum(fn (Order $o) => $o->payments->sum('amount'));
             $netPayoutPesewas = (int) $set->sum(fn (Order $o) => $o->payouts->sum('net_amount'));
@@ -130,12 +137,12 @@ class DesignerLeaderboardPage extends Page implements HasForms
                 'designer_id' => $designerId,
                 'display_name' => $designer->designerProfile?->display_name ?? trim(($designer->first_name ?? '').' '.($designer->last_name ?? '')),
                 'country_code' => $designer->country_code,
-                'orders_completed' => $totalDelivered,
+                'orders_completed' => $totalCompleted,
                 'on_time_rate' => round($onTimeRate, 4),
                 'on_time_pct' => round($onTimeRate * 100, 1).'%',
                 'rating_avg' => $designer->designerProfile?->rating_avg !== null
                     ? number_format((float) $designer->designerProfile->rating_avg, 2)
-                    : '—',
+                    : '-',
                 'gross_pesewas' => $grossPesewas,
                 'gross_ghs' => PaymentResource::formatGhs($grossPesewas),
                 'payout_net_pesewas' => $netPayoutPesewas,
