@@ -172,18 +172,32 @@ input AddMaterialInput {
 }
 
 type ClientSearchResult {
-    id: ID!
-    fullName: String @rename(attribute: "full_name")
+    # Nullable because walk-in rows (the designer's own External orders with
+    # only a parked phone/email and no signed-up user yet) don't have a
+    # User UUID to point at. Linked rows always have an id.
+    id: ID
+    # Discriminator: "user" for rows backed by a real users record, "walkin"
+    # for rows projected from this designer's orders where client_id is
+    # still null. Frontend uses this to badge the row + prefill the
+    # External form when selected.
+    kind: String!
+    fullName: String
     phone: String
     email: String
-    avatarUrl: String @rename(attribute: "avatar_url")
+    avatarUrl: String
     city: String
+    # When kind == "walkin", these mirror what the designer originally
+    # parked. The frontend reads them to prefill the External fields when
+    # the row is selected.
+    pendingPhone: String
+    pendingEmail: String
 }
 
 input CreateInternalOrderInput {
     garmentType: String!
     clientId: ID
     clientPhone: String
+    clientEmail: String
     clientName: String
     budgetMin: Int!
     budgetMax: Int!

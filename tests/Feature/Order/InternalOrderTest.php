@@ -452,3 +452,141 @@ it('still creates an order when no clientRequestId is supplied (back-compat)', f
     $response->assertOk()->assertJsonMissingPath('errors');
     expect($response->json('data.createInternalOrder.id'))->not->toBeNull();
 });
+
+// --- External client by email (the email-only walk-in path) ---
+
+it('links the order to an existing user when clientEmail matches', function () use ($internalOrderMutation) {
+    // Social-login user with no phone on record. Designer types their
+    // email - the order should get client_id set so the user gets the
+    // in-app + push notifications, not just a parked email.
+    $designer = createDesignerUser();
+    $existing = User::factory()->create([
+        'email' => 'ama.owusu@example.com',
+        'phone' => null,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'suit',
+                'clientEmail' => 'ama.owusu@example.com',
+                'budgetMin' => 25000,
+                'budgetMax' => 30000,
+                'deadline' => now()->addDays(14)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $data = $response->json('data.createInternalOrder');
+    expect($data['clientId'])->toBe($existing->id)
+        ->and($data['hasLinkedClient'])->toBeTrue();
+});
+
+it('matches clientEmail case-insensitively when linking to an existing user', function () use ($internalOrderMutation) {
+    // Postgres is case-sensitive on `=`. The resolver lowercases the
+    // input + uses LOWER(email) so a stored "ama.owusu@example.com" still
+    // matches a designer entering "Ama.Owusu@Example.com".
+    $designer = createDesignerUser();
+    $existing = User::factory()->create([
+        'email' => 'ama.owusu@example.com',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'dress',
+                'clientEmail' => 'Ama.Owusu@Example.com',
+                'budgetMin' => 18000,
+                'budgetMax' => 22000,
+                'deadline' => now()->addDays(10)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.createInternalOrder.clientId'))->toBe($existing->id);
+});
+
+it('parks the email on the order when no user matches (walk-in path)', function () {
+    // Email-only walk-in: no existing user, so client_id stays null but
+    // client_email is stored so a later signup with that email claims
+    // the order via AuthService::linkOrdersByEmail.
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: CreateInternalOrderInput!) {
+                createInternalOrder(input: $input) {
+                    id
+                    clientId
+                    hasLinkedClient
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'garmentType' => 'agbada',
+                'clientEmail' => 'orphan@example.com',
+                'clientName' => 'Email Walk-In',
+                'budgetMin' => 12000,
+                'budgetMax' => 15000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.createInternalOrder.clientId'))->toBeNull();
+
+    $orderId = $response->json('data.createInternalOrder.id');
+    expect(Order::find($orderId)->client_email)->toBe('orphan@example.com');
+});
+
+it('rejects an invalid email format with a friendly message', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'dress',
+                'clientEmail' => 'not-an-email',
+                'budgetMin' => 10000,
+                'budgetMax' => 12000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeEmpty();
+    expect($response->json('errors.0.message'))->toContain('valid email');
+});
+
+it('accepts both clientPhone and clientEmail together on a walk-in order', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'suit',
+                'clientPhone' => '+233244111222',
+                'clientEmail' => 'dual@example.com',
+                'clientName' => 'Dual Handle',
+                'budgetMin' => 20000,
+                'budgetMax' => 25000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $orderId = $response->json('data.createInternalOrder.id');
+    $order = Order::find($orderId);
+    expect($order->client_phone)->toBe('+233244111222');
+    expect($order->client_email)->toBe('dual@example.com');
+});

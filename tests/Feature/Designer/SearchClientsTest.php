@@ -14,6 +14,7 @@ const SEARCH_QUERY = '
     query ($query: String!) {
         searchClients(query: $query) {
             id
+            kind
             fullName
         }
     }
@@ -161,4 +162,129 @@ it('does NOT match a strangers email (designer scope still enforced)', function 
 
     $response->assertOk()->assertJsonMissingPath('errors');
     expect($response->json('data.searchClients'))->toBeEmpty();
+});
+
+// --- Walk-in surfacing (the gap behind "I can't find my client") ---
+
+const WALKIN_DETAIL_QUERY = '
+    query ($query: String!) {
+        searchClients(query: $query) {
+            id
+            kind
+            fullName
+            phone
+            email
+            pendingPhone
+            pendingEmail
+        }
+    }
+';
+
+it('surfaces this designer\'s own walk-in orders in the search', function (): void {
+    // The reported bug: designer creates an External order for "Ama" with
+    // just a phone, then later searches "Ama" and finds nothing because
+    // the resolver only looked at orders with client_id set. Walk-ins
+    // should now show up as kind="walkin" rows.
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => null,
+        'client_name' => 'Ama Walk-In',
+        'client_phone' => '+233241234567',
+        'client_email' => null,
+        'status' => OrderStatus::Pending,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => WALKIN_DETAIL_QUERY,
+        'variables' => ['query' => 'Ama'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $rows = collect($response->json('data.searchClients'));
+    $walkin = $rows->firstWhere('kind', 'walkin');
+
+    expect($walkin)->not->toBeNull();
+    expect($walkin['id'])->toBeNull();
+    expect($walkin['fullName'])->toBe('Ama Walk-In');
+    expect($walkin['pendingPhone'])->toBe('+233241234567');
+});
+
+it('finds a walk-in by email when the designer only had an email', function (): void {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => null,
+        'client_name' => 'Email Only',
+        'client_phone' => null,
+        'client_email' => 'emailonly@example.com',
+        'status' => OrderStatus::Pending,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => WALKIN_DETAIL_QUERY,
+        'variables' => ['query' => 'emailonly'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $rows = collect($response->json('data.searchClients'));
+    $walkin = $rows->firstWhere('kind', 'walkin');
+
+    expect($walkin)->not->toBeNull();
+    expect($walkin['pendingEmail'])->toBe('emailonly@example.com');
+});
+
+it('does NOT surface another designer\'s walk-ins (BE-C9 scope holds)', function (): void {
+    $myDesigner = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $myDesigner->id]);
+
+    $otherDesigner = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $otherDesigner->id]);
+
+    // The OTHER designer's walk-in. Must remain invisible to myDesigner.
+    Order::factory()->create([
+        'designer_id' => $otherDesigner->id,
+        'client_id' => null,
+        'client_name' => 'Yaa Other',
+        'client_phone' => '+233200000000',
+        'status' => OrderStatus::Pending,
+    ]);
+
+    $response = $this->actingAs($myDesigner, 'sanctum')->postJson('/graphql', [
+        'query' => SEARCH_QUERY,
+        'variables' => ['query' => 'Yaa'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.searchClients'))->toBeEmpty();
+});
+
+it('collapses repeat walk-ins on the same handle into one row', function (): void {
+    // Designer created three orders for the same External phone. The
+    // search should return ONE row for that walk-in, not three.
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+
+    foreach (range(1, 3) as $i) {
+        Order::factory()->create([
+            'designer_id' => $designer->id,
+            'client_id' => null,
+            'client_name' => 'Repeat Customer',
+            'client_phone' => '+233244555666',
+            'status' => OrderStatus::Pending,
+        ]);
+    }
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => WALKIN_DETAIL_QUERY,
+        'variables' => ['query' => 'Repeat'],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $walkins = collect($response->json('data.searchClients'))->where('kind', 'walkin');
+    expect($walkins)->toHaveCount(1);
 });
