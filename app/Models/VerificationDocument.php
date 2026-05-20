@@ -20,6 +20,7 @@ class VerificationDocument extends Model
         'type',
         'document_url',
         'document_public_id',
+        'document_file_hash',
         'status',
         'rejection_reason',
         'reviewed_at',
