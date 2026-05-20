@@ -29,6 +29,16 @@ final readonly class AddPortfolioImage
 
         $this->validator->validateImage($args['file']);
 
+        // Dedup: if the designer already has a portfolio entry whose
+        // file_hash matches this upload, skip the ImageKit round-trip
+        // and return the profile unchanged. The user dragged the same
+        // file in again, so we hand back what they already have rather
+        // than doubling up the gallery.
+        $hash = hash_file('sha256', $args['file']->getRealPath());
+        if ($this->portfolioService->findByHash($user, $hash) !== null) {
+            return $user->designerProfile;
+        }
+
         $result = $this->imageKitService->upload($args['file'], 'portfolio');
 
         return $this->portfolioService->addImage($user, [
@@ -37,6 +47,7 @@ final readonly class AddPortfolioImage
             'public_id' => $result['public_id'],
             'tags' => $result['tags'],
             'caption' => $args['caption'] ?? null,
+            'file_hash' => $hash,
         ]);
     }
 }
