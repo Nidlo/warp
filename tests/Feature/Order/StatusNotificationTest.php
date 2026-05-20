@@ -9,6 +9,7 @@ use App\Models\Notification;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Order\OrderNotificationService;
+use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -111,4 +112,30 @@ it('does not push to a phantom client when the order is a walk-in (no client_id)
             ->where('type', NotificationType::OrderCreated->value)
             ->count()
     )->toBe(1);
+});
+
+it('appends the order deep-link to client SMS so they can tap straight through', function () {
+    config(['app.frontend_url' => 'https://nidlo.test']);
+
+    $captured = [];
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldReceive('send')
+        ->withArgs(function (string $phone, string $message) use (&$captured) {
+            $captured[] = ['phone' => $phone, 'message' => $message];
+
+            return true;
+        });
+    app()->instance(SmsService::class, $sms);
+
+    $order = makeOrder(clientId: null, clientPhone: '+233241111111');
+
+    app(OrderNotificationService::class)
+        ->notifyStatusUpdate($order, OrderStatus::Delivered, $order->designer);
+
+    expect($captured)->toHaveCount(1);
+    expect($captured[0]['message'])->toContain(
+        "View: https://nidlo.test/orders/{$order->id}"
+    );
+    // The substantive copy still leads, the link rides along at the end.
+    expect($captured[0]['message'])->toContain('Your order has been delivered');
 });

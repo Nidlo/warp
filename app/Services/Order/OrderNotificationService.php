@@ -189,7 +189,10 @@ class OrderNotificationService
                 $clientName = $order->client_name ?? $editedBy->full_name ?? 'your client';
                 $message = "Nidlo: {$clientName} updated their order. Changes: {$summary}.";
                 try {
-                    $this->sms->send($designerPhone, $message);
+                    $this->sms->send(
+                        $designerPhone,
+                        $this->appendOrderLink($order, $message),
+                    );
                 } catch (\Throwable $e) {
                     Log::warning('Failed to send order edit SMS to designer', [
                         'order_id' => $order->id,
@@ -205,10 +208,26 @@ class OrderNotificationService
         return $order->client_phone !== null && $order->client_phone !== '';
     }
 
+    /**
+     * Append the order's deep-link URL to an SMS body so the recipient
+     * can tap straight through. Matches the " View: {url}" suffix the
+     * general NotificationService::composeSmsMessage uses, so both SMS
+     * paths render identically in the user's messages app.
+     */
+    private function appendOrderLink(Order $order, string $message): string
+    {
+        $base = rtrim((string) config('app.frontend_url'), '/');
+
+        return "{$message} View: {$base}/orders/{$order->id}";
+    }
+
     private function send(Order $order, string $message): void
     {
         try {
-            $this->sms->send($order->client_phone, $message);
+            $this->sms->send(
+                $order->client_phone,
+                $this->appendOrderLink($order, $message),
+            );
         } catch (\Throwable $e) {
             Log::warning('Failed to send order SMS notification', [
                 'order_id' => $order->id,
