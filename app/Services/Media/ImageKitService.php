@@ -39,8 +39,11 @@ class ImageKitService
 
         $this->validate($file);
 
-        $fileName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)
-            .'_'.uniqid()
+        // 16 random bytes -> 32 hex chars. Replaces the previous
+        // pathinfo + uniqid() scheme, which leaked the user-supplied
+        // filename and was guessable (uniqid is a microsecond timestamp).
+        // The result is an unguessable, non-PII URL segment.
+        $fileName = bin2hex(random_bytes(16))
             .'.'.$file->getClientOriginalExtension();
 
         // Strip EXIF (incl. GPS, timestamp, camera serial) server-side

@@ -1,6 +1,8 @@
 type UploadedImage {
     url: String!
     thumbnailUrl: String!
+    "ImageKit asset identifier. Persist alongside the URL so the asset can be deleted from ImageKit when the order/blueprint is cleared (closes the reference-image leak)."
+    publicId: String!
 }
 
 extend type Mutation {
@@ -49,7 +51,7 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\AddItem")
 
-    "Deprecated — use addItem. AddMaterialInput is normalised into AddItemInput inside the resolver."
+    "Deprecated: use addItem. AddMaterialInput is normalised into AddItemInput inside the resolver."
     addMaterial(input: AddMaterialInput!): OrderItemType!
         @deprecated(reason: "Use addItem.")
         @guard
@@ -65,7 +67,7 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\RemoveItem")
 
-    "Deprecated — use removeItem."
+    "Deprecated: use removeItem."
     removeMaterial(materialId: ID!): Boolean!
         @deprecated(reason: "Use removeItem.")
         @guard
