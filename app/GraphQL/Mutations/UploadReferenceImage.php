@@ -16,10 +16,14 @@ final readonly class UploadReferenceImage
     ) {}
 
     /**
-     * Upload a reference image for a blueprint order and return the URL.
+     * Upload a reference image for a blueprint order and return the URL
+     * + ImageKit public_id. The public_id is what the caller persists so
+     * we can later delete the asset from ImageKit when the order is
+     * cancelled / blueprint cleared. Without it, every reference upload
+     * leaked permanently to the CDN.
      *
      * @param  array{file: UploadedFile}  $args
-     * @return array{url: string, thumbnailUrl: string}
+     * @return array{url: string, thumbnailUrl: string, publicId: string}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -30,6 +34,7 @@ final readonly class UploadReferenceImage
         return [
             'url' => $result['url'],
             'thumbnailUrl' => $result['thumbnail_url'],
+            'publicId' => $result['public_id'],
         ];
     }
 }
