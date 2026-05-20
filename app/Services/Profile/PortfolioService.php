@@ -15,7 +15,7 @@ class PortfolioService
     /**
      * Add an image to the designer's portfolio.
      *
-     * @param  array{url: string, thumbnail_url: string, public_id: string, tags: string[], caption?: string}  $imageData
+     * @param  array{url: string, thumbnail_url: string, public_id: string, tags: string[], caption?: string, file_hash?: string}  $imageData
      */
     public function addImage(User $user, array $imageData): DesignerProfile
     {
@@ -35,12 +35,36 @@ class PortfolioService
             'tags' => $imageData['tags'] ?? [],
             'caption' => $imageData['caption'] ?? null,
             'order' => count($images),
+            'file_hash' => $imageData['file_hash'] ?? null,
         ];
 
         $profile->update(['portfolio_images' => $images]);
         $profile->recalculateCompleteness();
 
         return $profile->refresh();
+    }
+
+    /**
+     * Look up an existing portfolio entry for this designer that has the
+     * given file_hash. Returns null when no match. Powers the upload-time
+     * dedup so the same image isn't stored twice.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findByHash(User $user, string $hash): ?array
+    {
+        $profile = $user->designerProfile;
+        if ($profile === null) {
+            return null;
+        }
+        $images = $profile->portfolio_images ?? [];
+        foreach ($images as $image) {
+            if (is_array($image) && ($image['file_hash'] ?? null) === $hash) {
+                return $image;
+            }
+        }
+
+        return null;
     }
 
     /**

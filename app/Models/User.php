@@ -36,6 +36,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         'password',
         'avatar_url',
         'avatar_public_id',
+        'avatar_file_hash',
         'city',
         'address_line',
         'region',
@@ -113,13 +114,13 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     }
 
     /**
-     * QA-AD-AUTH-004 (rev) — Returns the admin's enabled second-factor
+     * QA-AD-AUTH-004 (rev): Returns the admin's enabled second-factor
      * methods in priority order (TOTP > Email > SMS). Each method has
      * its own gate:
      *   - TOTP requires a confirmed enrolment
      *   - Email OTP requires a verified email address
      *   - SMS OTP requires a verified phone number
-     * Returns an empty array when none are on — the login flow then
+     * Returns an empty array when none are on; the login flow then
      * skips the second-factor prompt and a soft banner nudges the user
      * to add one.
      *
@@ -147,7 +148,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     }
 
     /**
-     * QA-AD-AUTH-004 — true only after the user has verified a TOTP code at
+     * QA-AD-AUTH-004: true only after the user has verified a TOTP code at
      * enrollment. A user with a secret but no `two_factor_confirmed_at` is
      * mid-enrollment and should be treated as NOT having 2FA.
      */
@@ -157,7 +158,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     }
 
     /**
-     * QA-AD-USER-012 — Only super-admin can launch an impersonation session.
+     * QA-AD-USER-012: Only super-admin can launch an impersonation session.
      * Other admin roles see no Impersonate action; the trait default
      * (`return true`) is too permissive for our threat model.
      */
@@ -167,7 +168,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     }
 
     /**
-     * QA-AD-USER-012 — Block impersonation of any admin (no horizontal
+     * QA-AD-USER-012: Block impersonation of any admin (no horizontal
      * super-admin → finance) and any deactivated user (no log-in by proxy).
      * The controller layer also blocks self-impersonation.
      */
@@ -269,7 +270,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     public function canAccessPanel(Panel $panel): bool
     {
         // Suspended admins (deactivated_at IS NOT NULL) lose panel access at
-        // the boundary — even if their roles still attach. Prevents a
+        // the boundary, even if their roles still attach. Prevents a
         // suspended super-admin from opening the panel during incident review.
         if ($this->deactivated_at !== null) {
             return false;
