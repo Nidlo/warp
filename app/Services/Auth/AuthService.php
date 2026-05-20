@@ -457,24 +457,59 @@ class AuthService
     }
 
     /**
-     * Claim every orphan record (orders + measurements) keyed by this
-     * user's phone, in a single transaction so a failure mid-claim doesn't
-     * leave the user with half their walk-in history. Safe to call on any
-     * code path that produces a freshly-authenticated user; no-ops when
-     * the user has no phone on record (e.g. social-login users who never
-     * confirmed a phone).
+     * Email twin of linkOrdersByPhone: claim any unlinked orders that a
+     * designer parked against this user's email. Comparison is forced to
+     * lowercase so a designer who typed "Ama@Example.com" still hits a
+     * user who signed up as "ama@example.com" (Postgres is otherwise
+     * case-sensitive on equality).
+     */
+    public function linkOrdersByEmail(User $user): int
+    {
+        if (! $user->email) {
+            return 0;
+        }
+
+        $lower = mb_strtolower($user->email);
+
+        $count = Order::whereNull('client_id')
+            ->whereRaw('LOWER(client_email) = ?', [$lower])
+            ->update(['client_id' => $user->id]);
+
+        if ($count > 0) {
+            Log::info('Linked internal orders to user on signup (by email)', [
+                'user_id' => $user->id,
+                'email_domain' => substr(strrchr($user->email, '@') ?: '', 0),
+                'orders_linked' => $count,
+            ]);
+        }
+
+        return $count;
+    }
+
+    /**
+     * Claim every orphan record (orders + measurements) keyed to this
+     * user's contact handles, in a single transaction so a failure
+     * mid-claim doesn't leave the user with half their walk-in history.
+     * Safe to call on any code path that produces a freshly-authenticated
+     * user; no-ops gracefully when a handle isn't on record (e.g. social
+     * login with no confirmed phone, or phone-OTP signup with no email).
+     *
+     * Note on naming: the method is still called *byPhone* for back-compat
+     * with every existing call site, but it now also runs the email
+     * sweep. Both have to fire on every signup or an email-only walk-in
+     * would never claim.
      *
      * @return array{orders: int, measurements: int}
      */
     public function linkOrphansByPhone(User $user): array
     {
-        if (! $user->phone) {
+        if (! $user->phone && ! $user->email) {
             return ['orders' => 0, 'measurements' => 0];
         }
 
         return DB::transaction(function () use ($user): array {
             return [
-                'orders' => $this->linkOrdersByPhone($user),
+                'orders' => $this->linkOrdersByPhone($user) + $this->linkOrdersByEmail($user),
                 'measurements' => $this->measurementService->claimByPhone($user),
             ];
         });

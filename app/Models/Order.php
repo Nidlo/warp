@@ -43,6 +43,7 @@ class Order extends Model
         'cancel_reason',
         'client_phone',
         'client_name',
+        'client_email',
         'is_internal',
         'deadline_start',
         'client_request_id',
