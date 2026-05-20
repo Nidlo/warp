@@ -56,8 +56,10 @@ final readonly class CreateInternalOrder
             }
         }
 
-        // Resolve client: by explicit ID, by phone lookup, or external
+        // Resolve client: by explicit ID, by phone lookup, by email lookup,
+        // or as a fully external walk-in (no link, just parked contact).
         $clientPhone = null;
+        $clientEmail = null;
         $clientId = null;
 
         if (! empty($input['clientId'])) {
@@ -65,6 +67,7 @@ final readonly class CreateInternalOrder
             if ($existingUser) {
                 $clientId = $existingUser->id;
                 $clientPhone = $existingUser->phone;
+                $clientEmail = $existingUser->email;
             }
         }
 
@@ -90,8 +93,36 @@ final readonly class CreateInternalOrder
             $existingUser = User::where('phone', $clientPhone)->first();
             if ($existingUser) {
                 $clientId = $existingUser->id;
+                $clientEmail = $clientEmail ?? $existingUser->email;
             }
         }
+
+        if (! empty($input['clientEmail'])) {
+            $rawEmail = trim((string) $input['clientEmail']);
+            if ($rawEmail !== '') {
+                if (filter_var($rawEmail, FILTER_VALIDATE_EMAIL) === false) {
+                    throw ValidationException::withMessages([
+                        'clientEmail' => ['Enter a valid email so the client can be reached (e.g. ama@example.com).'],
+                    ]);
+                }
+                $clientEmail = mb_strtolower($rawEmail);
+
+                if (! $clientId) {
+                    // Case-insensitive lookup: a user who signed up as
+                    // "Ama@Example.com" must still match a designer
+                    // entering "ama@example.com" - Postgres is otherwise
+                    // case-sensitive on equality.
+                    $existingUser = User::whereRaw('LOWER(email) = ?', [$clientEmail])->first();
+                    if ($existingUser) {
+                        $clientId = $existingUser->id;
+                        $clientPhone = $clientPhone ?? $existingUser->phone;
+                    }
+                }
+            }
+        }
+
+        $clientNameRaw = isset($input['clientName']) ? trim((string) $input['clientName']) : '';
+        $clientName = $clientNameRaw !== '' ? $clientNameRaw : null;
 
         // Build blueprint from garment type + optional extra fields
         $blueprint = array_merge(
@@ -144,13 +175,14 @@ final readonly class CreateInternalOrder
         );
 
         try {
-            return DB::transaction(function () use ($user, $clientId, $clientPhone, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId, $clientRequestId) {
+            return DB::transaction(function () use ($user, $clientId, $clientPhone, $clientEmail, $clientName, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId, $clientRequestId) {
                 $order = Order::create([
                     'client_id' => $clientId,
                     'designer_id' => $user->id,
                     'measurement_id' => $measurementId,
                     'client_phone' => $clientPhone,
-                    'client_name' => $input['clientName'] ?? null,
+                    'client_email' => $clientEmail,
+                    'client_name' => $clientName,
                     'is_internal' => true,
                     'blueprint' => $blueprint,
                     'status' => OrderStatus::Confirmed->value,
