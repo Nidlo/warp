@@ -100,7 +100,14 @@ class OrderService
         }
 
         $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit) {
-            $order->update(['status' => $to]);
+            $updates = ['status' => $to];
+            // Stamp the designer-complete moment. Drives onTimeRate
+            // (ready_at vs deadline) and lets stats credit the designer
+            // for finishing the work even before the client confirms.
+            if ($to === OrderStatus::Ready && $order->ready_at === null) {
+                $updates['ready_at'] = now();
+            }
+            $order->update($updates);
 
             $order->updates()->create([
                 'from_status' => $from,

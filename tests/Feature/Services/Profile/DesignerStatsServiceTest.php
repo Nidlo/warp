@@ -79,28 +79,30 @@ it('excludes terminal states from activeOrders', function () {
     expect($this->service->forUser($this->designer->id)->activeOrders)->toBe(4);
 });
 
-it('computes onTimeRate from delivered_at vs deadline', function () {
-    // 2 on-time (delivered before or exactly on deadline)
+it('computes onTimeRate from ready_at vs deadline (designer punctuality, not client confirmation)', function () {
+    // 2 on-time (designer hit ready before or exactly on deadline)
     Order::factory()->create([
         'designer_id' => $this->designer->id,
         'client_id' => $this->client->id,
         'status' => OrderStatus::Delivered->value,
-        'delivered_at' => now()->subDays(2),
-        'deadline' => now()->subDay(),
-    ]);
-    Order::factory()->create([
-        'designer_id' => $this->designer->id,
-        'client_id' => $this->client->id,
-        'status' => OrderStatus::Delivered->value,
+        'ready_at' => now()->subDays(2),
         'delivered_at' => now()->subDay(),
         'deadline' => now()->subDay(),
     ]);
-    // 1 late (delivered after deadline)
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Ready->value,
+        'ready_at' => now()->subDay(),
+        'deadline' => now()->subDay(),
+    ]);
+    // 1 late (designer missed their own deadline at ready_at)
     Order::factory()->create([
         'designer_id' => $this->designer->id,
         'client_id' => $this->client->id,
         'status' => OrderStatus::Delivered->value,
-        'delivered_at' => now(),
+        'ready_at' => now(),
+        'delivered_at' => now()->addDay(),
         'deadline' => now()->subDays(2),
     ]);
 
