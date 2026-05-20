@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Order\OrderNotificationService;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ final readonly class CreateInternalOrder
     ) {}
 
     /**
-     * @param  array{input: array{garmentType: string, clientId?: string, clientPhone?: string, clientName?: string, budgetMin: int, budgetMax: int, deadline: string, deadlineStart?: string, notes?: string, fabricTypes?: string[], additionalDetails?: string[], description?: string, referenceImages?: string[], measurementId?: string, blueprint?: array}}  $args
+     * @param  array{input: array{garmentType: string, clientId?: string, clientPhone?: string, clientName?: string, budgetMin: int, budgetMax: int, deadline: string, deadlineStart?: string, notes?: string, fabricTypes?: string[], additionalDetails?: string[], description?: string, referenceImages?: string[], measurementId?: string, blueprint?: array, clientRequestId?: string}}  $args
      */
     public function __invoke(mixed $root, array $args): Order
     {
@@ -36,6 +37,23 @@ final readonly class CreateInternalOrder
             throw ValidationException::withMessages([
                 'authorization' => ['Only designers can create internal orders.'],
             ]);
+        }
+
+        // Idempotency: if the client supplied a request id and we already
+        // persisted an order for this designer with that id, return it
+        // verbatim. Covers the 419/CSRF retryLink path + the mobile
+        // double-tap path, both of which used to silently duplicate orders.
+        $clientRequestId = ! empty($input['clientRequestId'])
+            ? (string) $input['clientRequestId']
+            : null;
+        if ($clientRequestId !== null) {
+            $existing = Order::query()
+                ->where('designer_id', $user->id)
+                ->where('client_request_id', $clientRequestId)
+                ->first();
+            if ($existing !== null) {
+                return $existing;
+            }
         }
 
         // Resolve client: by explicit ID, by phone lookup, or external
@@ -125,37 +143,65 @@ final readonly class CreateInternalOrder
             ['client_id' => $clientId, 'client_phone' => $clientPhone],
         );
 
-        return DB::transaction(function () use ($user, $clientId, $clientPhone, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId) {
-            $order = Order::create([
-                'client_id' => $clientId,
-                'designer_id' => $user->id,
-                'measurement_id' => $measurementId,
-                'client_phone' => $clientPhone,
-                'client_name' => $input['clientName'] ?? null,
-                'is_internal' => true,
-                'blueprint' => $blueprint,
-                'status' => OrderStatus::Confirmed->value,
-                'confirmed_price' => $budgetMax,
-                'budget_min' => $budgetMin,
-                'budget_max' => $budgetMax,
-                'deadline' => $deadline,
-                'deadline_start' => $deadlineStart,
-                'is_rush' => $isRush,
-                'notes' => $input['notes'] ?? null,
-            ]);
+        try {
+            return DB::transaction(function () use ($user, $clientId, $clientPhone, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId, $clientRequestId) {
+                $order = Order::create([
+                    'client_id' => $clientId,
+                    'designer_id' => $user->id,
+                    'measurement_id' => $measurementId,
+                    'client_phone' => $clientPhone,
+                    'client_name' => $input['clientName'] ?? null,
+                    'is_internal' => true,
+                    'blueprint' => $blueprint,
+                    'status' => OrderStatus::Confirmed->value,
+                    'confirmed_price' => $budgetMax,
+                    'budget_min' => $budgetMin,
+                    'budget_max' => $budgetMax,
+                    'deadline' => $deadline,
+                    'deadline_start' => $deadlineStart,
+                    'is_rush' => $isRush,
+                    'notes' => $input['notes'] ?? null,
+                    'client_request_id' => $clientRequestId,
+                ]);
 
-            // Create initial audit trail entry
-            $order->updates()->create([
-                'from_status' => OrderStatus::Pending,
-                'to_status' => OrderStatus::Confirmed,
-                'notes' => 'Internal order created by designer.',
-                'updated_by' => $user->id,
-            ]);
+                // Create initial audit trail entry
+                $order->updates()->create([
+                    'from_status' => OrderStatus::Pending,
+                    'to_status' => OrderStatus::Confirmed,
+                    'notes' => 'Internal order created by designer.',
+                    'updated_by' => $user->id,
+                ]);
 
-            // Send SMS notification if client phone is set
-            $this->notifications->notifyOrderCreated($order);
+                // Send SMS notification if client phone is set
+                $this->notifications->notifyOrderCreated($order);
 
-            return $order;
-        });
+                return $order;
+            });
+        } catch (QueryException $e) {
+            // Concurrent same-id retry: the lookup above missed because the
+            // sibling request hadn't committed yet, but the unique index
+            // (designer_id, client_request_id) caught us on insert. Return
+            // the now-committed sibling instead of leaking a 500.
+            if ($clientRequestId !== null && $this->isUniqueViolation($e)) {
+                $existing = Order::query()
+                    ->where('designer_id', $user->id)
+                    ->where('client_request_id', $clientRequestId)
+                    ->first();
+                if ($existing !== null) {
+                    return $existing;
+                }
+            }
+            throw $e;
+        }
+    }
+
+    private function isUniqueViolation(QueryException $e): bool
+    {
+        // 23505 is the Postgres SQLSTATE for unique_violation; '23000' is
+        // MySQL's generic integrity-constraint state. Match both so the
+        // dedupe path works in every environment we run tests in.
+        $code = (string) $e->getCode();
+
+        return $code === '23505' || $code === '23000';
     }
 }

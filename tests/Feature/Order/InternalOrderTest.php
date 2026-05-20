@@ -364,3 +364,91 @@ it('requires authentication for creating internal orders', function () use ($int
     $response->assertOk();
     expect($response->json('errors'))->not->toBeNull();
 });
+
+// --- Idempotency: clientRequestId dedup ---
+
+it('returns the same order when the same clientRequestId is replayed by the same designer', function () use ($internalOrderMutation) {
+    // Why this matters: the frontend retryLink re-fires mutations on 419
+    // CSRF failures, and mobile users can double-tap submit before React
+    // disables the button. Without dedup the backend used to silently
+    // create duplicate orders - exactly the "happened a couple of times
+    // for other clients" the designer reported.
+    $designer = createDesignerUser();
+    $requestId = '11111111-2222-3333-4444-555555555555';
+
+    $payload = [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'kaba_and_slit',
+                'budgetMin' => 30000,
+                'budgetMax' => 35000,
+                'deadline' => now()->addDays(14)->toIso8601String(),
+                'clientRequestId' => $requestId,
+            ],
+        ],
+    ];
+
+    $first = $this->actingAs($designer, 'sanctum')->postJson('/graphql', $payload);
+    $second = $this->actingAs($designer, 'sanctum')->postJson('/graphql', $payload);
+
+    $first->assertOk()->assertJsonMissingPath('errors');
+    $second->assertOk()->assertJsonMissingPath('errors');
+
+    $firstId = $first->json('data.createInternalOrder.id');
+    $secondId = $second->json('data.createInternalOrder.id');
+
+    expect($firstId)->toBe($secondId);
+    expect(Order::query()->where('designer_id', $designer->id)->count())->toBe(1);
+});
+
+it('lets a different designer reuse the same clientRequestId without colliding', function () use ($internalOrderMutation) {
+    // The unique index is scoped to (designer_id, client_request_id) so two
+    // independent designers can each mint their own UUIDs (or coincidentally
+    // the same one) without affecting each other.
+    $designerA = createDesignerUser();
+    $designerB = createDesignerUser();
+    $requestId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+    $payload = [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'suit',
+                'budgetMin' => 40000,
+                'budgetMax' => 50000,
+                'deadline' => now()->addDays(10)->toIso8601String(),
+                'clientRequestId' => $requestId,
+            ],
+        ],
+    ];
+
+    $a = $this->actingAs($designerA, 'sanctum')->postJson('/graphql', $payload);
+    $b = $this->actingAs($designerB, 'sanctum')->postJson('/graphql', $payload);
+
+    $a->assertOk()->assertJsonMissingPath('errors');
+    $b->assertOk()->assertJsonMissingPath('errors');
+
+    expect($a->json('data.createInternalOrder.id'))
+        ->not->toBe($b->json('data.createInternalOrder.id'));
+    expect(Order::query()->count())->toBe(2);
+});
+
+it('still creates an order when no clientRequestId is supplied (back-compat)', function () use ($internalOrderMutation) {
+    $designer = createDesignerUser();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $internalOrderMutation,
+        'variables' => [
+            'input' => [
+                'garmentType' => 'dress',
+                'budgetMin' => 15000,
+                'budgetMax' => 18000,
+                'deadline' => now()->addDays(7)->toIso8601String(),
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.createInternalOrder.id'))->not->toBeNull();
+});
