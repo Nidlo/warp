@@ -49,11 +49,18 @@ type DesignerProfile {
     pricingMax: Int @rename(attribute: "pricing_max")
     portfolioImages: JSON @rename(attribute: "portfolio_images")
     equipment: JSON
-    ratingAvg: Float! @rename(attribute: "rating_avg")
-    totalReviews: Int! @rename(attribute: "total_reviews")
-    ordersCompleted: Int! @rename(attribute: "orders_completed")
-    onTimeRate: Float! @rename(attribute: "on_time_rate")
-    responseTimeAvg: Int @rename(attribute: "response_time_avg")
+    "Live average rating, computed from this designer's reviews (not a stored column)."
+    ratingAvg: Float! @method(name: "computeRatingAvg")
+    "Live count of this designer's reviews."
+    totalReviews: Int! @method(name: "computeTotalReviews")
+    "Count of orders in `delivered` status for this designer."
+    ordersCompleted: Int! @method(name: "computeOrdersCompleted")
+    "Count of orders in the active pipeline (not delivered / cancelled / declined)."
+    activeOrders: Int! @method(name: "computeActiveOrders")
+    "Fraction (0.0-1.0) of delivered orders where delivered_at <= deadline."
+    onTimeRate: Float! @method(name: "computeOnTimeRate")
+    "Average minutes between a client's first message and this designer's first reply, across conversations. Null when there's nothing measurable yet."
+    responseTimeAvg: Int @method(name: "computeResponseTimeAvg")
     isAcceptingOrders: Boolean! @rename(attribute: "is_accepting_orders")
     "Public studio / workshop name shown on the designer's profile. Distinct from the user's personal name."
     workshopName: String @rename(attribute: "workshop_name")

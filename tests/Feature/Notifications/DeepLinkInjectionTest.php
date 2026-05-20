@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Event;
 uses(RefreshDatabase::class);
 
 /**
- * BE-NIDLO-NOTIF — deep-link URL injection across SMS + email.
+ * BE-NIDLO-NOTIF: deep-link URL injection across SMS + email.
  *
  * Confirms: the URL plumbing is sound across both delivery channels, so
  * a designer/client SMS or email always points the recipient at the
@@ -22,7 +22,7 @@ uses(RefreshDatabase::class);
  * leaving them with nothing actionable.
  *
  * The in-app notification feed keeps the RELATIVE path on the DB row
- * (frontend handles those fine) — absolutization only happens at the
+ * (frontend handles those fine). Absolutization only happens at the
  * outbound-channel boundary.
  */
 beforeEach(function () {
@@ -71,12 +71,12 @@ it('builds an SMS body that contains the absolute deep-link URL', function () {
 it('omits the URL line cleanly when actionUrl is null (OTP-style messages)', function () {
     $sms = NotificationService::composeSmsMessage('Your code', '123456', null);
 
-    expect($sms)->toBe('Nidlo: Your code — 123456')
+    expect($sms)->toBe('Nidlo: Your code: 123456')
         ->and($sms)->not->toContain('View:');
 });
 
 it('preserves the URL when title+body would otherwise exceed 160 chars', function () {
-    // 200-char body — must be truncated, but the URL line must survive.
+    // 200-char body, must be truncated, but the URL line must survive.
     $longBody = str_repeat('the order is ready and waiting for review. ', 5);
     $url = 'https://nidlo.test/orders/0190abcd-3f4e-7000-a000-1234567890ab';
 
