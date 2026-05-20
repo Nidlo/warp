@@ -144,7 +144,14 @@ it('calculates maximum score for a fully complete profile', function () {
             ['url' => 'b.jpg', 'thumbnail_url' => 'bt.jpg', 'order' => 1],
             ['url' => 'c.jpg', 'thumbnail_url' => 'ct.jpg', 'order' => 2],
         ],
-        'orders_completed' => 5,
+    ]);
+    // Completeness now sources orders from the live orders table (the
+    // legacy denorm column was never updated). Seed a real delivered
+    // order so the +10 bonus actually fires.
+    \App\Models\Order::factory()->create([
+        'designer_id' => $user->id,
+        'client_id' => \App\Models\User::factory()->client()->create()->id,
+        'status' => \App\Enums\OrderStatus::Delivered->value,
     ]);
 
     // avatar(10) + bio(15) + portfolio(25) + specializations(15) + pricing(15) + city(10) + orders(10) = 100
