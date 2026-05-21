@@ -162,3 +162,80 @@ it('reuses the verification document when the same file is sent twice for the sa
     expect($second->id)->toBe($first->id);
     expect(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1);
 });
+
+it('releases the previous pending verification doc when a different file is uploaded for the same type', function () {
+    $user = User::factory()->client()->create();
+
+    $uploadCount = 0;
+    $deletedIds = [];
+    $imageKit = Mockery::mock(ImageKitService::class);
+    $imageKit->shouldReceive('upload')->andReturnUsing(function () use (&$uploadCount) {
+        $uploadCount++;
+
+        return [
+            'url' => "https://ik.test/verification/doc-{$uploadCount}.png",
+            'thumbnail_url' => "https://ik.test/verification/doc-{$uploadCount}.png?thumb",
+            'public_id' => "doc-{$uploadCount}",
+            'tags' => [],
+        ];
+    });
+    $imageKit->shouldReceive('delete')->andReturnUsing(function (string $publicId) use (&$deletedIds) {
+        $deletedIds[] = $publicId;
+
+        return true;
+    });
+    app()->instance(ImageKitService::class, $imageKit);
+
+    $resolver = app(\App\GraphQL\Mutations\UploadVerificationDocument::class);
+    $this->actingAs($user, 'sanctum');
+
+    // First upload - regular pending submission.
+    $first = $resolver(null, [
+        'file' => dedupImage('original-doc'),
+        'type' => DocumentType::NationalId->value,
+    ]);
+    // User uploads a DIFFERENT file for the same type. The old pending
+    // row + its ImageKit asset must be released so the reviewer sees
+    // only the current submission.
+    $second = $resolver(null, [
+        'file' => dedupImage('replacement-doc'),
+        'type' => DocumentType::NationalId->value,
+    ]);
+
+    expect($uploadCount)->toBe(2);
+    expect($deletedIds)->toBe(['doc-1']);
+    expect(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1);
+    expect($second->id)->not->toBe($first->id);
+});
+
+it('leaves approved verification docs untouched and creates a new pending row alongside', function () {
+    $user = User::factory()->client()->create();
+    $approved = VerificationDocument::create([
+        'user_id' => $user->id,
+        'type' => DocumentType::NationalId,
+        'document_url' => 'https://ik.test/verification/approved.png',
+        'document_public_id' => 'approved-doc',
+        'document_file_hash' => hash('sha256', 'historical-bytes'),
+        'status' => \App\Enums\DocumentStatus::Approved,
+    ]);
+
+    $imageKit = Mockery::mock(ImageKitService::class);
+    $imageKit->shouldReceive('upload')->andReturn([
+        'url' => 'https://ik.test/verification/new.png',
+        'thumbnail_url' => 'https://ik.test/verification/new.png?thumb',
+        'public_id' => 'new-doc',
+        'tags' => [],
+    ]);
+    $imageKit->shouldNotReceive('delete');
+    app()->instance(ImageKitService::class, $imageKit);
+
+    $resolver = app(\App\GraphQL\Mutations\UploadVerificationDocument::class);
+    $this->actingAs($user, 'sanctum');
+    $resolver(null, [
+        'file' => dedupImage('fresh-attempt'),
+        'type' => DocumentType::NationalId->value,
+    ]);
+
+    expect(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(2);
+    expect($approved->fresh())->not->toBeNull();
+});
