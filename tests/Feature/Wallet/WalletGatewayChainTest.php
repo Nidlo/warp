@@ -201,17 +201,19 @@ it('MoolreService::validateAccount hits the real Moolre endpoint and parses the 
     //   MOOLRE_SECRET_KEY=<real-sandbox-key>
     //   MOOLRE_ACCOUNT_NUMBER=10800606069738
     //   MOOLRE_BASE_URL=https://api.moolre.com
-    // Heuristic: real Moolre keys are JWTs (~150+ chars). Anything
-    // under 32 chars is a placeholder (`test_*`, `xxx`, empty, etc.)
-    // and we skip rather than firing a junk auth attempt at Moolre.
-    $secret = (string) config('moolre.secret_key', '');
+    // Heuristic: real Moolre JWT keys are ~150+ chars. Anything under
+    // 32 chars is a placeholder (`test_*`, `xxx`, empty, etc.) and we
+    // skip rather than firing a junk auth attempt at Moolre.
+    // /validate authenticates via public_key (X-API-PUBKEY), so that's
+    // the credential we need set for this test to fire.
+    $publicKey = (string) config('moolre.public_key', '');
     $accountNumber = (string) config('moolre.account_number', '');
     $isPlaceholder = fn (string $v): bool => $v === ''
         || strlen($v) < 32
         || str_starts_with($v, 'test_');
 
-    if ($isPlaceholder($secret) || $isPlaceholder($accountNumber) && strlen($accountNumber) < 8) {
-        $this->markTestSkipped('Real Moolre creds not configured in .env.testing - skipping live integration check. Set MOOLRE_SECRET_KEY + MOOLRE_ACCOUNT_NUMBER in .env.testing to run this.');
+    if ($isPlaceholder($publicKey) || strlen($accountNumber) < 8) {
+        $this->markTestSkipped('Real Moolre creds not configured in .env.testing - skipping live integration check. Set MOOLRE_PUBLIC_KEY + MOOLRE_ACCOUNT_NUMBER in .env.testing to run this.');
     }
 
     $this->app->forgetInstance(MoolreService::class);

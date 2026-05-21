@@ -236,7 +236,11 @@ class MoolreService implements PaymentGateway
                 'accountnumber' => $this->accountNumber,
             ];
 
-            $response = Http::withHeaders($this->secretHeaders())
+            // Public-key auth: /validate is a read-only name lookup, so
+            // it belongs on the same X-API-PUBKEY surface that checkStatus
+            // and generatePaymentLink use. The secret key is reserved for
+            // money-moving endpoints (/transact/transfer).
+            $response = Http::withHeaders($this->publicHeaders())
                 ->timeout(15)
                 ->post("{$this->baseUrl}/open/transact/validate", $payload);
 
