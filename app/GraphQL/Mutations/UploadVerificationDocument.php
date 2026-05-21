@@ -11,6 +11,7 @@ use App\Services\Media\ImageKitService;
 use App\Services\Media\MediaValidator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 final readonly class UploadVerificationDocument
@@ -52,15 +53,36 @@ final readonly class UploadVerificationDocument
             return $existing;
         }
 
+        // Replace-cleanup: a user re-uploading for a type that already
+        // has a pending/rejected row means the old attempt is obsolete.
+        // Drop the row AND release its ImageKit asset; without this the
+        // reviewer queue grows duplicates and the asset leaks. Approved
+        // rows are the audit trail, so they stay - the new upload sits
+        // alongside as a fresh pending submission.
+        $obsolete = VerificationDocument::query()
+            ->where('user_id', $user->id)
+            ->where('type', $type)
+            ->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Rejected])
+            ->get();
+
         $result = $this->imageKitService->upload($args['file'], 'verification');
 
-        return VerificationDocument::create([
-            'user_id' => $user->id,
-            'type' => $type,
-            'document_url' => $result['url'],
-            'document_public_id' => $result['public_id'],
-            'document_file_hash' => $hash,
-            'status' => DocumentStatus::Pending,
-        ]);
+        return DB::transaction(function () use ($user, $type, $hash, $result, $obsolete) {
+            foreach ($obsolete as $stale) {
+                if ($stale->document_public_id) {
+                    $this->imageKitService->delete($stale->document_public_id);
+                }
+                $stale->delete();
+            }
+
+            return VerificationDocument::create([
+                'user_id' => $user->id,
+                'type' => $type,
+                'document_url' => $result['url'],
+                'document_public_id' => $result['public_id'],
+                'document_file_hash' => $hash,
+                'status' => DocumentStatus::Pending,
+            ]);
+        });
     }
 }
