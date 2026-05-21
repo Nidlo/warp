@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\DraftParty;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -51,5 +52,17 @@ class BlueprintDraftRevision extends Model
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'author_id');
+    }
+
+    // String projection so Lighthouse can serialise the backed enum
+    // via the schema field BlueprintDraftRevisionType.authorRole.
+    protected function authorRoleValue(): Attribute
+    {
+        return Attribute::get(function (): string {
+            /** @var DraftParty $role */
+            $role = $this->author_role;
+
+            return $role->value;
+        });
     }
 }
