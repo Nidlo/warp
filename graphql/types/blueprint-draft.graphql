@@ -1,15 +1,15 @@
 type BlueprintDraftType {
     id: ID!
     initiatorId: ID! @rename(attribute: "initiator_id")
-    initiatorRole: String! @rename(attribute: "initiator_role")
+    initiatorRole: String! @rename(attribute: "initiator_role_value")
     clientId: ID! @rename(attribute: "client_id")
     designerId: ID! @rename(attribute: "designer_id")
     blueprint: JSON!
     budgetMin: Int @rename(attribute: "budget_min")
     budgetMax: Int @rename(attribute: "budget_max")
     proposedDeadline: Date @rename(attribute: "proposed_deadline")
-    status: String!
-    currentTurn: String! @rename(attribute: "current_turn")
+    status: String! @rename(attribute: "status_value")
+    currentTurn: String! @rename(attribute: "current_turn_value")
     convertedOrderId: ID @rename(attribute: "converted_order_id")
     pausedFromOrderId: ID @rename(attribute: "paused_from_order_id")
     createdAt: DateTime! @rename(attribute: "created_at")
@@ -25,7 +25,7 @@ type BlueprintDraftType {
 type BlueprintDraftRevisionType {
     id: ID!
     authorId: ID! @rename(attribute: "author_id")
-    authorRole: String! @rename(attribute: "author_role")
+    authorRole: String! @rename(attribute: "author_role_value")
     blueprint: JSON!
     budgetMin: Int @rename(attribute: "budget_min")
     budgetMax: Int @rename(attribute: "budget_max")
