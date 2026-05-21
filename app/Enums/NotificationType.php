@@ -18,18 +18,19 @@ enum NotificationType: string
     case VerificationRejected = 'verification_rejected';
     case WalletSetupRequired = 'wallet_setup_required';
     case DisputeResolved = 'dispute_resolved';
+    case ReviewReminder = 'review_reminder';
 
     /**
      * Default channels for this notification type.
      *
-     * BE-NIDLO-NOTIF-09 — rebalanced for Resend rollout. Email is on
+     * BE-NIDLO-NOTIF-09: rebalanced for Resend rollout. Email is on
      * by default for the operationally important types (orders,
      * payments, payouts, verification, disputes) since a logged-out
      * user checking their email expects to see them. SMS is reserved
      * for the highest-stakes monetary events (payment received,
      * payout processed) where the user wants the multi-channel
      * confirmation even if their phone is dead. Messages stay
-     * push-only — too chatty for email/SMS.
+     * push-only, too chatty for email/SMS.
      *
      * @return array<string>
      */
@@ -58,6 +59,7 @@ enum NotificationType: string
             self::VerificationRejected => 'Verification Update',
             self::WalletSetupRequired => 'Wallet Setup Required',
             self::DisputeResolved => 'Dispute Resolved',
+            self::ReviewReminder => 'Share your review',
         };
     }
 
@@ -74,6 +76,7 @@ enum NotificationType: string
             self::VerificationRejected => 'shield-alert',
             self::WalletSetupRequired => 'wallet',
             self::DisputeResolved => 'gavel',
+            self::ReviewReminder => 'star',
         };
     }
 }

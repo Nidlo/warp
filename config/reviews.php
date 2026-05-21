@@ -28,4 +28,24 @@ return [
     */
     'submission_window_days' => (int) env('REVIEW_SUBMISSION_WINDOW_DAYS', 30),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Review-reminder cadence
+    |--------------------------------------------------------------------------
+    | The reviews:remind-unreviewed daily command nudges clients whose
+    | delivered orders are still unreviewed. Bounded so we never spam:
+    |  - delay_hours: wait this long after delivered_at before the FIRST
+    |    reminder (the client just got their garment - give them a beat)
+    |  - interval_hours: don't re-remind for the same order until this
+    |    much time has passed since the previous reminder
+    |  - max_attempts: stop after this many total reminders per order;
+    |    silence is the implicit "no thanks"
+    |
+    | The eligibility window itself is the submission_window_days above -
+    | a closed window cannot accept a review anyway.
+    */
+    'reminder_delay_hours' => (int) env('REVIEW_REMINDER_DELAY_HOURS', 24),
+    'reminder_interval_hours' => (int) env('REVIEW_REMINDER_INTERVAL_HOURS', 72),
+    'reminder_max_attempts' => (int) env('REVIEW_REMINDER_MAX_ATTEMPTS', 3),
+
 ];
