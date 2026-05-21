@@ -241,7 +241,7 @@ parameters:
 			path: app/GraphQL/Mutations/UpdateAvatar.php
 
 		-
-			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			message: '#^Offset ''dispute_resolved''\|''external_payment\xe2\x80\xa6''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''review_reminder''\|''verification\xe2\x80\xa6''\|''wallet_setup\xe2\x80\xa6'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 2
 			path: app/GraphQL/Mutations/UpdateNotificationPreferences.php
@@ -307,7 +307,7 @@ parameters:
 			path: app/GraphQL/Queries/Designers.php
 
 		-
-			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			message: '#^Offset ''dispute_resolved''\|''external_payment\xe2\x80\xa6''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''review_reminder''\|''verification\xe2\x80\xa6''\|''wallet_setup\xe2\x80\xa6'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 2
 			path: app/GraphQL/Queries/MyNotificationPreferences.php
@@ -463,7 +463,7 @@ parameters:
 			path: app/Models/Payout.php
 
 		-
-			message: '#^Offset ''dispute_resolved''\|''external_payment…''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''verification…''\|''wallet_setup…'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			message: '#^Offset ''dispute_resolved''\|''external_payment\xe2\x80\xa6''\|''message_received''\|''order_created''\|''order_status_changed''\|''payment_confirmed''\|''payment_received''\|''payout_processed''\|''review_received''\|''review_reminder''\|''verification\xe2\x80\xa6''\|''wallet_setup\xe2\x80\xa6'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 1
 			path: app/Models/User.php
