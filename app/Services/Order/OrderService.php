@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Order;
 
+use App\Enums\BlueprintDraftStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
+use App\Models\BlueprintDraft;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\Blueprint\BlueprintDraftService;
 use App\Services\Media\ImageKitService;
 use App\Services\Payment\PaymentService;
 use GraphQL\Error\Error;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -34,18 +38,20 @@ class OrderService
      */
     private const ALLOWED_TRANSITIONS = [
         'pending' => [OrderStatus::Confirmed, OrderStatus::Declined, OrderStatus::Cancelled],
-        'confirmed' => [OrderStatus::FabricReady, OrderStatus::Cancelled],
-        'fabric_ready' => [OrderStatus::Cutting, OrderStatus::Cancelled],
+        'confirmed' => [OrderStatus::FabricReady, OrderStatus::Cancelled, OrderStatus::Paused],
+        'fabric_ready' => [OrderStatus::Cutting, OrderStatus::Cancelled, OrderStatus::Paused],
         'cutting' => [OrderStatus::Sewing, OrderStatus::Cancelled],
         'sewing' => [OrderStatus::Finishing, OrderStatus::Cancelled],
         'finishing' => [OrderStatus::Ready, OrderStatus::Cancelled],
         'ready' => [OrderStatus::Delivered, OrderStatus::Cancelled],
+        'paused' => [OrderStatus::Confirmed, OrderStatus::Cancelled],
     ];
 
     public function __construct(
         private readonly ImageKitService $imageKit,
         private readonly OrderNotificationService $notifications,
         private readonly PaymentService $paymentService,
+        private readonly BlueprintDraftService $draftService,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -280,6 +286,136 @@ class OrderService
         }
 
         return $order;
+    }
+
+    /**
+     * Either party pauses an active order to renegotiate. The order
+     * status flips to Paused and a BlueprintDraft is created so the
+     * two sides can edit blueprint / budget / deadline in the
+     * familiar drafts surface before resuming. Same order ID stays;
+     * deposits + payments + materials + messages all remain linked
+     * because resume folds the draft BACK into this same order.
+     *
+     * @throws ValidationException
+     */
+    public function pause(Order $order, User $actor, string $reason): BlueprintDraft
+    {
+        $this->assertParticipant($order, $actor);
+
+        /** @var OrderStatus $status */
+        $status = $order->status;
+
+        if (! $status->isPausable()) {
+            throw ValidationException::withMessages([
+                'orderId' => ["This order is at the {$status->value} stage and can no longer be paused. Use cancel instead."],
+            ]);
+        }
+
+        $trimmedReason = trim($reason);
+        if ($trimmedReason === '') {
+            throw ValidationException::withMessages([
+                'reason' => ['A reason is required when pausing an order.'],
+            ]);
+        }
+
+        $previousStatus = $status;
+
+        return DB::transaction(function () use ($order, $actor, $previousStatus, $trimmedReason): BlueprintDraft {
+            $draft = $this->draftService->createForPausedOrder($order, $actor, $trimmedReason);
+
+            $order->update(['status' => OrderStatus::Paused]);
+
+            $order->updates()->create([
+                'from_status' => $previousStatus,
+                'to_status' => OrderStatus::Paused,
+                'notes' => $trimmedReason,
+                'updated_by' => $actor->id,
+            ]);
+
+            return $draft;
+        });
+    }
+
+    /**
+     * Bring a paused order back to Confirmed with a fresh deadline.
+     * The active paused-from draft is folded back in and marked
+     * Converted (its converted_order_id points at this same order).
+     * Optional overrides let the caller apply any blueprint / budget
+     * edits the parties may have made while the order was paused.
+     *
+     * @param  array<string, mixed>|null  $blueprint
+     *
+     * @throws ValidationException
+     */
+    public function resume(
+        Order $order,
+        User $actor,
+        string $newDeadline,
+        ?array $blueprint = null,
+        ?int $budgetMin = null,
+        ?int $budgetMax = null,
+        ?string $note = null,
+    ): Order {
+        $this->assertParticipant($order, $actor);
+        $this->assertStatus($order, OrderStatus::Paused);
+
+        try {
+            $deadline = Carbon::parse($newDeadline);
+        } catch (\Throwable) {
+            throw ValidationException::withMessages([
+                'deadline' => ['The new deadline is not a valid date.'],
+            ]);
+        }
+
+        if ($deadline->isPast()) {
+            throw ValidationException::withMessages([
+                'deadline' => ['The new deadline must be in the future.'],
+            ]);
+        }
+
+        // Active paused-from draft. There should only ever be one in
+        // flight (the pause path is single-shot); if a stale draft
+        // somehow lingers we still pick the most recent one.
+        $draft = BlueprintDraft::query()
+            ->where('paused_from_order_id', $order->id)
+            ->where('status', '!=', BlueprintDraftStatus::Converted->value)
+            ->latest()
+            ->first();
+
+        return DB::transaction(function () use ($order, $actor, $deadline, $blueprint, $budgetMin, $budgetMax, $note, $draft): Order {
+            $updates = [
+                'status' => OrderStatus::Confirmed,
+                'deadline' => $deadline,
+            ];
+
+            if ($blueprint !== null) {
+                $updates['blueprint'] = $blueprint;
+            }
+            if ($budgetMin !== null) {
+                $updates['budget_min'] = $budgetMin;
+            }
+            if ($budgetMax !== null) {
+                $updates['budget_max'] = $budgetMax;
+            }
+
+            $order->update($updates);
+
+            $order->updates()->create([
+                'from_status' => OrderStatus::Paused,
+                'to_status' => OrderStatus::Confirmed,
+                'notes' => $note,
+                'updated_by' => $actor->id,
+            ]);
+
+            if ($draft !== null) {
+                $draft->update([
+                    'status' => BlueprintDraftStatus::Converted,
+                    'converted_order_id' => $order->id,
+                ]);
+            }
+
+            return $order->refresh();
+        });
     }
 
     /**

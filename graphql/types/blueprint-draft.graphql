@@ -11,12 +11,14 @@ type BlueprintDraftType {
     status: String!
     currentTurn: String! @rename(attribute: "current_turn")
     convertedOrderId: ID @rename(attribute: "converted_order_id")
+    pausedFromOrderId: ID @rename(attribute: "paused_from_order_id")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     client: User @belongsTo(relation: "client")
     designer: User @belongsTo(relation: "designer")
     initiator: User @belongsTo(relation: "initiator")
     convertedOrder: OrderType @belongsTo(relation: "convertedOrder")
+    pausedFromOrder: OrderType @belongsTo(relation: "pausedFromOrder")
     revisions: [BlueprintDraftRevisionType!]! @hasMany(relation: "revisions")
 }
 
@@ -41,7 +43,8 @@ input CreateBlueprintDraftInput {
     blueprint: JSON!
     budgetMin: Int
     budgetMax: Int
-    proposedDeadline: Date
+    "ISO 8601 date string (Y-m-d). Mirrors CreateOrderInput.deadline, kept as raw String so the service signature stays ?string instead of receiving a Carbon."
+    proposedDeadline: String
     message: String
 }
 
@@ -50,6 +53,7 @@ input ReviseBlueprintDraftInput {
     blueprint: JSON!
     budgetMin: Int
     budgetMax: Int
-    proposedDeadline: Date
+    "ISO 8601 date string (Y-m-d). Same shape as CreateBlueprintDraftInput.proposedDeadline."
+    proposedDeadline: String
     message: String
 }
