@@ -10,4 +10,9 @@ extend type Query {
     "Get the rating breakdown for a designer."
     ratingBreakdown(designerId: ID!): RatingBreakdown!
         @field(resolver: "App\\GraphQL\\Queries\\RatingBreakdown")
+
+    "Delivered orders the authenticated client still needs to review. Drives the in-app review-nudge popup."
+    pendingReviews: [OrderType!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\PendingReviews")
 }

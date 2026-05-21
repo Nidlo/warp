@@ -94,3 +94,12 @@ Schedule::command('measurements:purge-soft-deleted')
     ->dailyAt('04:45')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/measurements-purge.log'));
+
+// Daily nudge for clients sitting on delivered-but-unreviewed orders.
+// Bounded by config(reviews.reminder_*): first send 24h after delivery,
+// then every 72h, capped at 3 per order. 09:00 local so the notification
+// lands during waking hours, not in a 4am quiet-hours buffer.
+Schedule::command('reviews:remind-unreviewed')
+    ->dailyAt('09:00')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/review-reminders.log'));
