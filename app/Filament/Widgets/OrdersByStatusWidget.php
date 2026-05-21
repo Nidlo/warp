@@ -10,7 +10,7 @@ use Filament\Widgets\ChartWidget;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-02 — Donut chart of orders by status. Every OrderStatus
+ * AD-NIDLO-DASHBOARD-02: Donut chart of orders by status. Every OrderStatus
  * case appears with its current count so empty states are visible (zero-buckets
  * still render with grey tint), not silently missing.
  */
@@ -70,6 +70,7 @@ class OrdersByStatusWidget extends ChartWidget
             OrderStatus::Delivered => 'Delivered',
             OrderStatus::Cancelled => 'Cancelled',
             OrderStatus::Declined => 'Declined',
+            OrderStatus::Paused => 'Paused',
         };
     }
 
@@ -86,6 +87,7 @@ class OrdersByStatusWidget extends ChartWidget
             OrderStatus::Delivered => '#22c55e',
             OrderStatus::Cancelled => '#ef4444',
             OrderStatus::Declined => '#dc2626',
+            OrderStatus::Paused => '#64748b',
         };
     }
 }

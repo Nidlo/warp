@@ -41,6 +41,16 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\CancelOrder")
 
+    "Either party parks an active order back into a Blueprint Draft so the parties can renegotiate before resuming. Only valid at confirmed or fabric_ready status."
+    pauseOrder(orderId: ID!, reason: String!): BlueprintDraftType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\PauseOrder")
+
+    "Lift a paused order back to Confirmed with a fresh deadline. Optional blueprint / budget overrides apply any changes the parties made on the draft."
+    resumeOrder(input: ResumeOrderInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ResumeOrder")
+
     "Client confirms delivery of a ready order."
     confirmDelivery(orderId: ID!): OrderType!
         @guard

@@ -8,6 +8,7 @@ use App\Enums\MomoNetwork;
 use App\Enums\WalletType;
 use App\Models\User;
 use App\Models\WalletAccount;
+use App\Services\Payment\MoolreService;
 use App\Services\Payment\PayoutService;
 use App\Services\Payment\PaystackService;
 use Illuminate\Support\Facades\DB;
@@ -18,39 +19,71 @@ use Illuminate\Validation\ValidationException;
 class WalletService
 {
     public function __construct(
+        private readonly MoolreService $moolre,
         private readonly PaystackService $paystack,
         private readonly PayoutService $payoutService,
     ) {}
 
     /**
-     * Resolve a MoMo account name via Paystack's Bank Resolve API.
+     * Resolve a MoMo account name via the gateway chain: Moolre primary,
+     * Paystack fallback. The verified name from whichever gateway
+     * responds becomes the authoritative holder name on the wallet
+     * account. The client-supplied name is never trusted (audit BE-C3):
+     * a fabricated name would route the next instant payout (~90% of
+     * the order deposit) to an attacker-controlled phone.
      *
-     * @return array{account_name: string, account_number: string}
+     * Moolre is primary because it is the gateway that actually
+     * disburses payouts; matching its name catalogue avoids the
+     * Paystack-says-X / Moolre-knows-Y disagreement that produces
+     * "name mismatch" transfer rejections at payout time.
+     *
+     * @return array{account_name: string, account_number: string, source: string}
      *
      * @throws ValidationException
      */
     public function resolveMomoAccount(string $phone, MomoNetwork $network): array
     {
-        $response = $this->paystack->resolveAccount(
+        $moolreResponse = $this->moolre->validateAccount($phone, $network->value);
+        if ($moolreResponse->success) {
+            return [
+                'account_name' => (string) ($moolreResponse->data['account_name'] ?? ''),
+                'account_number' => (string) ($moolreResponse->data['account_number'] ?? $phone),
+                'source' => 'moolre',
+            ];
+        }
+
+        Log::warning('Wallet resolve: Moolre validate failed, trying Paystack', [
+            'network' => $network->value,
+            'moolre_message' => $moolreResponse->message,
+        ]);
+
+        $paystackResponse = $this->paystack->resolveAccount(
             accountNumber: $phone,
             bankCode: $network->paystackBankCode(),
         );
 
-        if (! $response->success) {
-            throw ValidationException::withMessages([
-                'phone' => $response->message,
-            ]);
+        if ($paystackResponse->success) {
+            return [
+                'account_name' => (string) ($paystackResponse->data['account_name'] ?? ''),
+                'account_number' => (string) ($paystackResponse->data['account_number'] ?? $phone),
+                'source' => 'paystack',
+            ];
         }
 
-        return [
-            'account_name' => $response->data['account_name'] ?? '',
-            'account_number' => $response->data['account_number'] ?? $phone,
-        ];
+        Log::warning('Wallet resolve: both gateways failed', [
+            'network' => $network->value,
+            'moolre_message' => $moolreResponse->message,
+            'paystack_message' => $paystackResponse->message,
+        ]);
+
+        throw ValidationException::withMessages([
+            'phone' => "Couldn't verify this phone number with either provider. Please double-check the number and network and try again.",
+        ]);
     }
 
     /**
      * Add a new wallet account (MoMo payout destination) for a user.
-     * Does NOT verify — call verifyWallet() separately after designer confirmation.
+     * Does NOT verify - call verifyWallet() separately after designer confirmation.
      *
      * The supplied $accountName is IGNORED. The authoritative holder name
      * comes from Paystack's Bank Resolve API; relying on the client value
@@ -141,7 +174,7 @@ class WalletService
      * Set a wallet account as the user's primary payout destination.
      * Must be verified.
      *
-     * QA-BE-WALLET-006 — Rate-limited to one rotation every 24h per user
+     * QA-BE-WALLET-006 - Rate-limited to one rotation every 24h per user
      * via a Redis SETEX key. A compromised account could otherwise flip
      * the primary wallet repeatedly to siphon a payout that's already
      * in flight. The first call after the cooldown window is allowed;
@@ -182,7 +215,7 @@ class WalletService
             // Stamp the cooldown AFTER the DB transaction commits-in-spirit
             // (still inside the closure, but Redis is outside the SQL tx;
             // worst case we rotate and then the SQL tx rolls back, leaving
-            // a 24h block on a no-op flip — acceptable for the threat model).
+            // a 24h block on a no-op flip - acceptable for the threat model).
             Redis::setex($cooldownKey, $cooldownSeconds, '1');
 
             return $wallet;
