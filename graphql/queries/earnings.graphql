@@ -17,4 +17,15 @@ extend type Query {
     ): EarningsSummaryType!
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\MyEarningsSummary")
+
+    """
+    Designer-only compact earnings panel for the dashboard. Single
+    round-trip returning three windowed summaries (this month, last
+    30 days, all-time) plus the 5 most-recent payouts. Backs the
+    earnings strip on `/dashboard`; the full windowed report still
+    lives on `/earnings` via `myEarningsSummary`.
+    """
+    designerEarningsDashboard: EarningsDashboardType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\DesignerEarningsDashboard")
 }

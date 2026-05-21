@@ -8,6 +8,7 @@ use App\Enums\PayoutStatus;
 use App\Models\Payout;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -42,10 +43,19 @@ class MyEarningsSummary
             ->orderByDesc('created_at')
             ->get();
 
-        $grossPesewas = (int) $payouts->sum('gross_amount');
-        $feePesewas = (int) $payouts->sum('platform_fee');
-        $netPesewas = (int) $payouts->sum('net_amount');
+        return self::summarize($payouts, includeBreakdown: true);
+    }
 
+    /**
+     * Roll a Collection<Payout> into the EarningsSummaryType shape.
+     * Shared with DesignerEarningsDashboard so a single DB fetch can
+     * fan out into multiple windowed summaries without re-querying.
+     *
+     * @param  Collection<int, Payout>  $payouts
+     * @return array<string, mixed>
+     */
+    public static function summarize(Collection $payouts, bool $includeBreakdown = true): array
+    {
         $paidOutPesewas = (int) $payouts
             ->where('status', PayoutStatus::Success)
             ->sum('net_amount');
@@ -56,26 +66,34 @@ class MyEarningsSummary
 
         return [
             'ordersCount' => $payouts->pluck('order_id')->unique()->count(),
-            'grossPesewas' => $grossPesewas,
-            'feePesewas' => $feePesewas,
-            'netPesewas' => $netPesewas,
+            'grossPesewas' => (int) $payouts->sum('gross_amount'),
+            'feePesewas' => (int) $payouts->sum('platform_fee'),
+            'netPesewas' => (int) $payouts->sum('net_amount'),
             'paidOutPesewas' => $paidOutPesewas,
             'awaitingPayoutSetupPesewas' => $awaitingPayoutSetupPesewas,
-            'breakdown' => $payouts->map(function (Payout $p): array {
-                /** @var PayoutStatus $status */
-                $status = $p->status;
+            'breakdown' => $includeBreakdown
+                ? $payouts->map(self::payoutToBreakdownRow(...))->values()->all()
+                : [],
+        ];
+    }
 
-                return [
-                    'payoutId' => $p->id,
-                    'orderId' => $p->order_id,
-                    'grossPesewas' => (int) $p->gross_amount,
-                    'feePesewas' => (int) $p->platform_fee,
-                    'netPesewas' => (int) $p->net_amount,
-                    'status' => $status->value,
-                    'transferredAt' => $p->transferred_at,
-                    'createdAt' => $p->created_at,
-                ];
-            })->values()->all(),
+    /**
+     * @return array<string, mixed>
+     */
+    public static function payoutToBreakdownRow(Payout $p): array
+    {
+        /** @var PayoutStatus $status */
+        $status = $p->status;
+
+        return [
+            'payoutId' => $p->id,
+            'orderId' => $p->order_id,
+            'grossPesewas' => (int) $p->gross_amount,
+            'feePesewas' => (int) $p->platform_fee,
+            'netPesewas' => (int) $p->net_amount,
+            'status' => $status->value,
+            'transferredAt' => $p->transferred_at,
+            'createdAt' => $p->created_at,
         ];
     }
 }
