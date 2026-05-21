@@ -106,6 +106,52 @@ class BlueprintDraftService
     }
 
     /**
+     * Snapshot an active order into a new BlueprintDraft because the
+     * parties have paused it to renegotiate. The pauser becomes the
+     * draft initiator; the ball lands on the OTHER party (whose move
+     * it now is to edit, leave, or resume). The new draft is linked
+     * back to the source order via paused_from_order_id so the
+     * resume path can fold it back into the SAME order without
+     * losing payments, materials, or history.
+     */
+    public function createForPausedOrder(
+        Order $order,
+        User $pauser,
+        ?string $reason = null,
+    ): BlueprintDraft {
+        $pauserParty = match (true) {
+            (string) $order->client_id === (string) $pauser->id => DraftParty::Client,
+            (string) $order->designer_id === (string) $pauser->id => DraftParty::Designer,
+            default => throw ValidationException::withMessages([
+                'orderId' => ['You are not a participant on this order.'],
+            ]),
+        };
+
+        /** @var \Illuminate\Support\Carbon|null $deadline */
+        $deadline = $order->deadline;
+
+        return DB::transaction(function () use ($order, $pauser, $pauserParty, $deadline, $reason): BlueprintDraft {
+            $draft = BlueprintDraft::create([
+                'initiator_id' => $pauser->id,
+                'initiator_role' => $pauserParty,
+                'client_id' => $order->client_id,
+                'designer_id' => $order->designer_id,
+                'blueprint' => $order->blueprint,
+                'budget_min' => $order->budget_min,
+                'budget_max' => $order->budget_max,
+                'proposed_deadline' => $deadline?->toDateString(),
+                'status' => BlueprintDraftStatus::Shared,
+                'current_turn' => $pauserParty->opposite(),
+                'paused_from_order_id' => $order->id,
+            ]);
+
+            $this->recordRevision($draft, $pauser->id, $pauserParty, $reason);
+
+            return $draft;
+        });
+    }
+
+    /**
      * The party whose turn it is counters with edits. Flips the turn back
      * to the other side and moves the draft to `revised`.
      *

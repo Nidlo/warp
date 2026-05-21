@@ -16,4 +16,15 @@ enum OrderStatus: string
     case Delivered = 'delivered';
     case Cancelled = 'cancelled';
     case Declined = 'declined';
+    case Paused = 'paused';
+
+    /**
+     * Pause is only available before the first cut. Once cutting starts,
+     * fabric is consumed against THIS order's measurements and the work
+     * cannot be parked back into a draft without waste.
+     */
+    public function isPausable(): bool
+    {
+        return in_array($this, [self::Confirmed, self::FabricReady], true);
+    }
 }

@@ -166,7 +166,7 @@ class MoolreService implements PaymentGateway
             $body = $response->json();
             $code = $body['code'] ?? '';
 
-            // Success — transfer initiated
+            // Success - transfer initiated
             if ($response->successful() && ($body['status'] ?? 0) === 1) {
                 return new GatewayResponse(
                     success: true,
@@ -207,6 +207,97 @@ class MoolreService implements PaymentGateway
             return GatewayResponse::failed(
                 PaymentProvider::Moolre,
                 'Transfer service unavailable. Please try again.',
+            );
+        }
+    }
+
+    /**
+     * Verify a MoMo account name via POST /open/transact/validate.
+     *
+     * Used by WalletService when a designer adds a payout destination,
+     * so the SAVED holder name comes from Moolre (the gateway that will
+     * actually receive the transfer), not from client-supplied input.
+     * Paystack's Bank Resolve API is the fallback for the same reason.
+     *
+     * Channel codes for THIS endpoint differ from transfer + payment
+     * channel codes; see config('moolre.validation_channels').
+     */
+    public function validateAccount(string $phone, string $network): GatewayResponse
+    {
+        try {
+            $channelCode = $this->validationNetworkCode($network);
+
+            $payload = [
+                'type' => 1,
+                'receiver' => $this->formatPhone($phone),
+                'channel' => $channelCode,
+                'sublistid' => '',
+                'currency' => (string) config('moolre.currency', 'GHS'),
+                'accountnumber' => $this->accountNumber,
+            ];
+
+            $response = Http::withHeaders($this->secretHeaders())
+                ->timeout(15)
+                ->post("{$this->baseUrl}/open/transact/validate", $payload);
+
+            $body = $response->json();
+
+            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+                Log::warning('Moolre validateAccount failed', [
+                    'phone' => $this->formatPhone($phone),
+                    'network' => $network,
+                    'response' => $body,
+                ]);
+
+                return GatewayResponse::failed(
+                    PaymentProvider::Moolre,
+                    $body['message'] ?? 'Account validation failed.',
+                    $body ?? [],
+                );
+            }
+
+            $rawData = $body['data'] ?? [];
+            $name = (string) ($rawData['name']
+                ?? $rawData['recipientname']
+                ?? $rawData['account_name']
+                ?? '');
+
+            if ($name === '') {
+                Log::warning('Moolre validateAccount returned no name', [
+                    'phone' => $this->formatPhone($phone),
+                    'network' => $network,
+                    'response' => $body,
+                ]);
+
+                return GatewayResponse::failed(
+                    PaymentProvider::Moolre,
+                    'Account validation returned no holder name.',
+                    $body,
+                );
+            }
+
+            return new GatewayResponse(
+                success: true,
+                message: $body['message'] ?? 'Account validated.',
+                provider: PaymentProvider::Moolre,
+                providerStatus: 'verified',
+                data: [
+                    'account_name' => $name,
+                    'account_number' => $this->formatPhone($phone),
+                    'channel' => $channelCode,
+                    'raw' => $rawData,
+                ],
+            );
+        } catch (\Throwable $e) {
+            Log::error('Moolre validateAccount exception', [
+                'phone' => $phone,
+                'network' => $network,
+                'error' => $e->getMessage(),
+            ]);
+
+            return GatewayResponse::failed(
+                PaymentProvider::Moolre,
+                'Account verification service unavailable. Please try again.',
             );
         }
     }
@@ -282,7 +373,7 @@ class MoolreService implements PaymentGateway
      * Convert pesewas (integer) to a Moolre-formatted GHS amount string,
      * e.g. `15099` → `"150.99"`. Returning a string sidesteps PHP's
      * floating-point representation entirely so the wire payload is
-     * byte-stable across requests — JSON-encoding a float of `150.0`
+     * byte-stable across requests - JSON-encoding a float of `150.0`
      * drops the trailing zeros (`150`), and a value like `150.99` could
      * inherit IEEE-754 rounding artifacts. (BE-M6)
      */
@@ -330,6 +421,23 @@ class MoolreService implements PaymentGateway
             'airteltigo', 'momo_airteltigo', 'at' => '5',
             'vodafone', 'momo_vodafone', 'telecel' => '6',
             default => '1', // default to MTN
+        };
+    }
+
+    /**
+     * Map network name to Moolre /open/transact/validate channel code.
+     * These differ from transfer + payment channel codes; channel 2
+     * (Bank Transfer + sublistid) is intentionally not supported.
+     */
+    private function validationNetworkCode(string $network): string
+    {
+        $map = (array) config('moolre.validation_channels', []);
+
+        return match ($network) {
+            'mtn', 'momo_mtn' => (string) ($map['mtn'] ?? '1'),
+            'vodafone', 'momo_vodafone', 'telecel' => (string) ($map['telecel'] ?? '6'),
+            'airteltigo', 'momo_airteltigo', 'at' => (string) ($map['at'] ?? '7'),
+            default => (string) ($map['mtn'] ?? '1'),
         };
     }
 

@@ -17,4 +17,15 @@ return [
         'momo_vodafone' => '16',      // Telecel (formerly Vodafone)
         'momo_airteltigo' => '15',     // AT (AirtelTigo)
     ],
+
+    // Channel codes for the /open/transact/validate endpoint
+    // (phone-name verification on wallet add). Distinct from the
+    // payment-initiation and transfer schemes above; do not unify.
+    // 2 (Bank Transfer) requires `sublistid` and is wallet-bank-only,
+    // which Nidlo does not support yet.
+    'validation_channels' => [
+        'mtn' => '1',
+        'telecel' => '6',
+        'at' => '7',
+    ],
 ];

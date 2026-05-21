@@ -8,6 +8,7 @@ use App\Enums\WalletType;
 use App\Models\User;
 use App\Models\WalletAccount;
 use App\Services\Payment\GatewayResponse;
+use App\Services\Payment\MoolreService;
 use App\Services\Payment\PaystackService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,14 +17,26 @@ use Illuminate\Validation\ValidationException;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    // addWallet now resolves via the Moolre-then-Paystack chain (BE-C3
+    // fix). Default both mocks to success so happy-path tests work; the
+    // fallback + both-fail paths live in WalletGatewayChainTest.
+    $this->moolreMock = Mockery::mock(MoolreService::class);
     $this->paystackMock = Mockery::mock(PaystackService::class);
+    $this->app->instance(MoolreService::class, $this->moolreMock);
     $this->app->instance(PaystackService::class, $this->paystackMock);
 
-    // addWallet() now always re-resolves the account name via Paystack
-    // before persisting (BE-C3 fix — closes the wallet-name impersonation
-    // money-out vector). The default mock makes resolution succeed; tests
-    // that exercise the failure path override this with their own
-    // shouldReceive() expectation.
+    $this->moolreMock->shouldReceive('validateAccount')
+        ->andReturnUsing(fn (string $phone, string $network) => new GatewayResponse(
+            success: true,
+            message: 'Account validated.',
+            provider: PaymentProvider::Moolre,
+            data: [
+                'account_name' => 'KWAME MENSAH',
+                'account_number' => $phone,
+            ],
+        ))
+        ->byDefault();
+
     $this->paystackMock->shouldReceive('resolveAccount')
         ->andReturnUsing(fn (string $accountNumber, string $bankCode) => new GatewayResponse(
             success: true,
@@ -39,14 +52,14 @@ beforeEach(function () {
     $this->walletService = app(WalletService::class);
 });
 
-it('resolves a MoMo account via Paystack', function () {
-    $this->paystackMock->shouldReceive('resolveAccount')
+it('resolves a MoMo account via Moolre (primary gateway)', function () {
+    $this->moolreMock->shouldReceive('validateAccount')
         ->once()
-        ->with('+233241234567', 'MTN')
+        ->with('+233241234567', 'mtn')
         ->andReturn(new GatewayResponse(
             success: true,
-            message: 'Account resolved.',
-            provider: PaymentProvider::Paystack,
+            message: 'Account validated.',
+            provider: PaymentProvider::Moolre,
             data: [
                 'account_name' => 'KWAME MENSAH',
                 'account_number' => '0241234567',
@@ -57,10 +70,17 @@ it('resolves a MoMo account via Paystack', function () {
 
     expect($result)
         ->toHaveKey('account_name', 'KWAME MENSAH')
-        ->toHaveKey('account_number', '0241234567');
+        ->toHaveKey('account_number', '0241234567')
+        ->toHaveKey('source', 'moolre');
 });
 
-it('throws validation error when resolve fails', function () {
+it('throws validation error when both gateways fail', function () {
+    $this->moolreMock->shouldReceive('validateAccount')
+        ->once()
+        ->andReturn(GatewayResponse::failed(
+            PaymentProvider::Moolre,
+            'Moolre down',
+        ));
     $this->paystackMock->shouldReceive('resolveAccount')
         ->once()
         ->andReturn(GatewayResponse::failed(
@@ -83,7 +103,7 @@ it('adds and verifies a wallet account', function () {
     );
 
     // The stored account_name is the value Paystack returned, not the
-    // value the client supplied — that's the whole point of BE-C3.
+    // value the client supplied - that's the whole point of BE-C3.
     expect($wallet)
         ->is_verified->toBeTrue()
         ->is_primary->toBeTrue() // First wallet auto-set as primary
@@ -93,9 +113,15 @@ it('adds and verifies a wallet account', function () {
         ->bank_code->toBe('MTN');
 });
 
-it('rejects the wallet when Paystack cannot resolve the account', function () {
+it('rejects the wallet when both gateways cannot resolve the account', function () {
     $user = User::factory()->create();
 
+    $this->moolreMock->shouldReceive('validateAccount')
+        ->once()
+        ->andReturn(GatewayResponse::failed(
+            PaymentProvider::Moolre,
+            'Moolre validation failed',
+        ));
     $this->paystackMock->shouldReceive('resolveAccount')
         ->once()
         ->andReturn(GatewayResponse::failed(
@@ -193,7 +219,7 @@ it('refuses to remove the only verified wallet when pending payouts exist', func
         network: MomoNetwork::Mtn,
     );
 
-    // A confirmed order with a pending payout — exactly the situation
+    // A confirmed order with a pending payout - exactly the situation
     // the audit asks us to guard against (designer can't yank the only
     // wallet while money is in flight to it).
     $client = User::factory()->client()->create();
@@ -254,7 +280,7 @@ it('allows removing the only verified wallet when payouts are all settled', func
         'client_id' => $client->id,
         'designer_id' => $designer->id,
     ]);
-    // Past payouts, both terminal statuses — no block.
+    // Past payouts, both terminal statuses - no block.
     \App\Models\Payout::factory()->create([
         'order_id' => $order->id,
         'designer_id' => $designer->id,
@@ -300,7 +326,7 @@ it('allows removing a non-only wallet even with pending payouts (other verified 
         'status' => 'pending',
     ]);
 
-    // Removing the secondary wallet is fine — primary is still verified.
+    // Removing the secondary wallet is fine - primary is still verified.
     $this->walletService->removeWallet($secondary);
     expect(WalletAccount::find($secondary->id))->toBeNull();
     expect(WalletAccount::find($primary->id))->not->toBeNull();
