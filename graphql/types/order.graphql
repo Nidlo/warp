@@ -128,6 +128,18 @@ input CreateOrderInput {
     notes: String
 }
 
+input ResumeOrderInput {
+    orderId: ID!
+    "ISO 8601 date string (Y-m-d). Must be in the future."
+    deadline: String!
+    "Optional blueprint overrides if the parties edited the paused draft."
+    blueprint: JSON
+    budgetMin: Int
+    budgetMax: Int
+    "Optional human-readable note recorded on the order_updates audit row."
+    note: String
+}
+
 input RespondToOrderInput {
     orderId: ID!
     action: String!

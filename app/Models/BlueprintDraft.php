@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property BlueprintDraftStatus $status
  * @property DraftParty $current_turn
  * @property string|null $converted_order_id
+ * @property string|null $paused_from_order_id
  * @property-read \Illuminate\Database\Eloquent\Collection<int, BlueprintDraftRevision> $revisions
  */
 class BlueprintDraft extends Model
@@ -49,6 +50,7 @@ class BlueprintDraft extends Model
         'status',
         'current_turn',
         'converted_order_id',
+        'paused_from_order_id',
     ];
 
     protected function casts(): array
@@ -82,6 +84,11 @@ class BlueprintDraft extends Model
     public function convertedOrder(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'converted_order_id');
+    }
+
+    public function pausedFromOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'paused_from_order_id');
     }
 
     public function revisions(): HasMany
