@@ -133,9 +133,37 @@ it('stores the Moolre-verified name on addAndVerifyWallet, ignoring the client v
         ->and($wallet->is_verified)->toBeTrue();
 });
 
+it('MoolreService::validateAccount parses the real string-at-data response shape', function () {
+    // Pins the actual Moolre /validate response shape:
+    //   {"status":1,"code":"AVD01","message":"Successful","data":"BRIGHT BUAME"}
+    // The verified name is at `data` as a plain STRING, not a nested
+    // object. Earlier parser assumed data.name / data.recipientname
+    // and silently returned empty, falling through to Paystack.
+    $this->app->forgetInstance(MoolreService::class);
+
+    Http::fake([
+        '*/open/transact/validate' => Http::response([
+            'status' => 1,
+            'code' => 'AVD01',
+            'message' => 'Successful',
+            'data' => 'BRIGHT BUAME',
+        ]),
+    ]);
+
+    $moolre = app(MoolreService::class);
+    $response = $moolre->validateAccount('0557560032', 'mtn');
+
+    expect($response->success)->toBeTrue()
+        ->and($response->data['account_name'])->toBe('BRIGHT BUAME')
+        ->and($response->data['account_number'])->toBe('0557560032')
+        ->and($response->data['channel'])->toBe('1');
+});
+
 it('MoolreService::validateAccount maps networks to validation channel codes', function () {
     // Drop the beforeEach Moolre mock so app(MoolreService::class) resolves
-    // the REAL service for these HTTP-faked tests.
+    // the REAL service for these HTTP-faked tests. This test uses the
+    // defensive nested-object branch of the parser (the string-shape
+    // branch is covered by the test above).
     $this->app->forgetInstance(MoolreService::class);
 
     Http::fake(function ($request) {
@@ -163,6 +191,38 @@ it('MoolreService::validateAccount maps networks to validation channel codes', f
             ->and($response->data['channel'])->toBe($expectedChannel)
             ->and($response->data['account_name'])->toBe('Solomon Nii Amu Darku');
     }
+});
+
+it('MoolreService::validateAccount hits the real Moolre endpoint and parses the response', function () {
+    // Live integration test. Skips automatically when the testing env
+    // doesn't have a real Moolre sandbox key set, so CI / fresh checkouts
+    // stay green. Run locally with real creds in .env.testing:
+    //   MOOLRE_API_USER=snad
+    //   MOOLRE_SECRET_KEY=<real-sandbox-key>
+    //   MOOLRE_ACCOUNT_NUMBER=10800606069738
+    //   MOOLRE_BASE_URL=https://api.moolre.com
+    // Heuristic: real Moolre keys are JWTs (~150+ chars). Anything
+    // under 32 chars is a placeholder (`test_*`, `xxx`, empty, etc.)
+    // and we skip rather than firing a junk auth attempt at Moolre.
+    $secret = (string) config('moolre.secret_key', '');
+    $accountNumber = (string) config('moolre.account_number', '');
+    $isPlaceholder = fn (string $v): bool => $v === ''
+        || strlen($v) < 32
+        || str_starts_with($v, 'test_');
+
+    if ($isPlaceholder($secret) || $isPlaceholder($accountNumber) && strlen($accountNumber) < 8) {
+        $this->markTestSkipped('Real Moolre creds not configured in .env.testing - skipping live integration check. Set MOOLRE_SECRET_KEY + MOOLRE_ACCOUNT_NUMBER in .env.testing to run this.');
+    }
+
+    $this->app->forgetInstance(MoolreService::class);
+    $moolre = app(MoolreService::class);
+    $response = $moolre->validateAccount('0557560032', 'mtn');
+
+    expect($response->success)->toBeTrue()
+        ->and($response->message)->not->toBeEmpty()
+        ->and($response->data['account_name'])->not->toBeEmpty()
+        ->and($response->data['account_number'])->toBe('0557560032')
+        ->and($response->data['channel'])->toBe('1');
 });
 
 it('MoolreService::validateAccount returns failure shape when Moolre status != 1', function () {
