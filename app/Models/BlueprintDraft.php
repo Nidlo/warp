@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\BlueprintDraftStatus;
 use App\Enums\DraftParty;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -89,6 +90,40 @@ class BlueprintDraft extends Model
     public function pausedFromOrder(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'paused_from_order_id');
+    }
+
+    // String projections for GraphQL. Lighthouse's String! serializer
+    // cannot coerce a backed PHP enum directly; the schema fields point
+    // at these accessors via @rename so the wire value is the enum's
+    // backing string (same pattern OrderType uses for `status`).
+    protected function statusValue(): Attribute
+    {
+        return Attribute::get(function (): string {
+            /** @var BlueprintDraftStatus $status */
+            $status = $this->status;
+
+            return $status->value;
+        });
+    }
+
+    protected function initiatorRoleValue(): Attribute
+    {
+        return Attribute::get(function (): string {
+            /** @var DraftParty $role */
+            $role = $this->initiator_role;
+
+            return $role->value;
+        });
+    }
+
+    protected function currentTurnValue(): Attribute
+    {
+        return Attribute::get(function (): string {
+            /** @var DraftParty $turn */
+            $turn = $this->current_turn;
+
+            return $turn->value;
+        });
     }
 
     public function revisions(): HasMany

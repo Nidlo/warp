@@ -36,3 +36,21 @@ type EarningsBreakdownItemType {
     transferredAt: DateTime
     createdAt: DateTime!
 }
+
+"""
+Compact earnings panel for the designer dashboard. One round-trip
+returns three windowed summaries (this calendar month, last rolling
+30 days, all-time) plus the 5 most-recent payout rows so the
+dashboard never needs a waterfall of separate queries. The full
+windowed report still lives on `/earnings` via `myEarningsSummary`.
+"""
+type EarningsDashboardType {
+    "Current-calendar-month earnings (start-of-month through now)."
+    thisMonth: EarningsSummaryType!
+    "Rolling 30-day window ending now."
+    last30Days: EarningsSummaryType!
+    "All-time earnings since this designer joined."
+    allTime: EarningsSummaryType!
+    "Up to 5 most-recent payouts across all time, newest first."
+    recent: [EarningsBreakdownItemType!]!
+}

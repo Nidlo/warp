@@ -236,7 +236,11 @@ class MoolreService implements PaymentGateway
                 'accountnumber' => $this->accountNumber,
             ];
 
-            $response = Http::withHeaders($this->secretHeaders())
+            // Public-key auth: /validate is a read-only name lookup, so
+            // it belongs on the same X-API-PUBKEY surface that checkStatus
+            // and generatePaymentLink use. The secret key is reserved for
+            // money-moving endpoints (/transact/transfer).
+            $response = Http::withHeaders($this->publicHeaders())
                 ->timeout(15)
                 ->post("{$this->baseUrl}/open/transact/validate", $payload);
 
@@ -256,11 +260,21 @@ class MoolreService implements PaymentGateway
                 );
             }
 
-            $rawData = $body['data'] ?? [];
-            $name = (string) ($rawData['name']
-                ?? $rawData['recipientname']
-                ?? $rawData['account_name']
-                ?? '');
+            // Moolre's /validate returns the verified name as a plain
+            // STRING at `data` (e.g. {"status":1,"data":"BRIGHT BUAME"}).
+            // Keep the nested-object fallbacks defensively in case a
+            // future API revision swaps to a structured payload.
+            $rawData = $body['data'] ?? null;
+            if (is_string($rawData)) {
+                $name = trim($rawData);
+            } elseif (is_array($rawData)) {
+                $name = trim((string) ($rawData['name']
+                    ?? $rawData['recipientname']
+                    ?? $rawData['account_name']
+                    ?? ''));
+            } else {
+                $name = '';
+            }
 
             if ($name === '') {
                 Log::warning('Moolre validateAccount returned no name', [
