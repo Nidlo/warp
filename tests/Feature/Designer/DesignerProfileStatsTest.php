@@ -26,19 +26,25 @@ it('returns live track-record metrics on the designer query', function () {
     ]);
     $client = User::factory()->client()->create();
 
-    // 2 delivered orders, both on-time
+    // 2 delivered orders, both on-time. The on-time calc looks at
+    // `ready_at` (designer's complete-the-work timestamp) vs `deadline`,
+    // NOT `delivered_at` (which depends on the client picking up).
+    // Switched in commit e04b0a4 - stamping ready_at on both delivered
+    // and ready completions to satisfy the new logic.
     Order::factory()->count(2)->create([
         'designer_id' => $designer->id,
         'client_id' => $client->id,
         'status' => OrderStatus::Delivered->value,
+        'ready_at' => now()->subDays(2),
         'delivered_at' => now()->subDays(2),
         'deadline' => now()->subDay(),
     ]);
-    // 1 delivered late
+    // 1 delivered late (ready_at after deadline)
     Order::factory()->create([
         'designer_id' => $designer->id,
         'client_id' => $client->id,
         'status' => OrderStatus::Delivered->value,
+        'ready_at' => now(),
         'delivered_at' => now(),
         'deadline' => now()->subDays(2),
     ]);

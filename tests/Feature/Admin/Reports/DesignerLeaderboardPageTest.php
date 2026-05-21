@@ -55,12 +55,15 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
 
     $deadline = now()->subDays(10);
 
-    // 2 of 3 delivered on/before deadline → on_time_rate = 0.6667
+    // Leaderboard anchors on ready_at (designer punctuality), not
+    // delivered_at (client confirmation latency). 2 of 3 finished
+    // on/before deadline -> on_time_rate = 0.6667.
     Order::factory()->create([
         'client_id' => $client->id,
         'designer_id' => $designer->id,
         'status' => OrderStatus::Delivered,
         'deadline' => $deadline,
+        'ready_at' => $deadline->copy()->subDay(),
         'delivered_at' => $deadline->copy()->subDay(),
     ]);
     Order::factory()->create([
@@ -68,6 +71,7 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
         'designer_id' => $designer->id,
         'status' => OrderStatus::Delivered,
         'deadline' => $deadline,
+        'ready_at' => $deadline->copy(),
         'delivered_at' => $deadline->copy(),
     ]);
     Order::factory()->create([
@@ -75,9 +79,10 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
         'designer_id' => $designer->id,
         'status' => OrderStatus::Delivered,
         'deadline' => $deadline,
-        'delivered_at' => $deadline->copy()->addDays(2), // late
+        'ready_at' => $deadline->copy()->addDays(2), // late finisher
+        'delivered_at' => $deadline->copy()->addDays(2),
     ]);
-    // Plus a non-delivered order that should be excluded entirely
+    // Plus a non-completed order that should be excluded entirely
     Order::factory()->create([
         'client_id' => $client->id,
         'designer_id' => $designer->id,
@@ -92,7 +97,7 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
 
     $hit = collect($rows)->firstWhere('designer_id', $designer->id);
     expect($hit)->not->toBeNull();
-    expect($hit['orders_completed'])->toBe(3); // not 4 — Sewing excluded
+    expect($hit['orders_completed'])->toBe(3); // not 4, Sewing excluded
     expect($hit['on_time_rate'])->toBe(round(2 / 3, 4));
     expect($hit['display_name'])->toBe('Top Designer');
     expect($hit['rating_avg'])->toBe('4.50');
