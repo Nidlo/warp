@@ -107,6 +107,23 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // initiatePaymentByLink is the matching UNAUTHENTICATED mutation
+        // (Slice 3b). Pay-attempts are an order of magnitude rarer than
+        // lookups, and each one costs a gateway round-trip + maybe SMS
+        // OTP - so the caps are tighter: 10/hour/token (a single user
+        // shouldn't need that many retries) and 30/hour/IP (anti-spray
+        // ceiling for shared CGNAT pools).
+        RateLimiter::for('payment-link-initiate', function (Request $request): array {
+            $limits = [Limit::perHour(30)->by('plink-init-ip:'.$request->ip())];
+
+            $token = self::tokenArgFromInput($request);
+            if ($token !== null) {
+                $limits[] = Limit::perHour(10)->by('plink-init-token:'.$token);
+            }
+
+            return $limits;
+        });
+
         $this->registerAuthRateLimiters();
     }
 
@@ -118,6 +135,17 @@ class AppServiceProvider extends ServiceProvider
     private static function tokenArg(Request $request): ?string
     {
         $token = $request->input('variables.token');
+
+        return is_string($token) && $token !== '' ? $token : null;
+    }
+
+    /**
+     * Same idea but for mutations that wrap the token inside an input
+     * object: `variables.input.token`.
+     */
+    private static function tokenArgFromInput(Request $request): ?string
+    {
+        $token = $request->input('variables.input.token');
 
         return is_string($token) && $token !== '' ? $token : null;
     }
