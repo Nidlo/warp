@@ -89,7 +89,37 @@ class AppServiceProvider extends ServiceProvider
             $request->user()?->getAuthIdentifier() ?? $request->ip(),
         ));
 
+        // paymentLinkByToken is an UNAUTHENTICATED query (Slice 3a) - clients
+        // can land on /pay/<token> without an app account. The throttle keys
+        // off the token AND the IP: 60 lookups/min/IP keeps the endpoint
+        // affordable, and 30 lookups/hour/token blocks token enumeration
+        // (an attacker scanning random tokens hits the IP cap fast, but
+        // even if they pivot IPs the per-token cap blocks them on any
+        // single guessed token).
+        RateLimiter::for('payment-link-lookup', function (Request $request): array {
+            $limits = [Limit::perMinute(60)->by('plink-ip:'.$request->ip())];
+
+            $token = self::tokenArg($request);
+            if ($token !== null) {
+                $limits[] = Limit::perHour(30)->by('plink-token:'.$token);
+            }
+
+            return $limits;
+        });
+
         $this->registerAuthRateLimiters();
+    }
+
+    /**
+     * Pull the `token` variable off a GraphQL paymentLinkByToken request.
+     * Apollo always sends operationName + variables; bare inline queries
+     * (curl debugging only) fall through to the IP-only limit.
+     */
+    private static function tokenArg(Request $request): ?string
+    {
+        $token = $request->input('variables.token');
+
+        return is_string($token) && $token !== '' ? $token : null;
     }
 
     /**

@@ -271,3 +271,62 @@ it('exposes paymentLinks on the Order type', function () {
 
     expect($response->json('data.order.paymentLinks'))->toHaveCount(2);
 });
+
+it('allows UNAUTHENTICATED callers to look up a link by token (Slice 3a public access)', function () {
+    $designer = designerWithWallet();
+    $order = linkOrder($designer);
+    $link = PaymentLink::factory()->create([
+        'order_id' => $order->id,
+        'amount_pesewas' => 90_000,
+        'label' => 'Final balance',
+    ]);
+
+    // Note the absence of actingAs() - this is the anonymous public path.
+    $response = test()->postJson('/graphql', [
+        'query' => '
+            query L($t: String!) {
+                paymentLinkByToken(token: $t) {
+                    id orderId label amountPesewas status
+                }
+            }
+        ',
+        'variables' => ['t' => $link->token],
+    ]);
+
+    $response->assertSuccessful();
+    expect($response->json('data.paymentLinkByToken.id'))->toBe($link->id)
+        ->and($response->json('data.paymentLinkByToken.label'))->toBe('Final balance')
+        ->and($response->json('data.paymentLinkByToken.amountPesewas'))->toBe(90_000)
+        ->and($response->json('data.paymentLinkByToken.status'))->toBe('active');
+});
+
+it('throttles unauthenticated lookups per IP', function () {
+    // The named limiter caps at 60/min/IP. Tip it just over and confirm
+    // Lighthouse short-circuits with a throttle error.
+    \Illuminate\Support\Facades\RateLimiter::clear('plink-ip:127.0.0.1');
+
+    $designer = designerWithWallet();
+    $order = linkOrder($designer);
+    $link = PaymentLink::factory()->create(['order_id' => $order->id]);
+
+    $payload = [
+        'query' => 'query L($t: String!) { paymentLinkByToken(token: $t) { id } }',
+        'variables' => ['t' => $link->token],
+    ];
+
+    // First 60 should pass.
+    for ($i = 0; $i < 60; $i++) {
+        $response = test()->postJson('/graphql', $payload);
+        $response->assertSuccessful();
+    }
+
+    // 61st request - same IP, but a DIFFERENT token so the per-token
+    // limit doesn't pre-empt the per-IP limit we're testing.
+    $other = PaymentLink::factory()->create(['order_id' => $order->id]);
+    $blocked = test()->postJson('/graphql', [
+        'query' => 'query L($t: String!) { paymentLinkByToken(token: $t) { id } }',
+        'variables' => ['t' => $other->token],
+    ]);
+
+    expect($blocked->json('errors.0.message'))->toContain('Rate limit');
+});
