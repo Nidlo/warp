@@ -102,4 +102,14 @@ extend type Mutation {
     setPaymentSchedule(input: SetPaymentScheduleInput!): OrderType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\SetPaymentSchedule")
+
+    "Designer-only: issue a shareable payment link for an order. Requires the designer to have a registered payout wallet."
+    createPaymentLink(input: CreatePaymentLinkInput!): PaymentLinkType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreatePaymentLink")
+
+    "Designer-only: revoke an unused payment link. No-op if already revoked or used."
+    revokePaymentLink(linkId: ID!): PaymentLinkType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RevokePaymentLink")
 }

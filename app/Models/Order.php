@@ -160,6 +160,11 @@ class Order extends Model
         return $this->hasMany(PaymentScheduleItem::class)->orderBy('position');
     }
 
+    public function paymentLinks(): HasMany
+    {
+        return $this->hasMany(PaymentLink::class)->latest();
+    }
+
     public function disputes(): HasMany
     {
         return $this->hasMany(Dispute::class);
