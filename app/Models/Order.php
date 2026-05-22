@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Enums\PaymentScheduleStage;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -154,6 +155,11 @@ class Order extends Model
         return $this->hasMany(ExternalPayment::class);
     }
 
+    public function paymentScheduleItems(): HasMany
+    {
+        return $this->hasMany(PaymentScheduleItem::class)->orderBy('position');
+    }
+
     public function disputes(): HasMany
     {
         return $this->hasMany(Dispute::class);
@@ -175,9 +181,23 @@ class Order extends Model
 
             $confirmedPrice = (int) $this->confirmed_price;
 
-            // Phase targets (static 50/50 split)
-            $depositAmount = (int) ceil($confirmedPrice / 2);
-            $balanceAmount = $confirmedPrice - $depositAmount;
+            // Phase targets - derived from the designer's payment_schedule
+            // when one exists; otherwise the legacy 50/50 split kicks in
+            // for back-compat with orders created before the schedule
+            // feature shipped (no data migration required).
+            $scheduleItems = $this->relationLoaded('paymentScheduleItems')
+                ? $this->paymentScheduleItems
+                : $this->paymentScheduleItems()->get();
+
+            if ($scheduleItems->isNotEmpty()) {
+                $depositAmount = (int) $scheduleItems
+                    ->filter(fn (PaymentScheduleItem $i) => $i->stage === PaymentScheduleStage::AtConfirmation)
+                    ->sum(fn (PaymentScheduleItem $i) => $i->resolvePesewas($confirmedPrice));
+                $balanceAmount = max(0, $confirmedPrice - $depositAmount);
+            } else {
+                $depositAmount = (int) ceil($confirmedPrice / 2);
+                $balanceAmount = $confirmedPrice - $depositAmount;
+            }
 
             // ── Gateway payments ────────────────────────────────────
             $payments = $this->relationLoaded('payments')

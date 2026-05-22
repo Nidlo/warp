@@ -38,7 +38,43 @@ type OrderType {
     payouts: [PayoutType!]! @hasMany
     externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments")
     paymentSummary: PaymentSummary @rename(attribute: "payment_summary")
+    "Designer-defined installments per production stage. Empty when the designer hasn't set a custom schedule - the legacy 50/50 deposit/balance split is derived inside paymentSummary in that case."
+    paymentSchedule: [PaymentScheduleItemType!]! @hasMany(relation: "paymentScheduleItems")
     review: ReviewType @hasOne
+}
+
+"""
+One installment in an order's payment schedule. Exactly one of
+`percentX100` or `amountPesewas` is populated per item; the FE renders
+either as a percentage or a fixed pesewa amount accordingly.
+"""
+type PaymentScheduleItemType {
+    id: ID!
+    orderId: ID! @rename(attribute: "order_id")
+    "PaymentScheduleStage value: at_confirmation, at_fabric_ready, at_cutting, at_sewing, at_finishing, at_ready, at_delivered."
+    stage: String! @rename(attribute: "stage_value")
+    "Human-friendly label rendered by the BE so the FE stays in sync with stage labels without duplicating the map."
+    stageLabel: String! @rename(attribute: "stage_label")
+    "Percentage in integer hundredths (5025 = 50.25%). Null when the row is denominated in pesewas."
+    percentX100: Int @rename(attribute: "percent_x100")
+    "Fixed pesewa amount for the row. Null when the row is denominated as a percentage."
+    amountPesewas: Int @rename(attribute: "amount_pesewas")
+    position: Int!
+}
+
+input PaymentScheduleItemInput {
+    "PaymentScheduleStage value."
+    stage: String!
+    "Percent as integer hundredths (e.g. 50% = 5000, 12.5% = 1250). Mutually exclusive with amountPesewas."
+    percentX100: Int
+    "Fixed pesewa amount for the row. Mutually exclusive with percentX100."
+    amountPesewas: Int
+}
+
+input SetPaymentScheduleInput {
+    orderId: ID!
+    "Replaces the order's full schedule. Empty array clears the schedule and falls back to the legacy 50/50 split."
+    items: [PaymentScheduleItemInput!]!
 }
 
 type OrderUpdateType {

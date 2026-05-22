@@ -97,4 +97,9 @@ extend type Mutation {
     clearOrderGarmentEase(orderId: ID!, section: String!, field: String!): Boolean!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ClearOrderGarmentEase")
+
+    "Designer-only: set the per-stage payment installments for an order. Replaces any existing schedule. Items sum must equal confirmed_price. Locked once any successful Payment exists on the order."
+    setPaymentSchedule(input: SetPaymentScheduleInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SetPaymentSchedule")
 }
