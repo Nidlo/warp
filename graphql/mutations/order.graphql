@@ -97,4 +97,19 @@ extend type Mutation {
     clearOrderGarmentEase(orderId: ID!, section: String!, field: String!): Boolean!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ClearOrderGarmentEase")
+
+    "Designer-only: set the per-stage payment installments for an order. Replaces any existing schedule. Items sum must equal confirmed_price. Locked once any successful Payment exists on the order."
+    setPaymentSchedule(input: SetPaymentScheduleInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\SetPaymentSchedule")
+
+    "Designer-only: issue a shareable payment link for an order. Requires the designer to have a registered payout wallet."
+    createPaymentLink(input: CreatePaymentLinkInput!): PaymentLinkType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\CreatePaymentLink")
+
+    "Designer-only: revoke an unused payment link. No-op if already revoked or used."
+    revokePaymentLink(linkId: ID!): PaymentLinkType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\RevokePaymentLink")
 }
