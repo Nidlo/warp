@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\PaymentLinkStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
@@ -11,6 +12,7 @@ use App\Enums\PaymentType;
 use App\Events\PaymentStatusChanged;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\PaymentLink;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -102,7 +104,7 @@ class PaymentService
         $response = $this->gatewayManager->initializePayment($initiationData);
 
         // Create payment record inside a SAVEPOINT so a partial-
-        // unique-index violation rolls back ONLY the INSERT — not
+        // unique-index violation rolls back ONLY the INSERT - not
         // whatever transaction the caller may already be in (e.g.
         // a test wrapper). Without the savepoint, Postgres aborts
         // the entire enclosing transaction on 23505 and every
@@ -180,6 +182,228 @@ class PaymentService
     }
 
     /**
+     * Slice 3b: anonymous pay-by-link initiation.
+     *
+     * Mirrors initiatePayment but accepts a PaymentLink instead of a
+     * User payer. The amount is frozen on the link itself, so we don't
+     * recompute from payment_summary; the link captured that at issue
+     * time. The Payment row carries payment_link_id so markPaymentSuccess
+     * can flip the link to `used` when the gateway confirms.
+     *
+     * @throws ValidationException
+     */
+    public function initiateByLink(
+        PaymentLink $link,
+        PaymentMethod $method,
+        string $callbackUrl,
+        ?string $phone = null,
+        ?string $otp = null,
+        ?string $sessionId = null,
+        ?string $idempotencyKey = null,
+    ): Payment {
+        if ($otp !== null && $sessionId !== null) {
+            return $this->resumeOtpLinkPayment($link, $method, $callbackUrl, $phone, $otp, $sessionId);
+        }
+
+        if ($link->status !== PaymentLinkStatus::Active) {
+            throw ValidationException::withMessages([
+                'token' => ['This payment link is no longer active.'],
+            ]);
+        }
+
+        if ($idempotencyKey !== null) {
+            $existing = Payment::query()
+                ->where('payment_link_id', $link->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+        }
+
+        $order = $link->order;
+        if ($order === null) {
+            throw ValidationException::withMessages([
+                'token' => ['This link is no longer attached to an order.'],
+            ]);
+        }
+
+        $reference = $this->generateReference($order->id);
+        $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
+
+        $initiationData = new PaymentInitiationData(
+            reference: $reference,
+            amountInPesewas: (int) $link->amount_pesewas,
+            currency: 'GHS',
+            method: $method,
+            callbackUrl: $callbackUrl,
+            email: $cleanPhone.'@'.config('app.fallback_customer_email_domain'),
+            phone: $cleanPhone,
+            description: "Nidlo {$link->label}",
+            metadata: [
+                'order_id' => $order->id,
+                'payment_link_id' => $link->id,
+                'anonymous_payer' => true,
+            ],
+        );
+
+        $response = $this->gatewayManager->initializePayment($initiationData);
+
+        try {
+            $payment = DB::transaction(fn () => Payment::create([
+                'order_id' => $order->id,
+                'payer_id' => null,
+                'payment_link_id' => $link->id,
+                'amount' => (int) $link->amount_pesewas,
+                'currency' => 'GHS',
+                'type' => PaymentType::Balance,
+                'method' => $method,
+                'status' => PaymentStatus::Pending,
+                'reference' => $reference,
+                'idempotency_key' => $idempotencyKey,
+                'provider' => $response->provider,
+            ]));
+        } catch (QueryException $e) {
+            if ($e->getCode() === '23505') {
+                Log::info('Concurrent link initiate caught by unique index', [
+                    'payment_link_id' => $link->id,
+                    'reference' => $reference,
+                ]);
+
+                throw ValidationException::withMessages([
+                    'payment' => ['A payment for this link is already in progress. Please wait.'],
+                ]);
+            }
+
+            throw $e;
+        }
+
+        if (! $response->success) {
+            $payment->update([
+                'status' => PaymentStatus::Failed,
+                'metadata' => ['error' => $response->message],
+            ]);
+
+            throw ValidationException::withMessages([
+                'payment' => [$this->friendlyGatewayError($response->message)],
+            ]);
+        }
+
+        if ($response->requiresOtp) {
+            $payment->update([
+                'session_id' => $response->sessionId,
+                'metadata' => [
+                    'requires_otp' => true,
+                    'gateway_code' => $response->data['code'] ?? null,
+                ],
+            ]);
+
+            return $payment->refresh();
+        }
+
+        $payment->update([
+            'provider_reference' => $response->providerReference,
+            'provider_status' => $response->providerStatus,
+            'metadata' => [
+                'authorization_url' => $response->authorizationUrl,
+            ],
+        ]);
+
+        return $payment->refresh();
+    }
+
+    /**
+     * Resume an OTP-required payment that originated from a link.
+     * Matches on payment_link_id + sessionId because the anonymous
+     * caller has no User row to key off. Mirrors resumeOtpPayment's
+     * "send OTP via gateway->initializePayment with otp + sessionId
+     * threaded through" pattern - OTP is Moolre-only today.
+     *
+     * @throws ValidationException
+     */
+    private function resumeOtpLinkPayment(
+        PaymentLink $link,
+        PaymentMethod $method,
+        string $callbackUrl,
+        ?string $phone,
+        string $otp,
+        string $sessionId,
+    ): Payment {
+        $payment = Payment::query()
+            ->where('payment_link_id', $link->id)
+            ->where('session_id', $sessionId)
+            ->where('status', PaymentStatus::Pending)
+            ->first();
+
+        if ($payment === null) {
+            throw ValidationException::withMessages([
+                'otp' => ['No matching payment session - start over.'],
+            ]);
+        }
+
+        if ($payment->created_at !== null && $payment->created_at->lt(now()->subMinutes(6))) {
+            $payment->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'expired',
+            ]);
+
+            throw ValidationException::withMessages([
+                'payment' => ['That OTP session has expired. Please start a new payment.'],
+            ]);
+        }
+
+        $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
+
+        $initiationData = new PaymentInitiationData(
+            reference: $payment->reference,
+            amountInPesewas: (int) $payment->amount,
+            currency: 'GHS',
+            method: $method,
+            callbackUrl: $callbackUrl,
+            email: $cleanPhone.'@'.config('app.fallback_customer_email_domain'),
+            phone: $cleanPhone,
+            otp: $otp,
+            sessionId: $sessionId,
+            description: "Nidlo {$link->label} OTP verification",
+            metadata: [
+                'order_id' => $link->order_id,
+                'payment_link_id' => $link->id,
+                'anonymous_payer' => true,
+            ],
+        );
+
+        $gateway = $this->gatewayManager->gateway(PaymentProvider::Moolre);
+        $response = $gateway->initializePayment($initiationData);
+
+        if (! $response->success) {
+            $payment->update([
+                'metadata' => array_merge($payment->metadata ?? [], [
+                    'otp_error' => $response->message,
+                ]),
+            ]);
+
+            throw ValidationException::withMessages([
+                'payment' => [$this->friendlyGatewayError($response->message)],
+            ]);
+        }
+
+        $merged = array_merge($payment->metadata ?? [], [
+            'otp_verified' => true,
+            'authorization_url' => $response->authorizationUrl,
+        ]);
+        unset($merged['requires_otp']);
+
+        $payment->update([
+            'provider_reference' => $response->providerReference,
+            'provider_status' => $response->providerStatus,
+            'session_id' => null,
+            'metadata' => $merged,
+        ]);
+
+        return $payment->refresh();
+    }
+
+    /**
      * Resume a payment that required OTP verification (Moolre-specific).
      *
      * @throws ValidationException
@@ -205,7 +429,7 @@ class PaymentService
             ]);
         }
 
-        // M-5 — server-side OTP-session expiry guard. The Moolre OTP is
+        // M-5 - server-side OTP-session expiry guard. The Moolre OTP is
         // valid for 5 minutes; if the user paused on the OTP screen and
         // came back later, fail fast with a clear message rather than
         // forwarding a stale OTP to the gateway (which would respond
@@ -243,7 +467,7 @@ class PaymentService
             ],
         );
 
-        // OTP is Moolre-only — call Moolre directly
+        // OTP is Moolre-only - call Moolre directly
         $gateway = $this->gatewayManager->gateway(PaymentProvider::Moolre);
         $response = $gateway->initializePayment($initiationData);
 
@@ -313,7 +537,7 @@ class PaymentService
      * Idempotent on the provider event_id, and rejects out-of-order
      * transitions (e.g. a stale `success` arriving after a `failed` was
      * already applied). Both Paystack and Moolre can re-deliver, sometimes
-     * out of order — without these guards a single replay could re-credit
+     * out of order - without these guards a single replay could re-credit
      * the designer's wallet via the instant-payout listener.
      */
     public function handlePaymentSuccess(string $reference, array $data): ?Payment
@@ -335,7 +559,7 @@ class PaymentService
         }
 
         if (! $this->canTransition($payment->status, PaymentStatus::Success)) {
-            // BE-NIDLO-PAY-M2 — late success on a payment we already swept as
+            // BE-NIDLO-PAY-M2 - late success on a payment we already swept as
             // expired. The user completed the USSD push / OTP flow AFTER our
             // 6-min stale-pending sweep gave up, so the gateway debited them
             // but we won't credit the order. Auto-refund the gateway charge
@@ -530,6 +754,20 @@ class PaymentService
                     'third_party_ref' => $data['thirdpartyref'] ?? null,
                 ]),
             ]);
+
+            // Slice 3b: a Payment that originated from a shareable link
+            // closes that link on the same write. Active -> Used so any
+            // late opens of the same URL render the "already paid" state.
+            if ($payment->payment_link_id !== null) {
+                PaymentLink::query()
+                    ->where('id', $payment->payment_link_id)
+                    ->where('status', PaymentLinkStatus::Active)
+                    ->update([
+                        'status' => PaymentLinkStatus::Used,
+                        'used_at' => now(),
+                        'payment_id' => $payment->id,
+                    ]);
+            }
         });
 
         $this->dispatchPaymentStatusChanged($payment->refresh());
@@ -622,7 +860,7 @@ class PaymentService
     /**
      * Append the event_id to applied_event_ids without changing status.
      * Used when a duplicate/late event arrives for an already-final payment
-     * — we record that we saw it so future replays are short-circuited
+     * - we record that we saw it so future replays are short-circuited
      * cheaply.
      *
      * @param  array<string, mixed>  $data
@@ -657,7 +895,7 @@ class PaymentService
      * the frontend MoMo polling window (5 min) plus a 1-min grace buffer so
      * a payment can't flip to "Failed" while the user is still polling.
      *
-     * BE-NIDLO-PAY-M2 — `provider_status='expired'` is the load-bearing marker
+     * BE-NIDLO-PAY-M2 - `provider_status='expired'` is the load-bearing marker
      * that distinguishes "we gave up locally" from "the gateway told us it
      * failed". The auto-refund branch in handlePaymentSuccess keys on this
      * exact value to detect a late completion that should be refunded rather
@@ -681,7 +919,7 @@ class PaymentService
     }
 
     /**
-     * BE-NIDLO-PAY-M2 — handle a late success webhook for a payment we
+     * BE-NIDLO-PAY-M2 - handle a late success webhook for a payment we
      * already swept as expired. The gateway debited the user; we won't
      * credit the order. Refund the gateway charge so the user is whole.
      *
@@ -697,7 +935,7 @@ class PaymentService
     {
         $eventId = $this->extractProviderEventId($data);
 
-        Log::warning('Late success webhook on locally-expired payment — auto-refunding', [
+        Log::warning('Late success webhook on locally-expired payment - auto-refunding', [
             'payment_id' => $payment->id,
             'reference' => $payment->reference,
             'provider' => $payment->provider->value,
@@ -711,7 +949,7 @@ class PaymentService
         );
 
         if (! $response->success) {
-            Log::error('Auto-refund of late-success payment failed — manual intervention required', [
+            Log::error('Auto-refund of late-success payment failed - manual intervention required', [
                 'payment_id' => $payment->id,
                 'reference' => $payment->reference,
                 'provider' => $payment->provider->value,

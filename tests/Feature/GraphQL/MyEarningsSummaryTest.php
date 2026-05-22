@@ -185,3 +185,106 @@ it('refuses to answer without auth', function () {
     expect($response->json('data.myEarningsSummary'))->toBeNull();
     expect($response->json('errors.0.message'))->toBe('Unauthenticated.');
 });
+
+// ── Slice 4: offline payments fold into the same report ────────────
+
+it('includes confirmed offline payments in gross + net + offlineGross', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+    ]);
+
+    // App-routed payout: gross 10_000, fee 1_000, net 9_000.
+    \App\Models\Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'order_id' => $order->id,
+        'gross_amount' => 10_000,
+        'platform_fee' => 1_000,
+        'net_amount' => 9_000,
+        'status' => PayoutStatus::Success,
+    ]);
+
+    // Confirmed offline: 5_000 (no fee).
+    \App\Models\ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+        'amount' => 5_000,
+    ]);
+
+    // Pending offline: must NOT count toward gross/net.
+    \App\Models\ExternalPayment::factory()->create([
+        'order_id' => $order->id,
+        'amount' => 99_000,
+    ]);
+
+    $response = test()
+        ->actingAs($designer, 'sanctum')
+        ->postJson('/graphql', [
+            'query' => '
+                query {
+                    myEarningsSummary(
+                        from: "2000-01-01 00:00:00"
+                        to: "2099-12-31 23:59:59"
+                    ) {
+                        grossPesewas
+                        netPesewas
+                        feePesewas
+                        offlineGrossPesewas
+                        offlineCount
+                        ordersCount
+                        breakdown { source payoutId grossPesewas netPesewas }
+                    }
+                }
+            ',
+        ]);
+
+    $data = $response->json('data.myEarningsSummary');
+    expect($data['grossPesewas'])->toBe(15_000)
+        ->and($data['netPesewas'])->toBe(14_000)
+        ->and($data['feePesewas'])->toBe(1_000)
+        ->and($data['offlineGrossPesewas'])->toBe(5_000)
+        ->and($data['offlineCount'])->toBe(1)
+        ->and($data['ordersCount'])->toBe(1);
+
+    $sources = array_column($data['breakdown'], 'source');
+    expect($sources)->toContain('app')->toContain('offline');
+});
+
+it('returns zero offlineGrossPesewas when only payouts are present', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = \App\Models\Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+    ]);
+
+    \App\Models\Payout::factory()->create([
+        'designer_id' => $designer->id,
+        'order_id' => $order->id,
+        'gross_amount' => 20_000,
+        'platform_fee' => 2_000,
+        'net_amount' => 18_000,
+        'status' => PayoutStatus::Success,
+    ]);
+
+    $response = test()
+        ->actingAs($designer, 'sanctum')
+        ->postJson('/graphql', [
+            'query' => '
+                query {
+                    myEarningsSummary(
+                        from: "2000-01-01 00:00:00"
+                        to: "2099-12-31 23:59:59"
+                    ) {
+                        grossPesewas offlineGrossPesewas offlineCount
+                    }
+                }
+            ',
+        ]);
+
+    $data = $response->json('data.myEarningsSummary');
+    expect($data['grossPesewas'])->toBe(20_000)
+        ->and($data['offlineGrossPesewas'])->toBe(0)
+        ->and($data['offlineCount'])->toBe(0);
+});
