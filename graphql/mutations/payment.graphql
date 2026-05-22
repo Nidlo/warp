@@ -16,9 +16,31 @@ input InitiatePaymentInput {
     idempotencyKey: String
 }
 
+input InitiatePaymentByLinkInput {
+    "Public token from the /pay/{token} URL."
+    token: String!
+    "Payment method: momo_mtn, momo_vodafone, momo_airteltigo (card is deferred)."
+    method: String!
+    "Callback URL for any provider redirects (Paystack hosted page in future); MoMo USSD ignores this."
+    callbackUrl: String!
+    "Phone number to bill (must match the network)."
+    phone: String!
+    "Moolre OTP code (first-time payers only)."
+    otp: String
+    "Session ID returned alongside the OTP requirement."
+    sessionId: String
+    "Client-generated UUID to dedupe network retries of the same submit."
+    idempotencyKey: String
+}
+
 extend type Mutation {
     "Initiate a payment (deposit or balance) for an order."
     initiatePayment(input: InitiatePaymentInput!): PaymentInitiation!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\InitiatePayment")
+
+    "Initiate an anonymous payment via a designer-shared payment link. PUBLIC (no auth) so non-app clients can pay; throttled aggressively per token and per IP."
+    initiatePaymentByLink(input: InitiatePaymentByLinkInput!): PaymentInitiation!
+        @throttle(name: "payment-link-initiate")
+        @field(resolver: "App\\GraphQL\\Mutations\\InitiatePaymentByLink")
 }

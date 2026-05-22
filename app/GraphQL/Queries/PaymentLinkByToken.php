@@ -11,9 +11,9 @@ use App\Models\PaymentLink;
  * for missing / revoked / unknown tokens so the FE can render a
  * friendly "this link is no longer valid" state without a thrown error.
  *
- * Slice 2: wrapped in @guard, so only logged-in users can open it.
- * Slice 3: drop the guard for unauthenticated public access (add
- * throttling at the same time).
+ * Slice 3a: PUBLIC - no auth required. Throttled via the
+ * `payment-link-lookup` named limiter (60/min/IP + 30/hour/token) so
+ * token enumeration is not a viable attack vector.
  */
 final readonly class PaymentLinkByToken
 {

@@ -22,6 +22,7 @@ class Payment extends Model
     protected $fillable = [
         'order_id',
         'payer_id',
+        'payment_link_id',
         'amount',
         'currency',
         'type',
@@ -88,6 +89,11 @@ class Payment extends Model
     public function payer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'payer_id');
+    }
+
+    public function paymentLink(): BelongsTo
+    {
+        return $this->belongsTo(PaymentLink::class, 'payment_link_id');
     }
 
     public function payout(): HasOne

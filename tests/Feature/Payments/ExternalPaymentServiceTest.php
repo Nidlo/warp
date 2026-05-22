@@ -221,3 +221,73 @@ it('allows re-recording the same amount after the rejected attempt is dismissed'
 
     expect($second->id)->not->toBe($first->id);
 });
+
+// ── Slice 4: designer auto-confirm + role expansion ────────────────
+
+it('auto-confirms an offline payment when the designer is the recorder', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = $this->service->recordPayment(
+        order: $order,
+        recorder: $designer,
+        amountInPesewas: 25_000,
+        method: ExternalPaymentMethod::Cash,
+        paidAt: '2026-02-28',
+        notes: 'Walk-in cash at shop',
+    );
+
+    expect($payment->status)->toBe(ExternalPaymentStatus::Confirmed)
+        ->and($payment->recorded_by)->toBe($designer->id)
+        ->and($payment->confirmed_by)->toBe($designer->id);
+});
+
+it('keeps client-recorded offline payments pending so the designer can confirm', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+    ]);
+
+    $payment = $this->service->recordPayment(
+        order: $order,
+        recorder: $client,
+        amountInPesewas: 25_000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: '2026-02-28',
+    );
+
+    expect($payment->status)->toBe(ExternalPaymentStatus::Pending)
+        ->and($payment->confirmed_by)->toBeNull();
+});
+
+it('reduces depositOwed immediately when the designer auto-confirms an offline payment', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => 'confirmed',
+        'confirmed_price' => 100_000,
+    ]);
+
+    // Sanity: with no payments, deposit (50/50 fallback) is owed.
+    expect($order->fresh()->payment_summary['deposit_owed'])->toBe(50_000);
+
+    $this->service->recordPayment(
+        order: $order,
+        recorder: $designer,
+        amountInPesewas: 50_000,
+        method: ExternalPaymentMethod::DirectMomo,
+        paidAt: '2026-02-28',
+    );
+
+    $order->refresh()->load(['payments', 'externalPayments', 'paymentScheduleItems']);
+    expect($order->payment_summary['deposit_owed'])->toBe(0)
+        ->and($order->payment_summary['total_paid_external'])->toBe(50_000);
+});
