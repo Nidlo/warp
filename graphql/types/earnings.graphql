@@ -38,19 +38,68 @@ type EarningsBreakdownItemType {
 }
 
 """
+The five mutually-exclusive earnings sources the dashboard surfaces.
+Together they cover every order from "money already in the designer's
+hand" through to "agreed-but-unpaid". The designer picks which buckets
+to count as "their earnings" via toggle chips on the dashboard.
+"""
+enum EarningsBucket {
+    "Money that has actually reached the designer's MoMo (payouts.status = success)."
+    APP_PAID_OUT
+    "Client paid through the app, fee was taken, but the transfer to the designer is stuck (no wallet account, pending, processing, or failed)."
+    APP_AWAITING_PAYOUT
+    "Designer has confirmed an offline payment they received (cash, manual MoMo, etc.). No fee taken because the money never flowed through us."
+    OFFLINE_CONFIRMED
+    "Client (or designer) recorded an offline payment but the designer hasn't reviewed it yet."
+    OFFLINE_PENDING
+    "Order is past-pending (confirmed through delivered) with a confirmed_price but no successful Payment AND no confirmed ExternalPayment covering the full price - i.e. money still owed."
+    UNPAID
+}
+
+type BucketStats {
+    "Count of contributing rows (payouts / external payments / orders depending on bucket)."
+    count: Int!
+    "Net pesewas in this bucket. For app buckets net = post-fee. For offline + unpaid net = gross (no fee taken)."
+    netPesewas: Int!
+}
+
+type EarningsBucketSummary {
+    bucket: EarningsBucket!
+    "Activity inside the current calendar month (start-of-month through now)."
+    thisMonth: BucketStats!
+    "Activity across all time."
+    allTime: BucketStats!
+}
+
+"""
+One discrete entry in the recent-activity feed on the dashboard.
+A `payoutId` is present for app buckets, an `externalPaymentId` for
+offline buckets, and neither (just `orderId`) for UNPAID rows.
+"""
+type EarningsActivityItem {
+    id: ID!
+    bucket: EarningsBucket!
+    orderId: ID!
+    "Net pesewas this row contributes to its bucket (for UNPAID, the still-owed remainder)."
+    netPesewas: Int!
+    "ISO-8601 timestamp used to sort the feed - payout/external date when present, else order.created_at."
+    dateIso: DateTime!
+    "True when the designer can take action on this row (e.g. review a pending offline payment)."
+    requiresAction: Boolean!
+}
+
+"""
 Compact earnings panel for the designer dashboard. One round-trip
-returns three windowed summaries (this calendar month, last rolling
-30 days, all-time) plus the 5 most-recent payout rows so the
-dashboard never needs a waterfall of separate queries. The full
-windowed report still lives on `/earnings` via `myEarningsSummary`.
+returns the 5 bucket summaries plus the 5 most-recent activity rows
+across all buckets. The full per-payout windowed report still lives
+on `/earnings` via `myEarningsSummary`.
+
+Designer toggles which buckets count as "their earnings" on the FE -
+the BE always returns all five and the FE sums the active selection.
 """
 type EarningsDashboardType {
-    "Current-calendar-month earnings (start-of-month through now)."
-    thisMonth: EarningsSummaryType!
-    "Rolling 30-day window ending now."
-    last30Days: EarningsSummaryType!
-    "All-time earnings since this designer joined."
-    allTime: EarningsSummaryType!
-    "Up to 5 most-recent payouts across all time, newest first."
-    recent: [EarningsBreakdownItemType!]!
+    "Always 5 entries, fixed order matching the EarningsBucket enum."
+    buckets: [EarningsBucketSummary!]!
+    "Up to 5 most-recent activity rows across all buckets, newest first."
+    recent: [EarningsActivityItem!]!
 }
