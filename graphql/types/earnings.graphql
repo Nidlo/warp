@@ -1,38 +1,49 @@
 """
-Per-designer earnings report. Derived from the `payouts` table -
-Nidlo does not hold balances; every entry here is a transfer that
-either reached the designer's MoMo (success) or is awaiting their
-payout-account setup (wallet_pending) / retry (failed).
+Per-designer earnings report across both income paths.
 
-`grossPesewas` and `netPesewas` are summed in canonical pesewas;
-the FE converts to GHS at the boundary like everywhere else.
+Two sources feed the totals:
+  - App-routed payouts via Moolre/Paystack (platform fee charged)
+  - Confirmed offline payments (cash / direct MoMo / bank) - no fee
+    because the money never flowed through Nidlo
+
+`grossPesewas` and `netPesewas` sum across BOTH sources so the
+headline matches the designer dashboard. The offline-only subtotals
+are exposed via `offlineGrossPesewas` / `offlineCount` so the FE
+can break out the offline slice without re-doing the math.
 """
 type EarningsSummaryType {
-    "Number of orders that produced earnings in the selected window."
+    "Number of DISTINCT orders that produced earnings (app + offline) in the selected window."
     ordersCount: Int!
-    "Gross paid by clients (pre-fee) in the window, in pesewas."
+    "Gross across both sources in pesewas (app gross + confirmed offline)."
     grossPesewas: Int!
-    "Total platform fee deducted in the window, in pesewas."
+    "Total platform fee deducted in the window (offline never charges a fee)."
     feePesewas: Int!
-    "Net actually due to the designer in the window, in pesewas."
+    "Net due to the designer (app net + confirmed offline)."
     netPesewas: Int!
-    "Subset of net that has reached the designer's MoMo (status=success)."
+    "Subset of net that has reached the designer's MoMo via the app (payouts.status=success)."
     paidOutPesewas: Int!
-    "Subset of net stuck because the designer hasn't registered a verified payout account (status=wallet_pending)."
+    "Subset of net stuck because the designer hasn't registered a verified payout account."
     awaitingPayoutSetupPesewas: Int!
-    "Per-order breakdown, newest first."
+    "Gross from confirmed OFFLINE payments only - already included in `grossPesewas`. Exposed separately so the FE can render an 'offline' stat without re-summing."
+    offlineGrossPesewas: Int!
+    "Count of confirmed offline payment rows in the window."
+    offlineCount: Int!
+    "Per-row breakdown, newest first. Includes both payouts and confirmed externals; use `source` to tell them apart."
     breakdown: [EarningsBreakdownItemType!]!
 }
 
 type EarningsBreakdownItemType {
+    "`app` for payout rows, `offline` for confirmed external_payments. The FE renders a 'Offline' pill on offline rows."
+    source: String!
+    "For app rows this is the Payout id. For offline rows this is the ExternalPayment id. Used as a stable key in the FE list."
     payoutId: ID!
     orderId: ID!
     grossPesewas: Int!
     feePesewas: Int!
     netPesewas: Int!
-    "PayoutStatus enum value: pending, processing, success, failed, wallet_pending."
+    "PayoutStatus enum value for app rows; constant 'success' for confirmed offline rows."
     status: String!
-    "When the transfer landed on the recipient's MoMo (null until success)."
+    "When the transfer landed (app) or the payment was marked paid (offline)."
     transferredAt: DateTime
     createdAt: DateTime!
 }

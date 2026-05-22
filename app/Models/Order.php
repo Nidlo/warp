@@ -229,10 +229,16 @@ class Order extends Model
                 ->filter(fn (ExternalPayment $ep) => $ep->status === ExternalPaymentStatus::Confirmed)
                 ->sum('amount');
 
-            // External payments are untyped - apply to balance first, overflow to deposit
-            $balanceDeficit = max(0, $balanceAmount - $gatewayBalancePaid);
-            $externalAppliedToBalance = min($totalPaidExternal, $balanceDeficit);
-            $externalAppliedToDeposit = $totalPaidExternal - $externalAppliedToBalance;
+            // External payments are untyped - apply to DEPOSIT first
+            // (chronologically the first thing owed), overflow to balance.
+            // Slice 4 reversed the prior balance-first ordering after the
+            // user reported a deposit-sized offline payment leaving the
+            // Pay-Deposit button visible: clients pay deposit-then-balance,
+            // so externals should clear deposit first to match the
+            // intuitive flow.
+            $depositDeficit = max(0, $depositAmount - $gatewayDepositPaid);
+            $externalAppliedToDeposit = min($totalPaidExternal, $depositDeficit);
+            $externalAppliedToBalance = $totalPaidExternal - $externalAppliedToDeposit;
 
             // ── Amounts owed per phase ──────────────────────────────
             $depositOwed = max(0, $depositAmount - $gatewayDepositPaid - $externalAppliedToDeposit);

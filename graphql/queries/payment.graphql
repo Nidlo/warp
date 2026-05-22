@@ -14,8 +14,8 @@ extend type Query {
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\OrderPayments")
 
-    "Look up a designer-issued payment link by its public token. Auth-gated in Slice 2 (the receiving page requires login); Slice 3 drops the @guard for unauthenticated access."
+    "Look up a designer-issued payment link by its public token. PUBLIC (no auth) so anyone with the URL can see what they owe; throttled aggressively to block token enumeration."
     paymentLinkByToken(token: String!): PaymentLinkType
-        @guard
+        @throttle(name: "payment-link-lookup")
         @field(resolver: "App\\GraphQL\\Queries\\PaymentLinkByToken")
 }

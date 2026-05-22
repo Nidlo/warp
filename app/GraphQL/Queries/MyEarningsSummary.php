@@ -4,26 +4,35 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Queries;
 
+use App\Enums\ExternalPaymentStatus;
 use App\Enums\PayoutStatus;
+use App\Models\ExternalPayment;
 use App\Models\Payout;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * Designer-only earnings summary derived from the `payouts` table.
+ * Designer-only earnings summary across both income paths.
  *
- * Replaces `myWalletBalance`, which framed payouts as a withdrawable
- * platform-held balance. Nidlo never holds funds - every line item
- * here is a transfer that either reached the designer's MoMo (success)
- * or is waiting on their payout-account setup (wallet_pending) /
- * retry (failed).
+ * Two sources feed the report:
+ *   - `payouts`           : money that flowed through Moolre/Paystack
+ *                           with the platform fee already deducted.
+ *   - `external_payments` : offline payments (cash, direct MoMo, bank)
+ *                           that the designer or client recorded and
+ *                           that have been confirmed. No platform fee
+ *                           is charged on offline, so gross == net for
+ *                           that slice.
+ *
+ * Total `grossPesewas` / `netPesewas` are the combined sum of both
+ * sources so the headline matches the dashboard panel's "all-time"
+ * net (Slice 1). The offline-only subtotals are exposed separately
+ * (`offlineGrossPesewas`, `offlineCount`) so the FE can break the
+ * total down without re-doing the addition.
  *
  * Window semantics: `from` and `to` are inclusive and gate on
- * `payouts.created_at`. We use created_at rather than transferred_at
- * so wallet_pending rows (no transferred_at yet) still appear in their
- * earning window - the FE's "you earned X this month" shouldn't drop
- * the un-disbursed ones.
+ * `created_at` of each row (payouts.created_at and
+ * external_payments.created_at respectively).
  */
 class MyEarningsSummary
 {
@@ -35,12 +44,34 @@ class MyEarningsSummary
     {
         $from = $args['from'] ?? Carbon::now()->startOfMonth();
         $to = $args['to'] ?? Carbon::now();
+        $designerId = Auth::id();
 
         $payouts = Payout::query()
-            ->where('designer_id', Auth::id())
+            ->where('designer_id', $designerId)
             ->whereBetween('created_at', [$from, $to])
             ->orderByDesc('created_at')
             ->get();
+
+        // Confirmed externals only - pending offlines aren't money the
+        // designer has agreed they received yet, so they shouldn't move
+        // gross/net. The dashboard panel surfaces pendings in its own
+        // bucket (Slice 1).
+        $externals = ExternalPayment::query()
+            ->whereHas('order', fn ($q) => $q->where('designer_id', $designerId))
+            ->where('status', ExternalPaymentStatus::Confirmed)
+            ->whereBetween('created_at', [$from, $to])
+            ->with('order:id,designer_id')
+            ->orderByDesc('created_at')
+            ->get();
+
+        $payoutGross = (int) $payouts->sum('gross_amount');
+        $payoutFee = (int) $payouts->sum('platform_fee');
+        $payoutNet = (int) $payouts->sum('net_amount');
+
+        // No fee on offline - the money never flowed through Nidlo,
+        // so net == gross for the offline slice.
+        $offlineGross = (int) $externals->sum('amount');
+        $offlineCount = $externals->count();
 
         $paidOutPesewas = (int) $payouts
             ->where('status', PayoutStatus::Success)
@@ -50,28 +81,54 @@ class MyEarningsSummary
             ->where('status', PayoutStatus::WalletPending)
             ->sum('net_amount');
 
+        // ordersCount dedupes across both sources - one order with both
+        // a payout AND a confirmed offline payment still counts once.
+        $orderIds = $payouts->pluck('order_id')
+            ->concat($externals->pluck('order_id'))
+            ->unique();
+
+        $breakdown = $payouts->map(function (Payout $p): array {
+            /** @var PayoutStatus $status */
+            $status = $p->status;
+
+            return [
+                'source' => 'app',
+                'payoutId' => $p->id,
+                'orderId' => $p->order_id,
+                'grossPesewas' => (int) $p->gross_amount,
+                'feePesewas' => (int) $p->platform_fee,
+                'netPesewas' => (int) $p->net_amount,
+                'status' => $status->value,
+                'transferredAt' => $p->transferred_at,
+                'createdAt' => $p->created_at,
+            ];
+        })->concat($externals->map(function (ExternalPayment $ep): array {
+            return [
+                'source' => 'offline',
+                'payoutId' => $ep->id, // FE keys off this; reuse the field.
+                'orderId' => $ep->order_id,
+                'grossPesewas' => (int) $ep->amount,
+                'feePesewas' => 0,
+                'netPesewas' => (int) $ep->amount,
+                'status' => 'success', // confirmed offline = settled
+                'transferredAt' => $ep->paid_at,
+                'createdAt' => $ep->created_at,
+            ];
+        }))
+            ->sortByDesc('createdAt')
+            ->values()
+            ->all();
+
         return [
-            'ordersCount' => $payouts->pluck('order_id')->unique()->count(),
-            'grossPesewas' => (int) $payouts->sum('gross_amount'),
-            'feePesewas' => (int) $payouts->sum('platform_fee'),
-            'netPesewas' => (int) $payouts->sum('net_amount'),
+            'ordersCount' => $orderIds->count(),
+            'grossPesewas' => $payoutGross + $offlineGross,
+            'feePesewas' => $payoutFee,
+            'netPesewas' => $payoutNet + $offlineGross,
             'paidOutPesewas' => $paidOutPesewas,
             'awaitingPayoutSetupPesewas' => $awaitingPayoutSetupPesewas,
-            'breakdown' => $payouts->map(function (Payout $p): array {
-                /** @var PayoutStatus $status */
-                $status = $p->status;
-
-                return [
-                    'payoutId' => $p->id,
-                    'orderId' => $p->order_id,
-                    'grossPesewas' => (int) $p->gross_amount,
-                    'feePesewas' => (int) $p->platform_fee,
-                    'netPesewas' => (int) $p->net_amount,
-                    'status' => $status->value,
-                    'transferredAt' => $p->transferred_at,
-                    'createdAt' => $p->created_at,
-                ];
-            })->values()->all(),
+            'offlineGrossPesewas' => $offlineGross,
+            'offlineCount' => $offlineCount,
+            'breakdown' => $breakdown,
         ];
     }
 }

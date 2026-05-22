@@ -15,8 +15,19 @@ use Illuminate\Validation\ValidationException;
 class ExternalPaymentService
 {
     /**
-     * Record an external/offline payment made by a client.
-     * Purely record-keeping — no fee deduction or payout processing.
+     * Record an external/offline payment on an order. Purely
+     * record-keeping - no fee deduction or payout processing.
+     *
+     * Either party can record:
+     *   - Designer records      -> auto-confirmed (the designer
+     *                              knows the money landed in their
+     *                              wallet; no second-step needed).
+     *   - Client records        -> pending until designer confirms
+     *                              (preserves the trust handshake).
+     *
+     * Anyone else is rejected. The role check moved here from the
+     * resolver so the auto-confirm logic lives next to the status
+     * decision instead of getting split across files.
      */
     public function recordPayment(
         Order $order,
@@ -27,8 +38,10 @@ class ExternalPaymentService
         ?string $notes = null,
         ?array $proofImages = null,
     ): ExternalPayment {
-        // Only the client (or a participant) of the order should record
-        if ($order->client_id !== $recorder->id) {
+        $recorderIsDesigner = $order->designer_id === $recorder->id;
+        $recorderIsClient = $order->client_id === $recorder->id;
+
+        if (! $recorderIsDesigner && ! $recorderIsClient) {
             throw ValidationException::withMessages([
                 'order' => 'You can only record payments for your own orders.',
             ]);
@@ -40,7 +53,7 @@ class ExternalPaymentService
             ]);
         }
 
-        // M-8 - guard against accidental double-entry. If the same client
+        // M-8 - guard against accidental double-entry. If the same actor
         // logged the same amount on the same order in the last hour, treat
         // the second submission as a duplicate. Rejected/cancelled records
         // don't count, so a user who legitimately re-tries after rejection
@@ -61,12 +74,20 @@ class ExternalPaymentService
             ]);
         }
 
+        $status = $recorderIsDesigner
+            ? ExternalPaymentStatus::Confirmed
+            : ExternalPaymentStatus::Pending;
+
         return ExternalPayment::create([
             'order_id' => $order->id,
             'recorded_by' => $recorder->id,
             'amount' => $amountInPesewas,
             'method' => $method,
-            'status' => ExternalPaymentStatus::Pending,
+            'status' => $status,
+            // Designer-recorded rows close the trust handshake on the
+            // same write - we attribute the confirmation to the
+            // recorder so audit shows who marked it confirmed.
+            'confirmed_by' => $recorderIsDesigner ? $recorder->id : null,
             'paid_at' => $paidAt,
             'notes' => $notes,
             'proof_images' => $proofImages,
