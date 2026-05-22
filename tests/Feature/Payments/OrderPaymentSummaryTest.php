@@ -96,11 +96,12 @@ it('reduces balance owed after confirmed external payment', function () {
         ->deposit_status->toBe('success');
 });
 
-it('reduces deposit owed when external payment exceeds balance', function () {
+it('applies external payments to deposit first and overflows to balance', function () {
     $order = createOrderWithPrice(10000);
-    // No gateway payments at all
+    // No gateway payments at all.
 
-    // External payment of 7000 pesewas — exceeds balance (5000), overflows to deposit
+    // External payment of 7000 pesewas - exceeds deposit (5000),
+    // overflow goes to balance under the Slice 4 ordering.
     ExternalPayment::factory()->confirmed()->create([
         'order_id' => $order->id,
         'recorded_by' => $order->client_id,
@@ -110,14 +111,14 @@ it('reduces deposit owed when external payment exceeds balance', function () {
 
     $summary = $order->refresh()->payment_summary;
 
-    // 7000 external: 5000 applied to balance, 2000 overflows to deposit
+    // 7000 external: 5000 clears deposit, 2000 overflows into balance.
     expect($summary)
         ->total_paid_external->toBe(7000)
         ->total_paid->toBe(7000)
         ->amount_remaining->toBe(3000)
-        ->balance_owed->toBe(0)
-        ->deposit_owed->toBe(3000)
-        ->balance_status->toBe('success')
+        ->deposit_owed->toBe(0)
+        ->balance_owed->toBe(3000)
+        ->deposit_status->toBe('success')
         ->is_fully_paid->toBeFalse();
 });
 
@@ -154,7 +155,7 @@ it('shows fully paid when mix of gateway and external covers total', function ()
 it('ignores pending and rejected external payments', function () {
     $order = createOrderWithPrice(10000);
 
-    // Pending external — should NOT count
+    // Pending external - should NOT count
     ExternalPayment::factory()->create([
         'order_id' => $order->id,
         'recorded_by' => $order->client_id,
@@ -162,7 +163,7 @@ it('ignores pending and rejected external payments', function () {
         'status' => ExternalPaymentStatus::Pending,
     ]);
 
-    // Rejected external — should NOT count
+    // Rejected external - should NOT count
     ExternalPayment::factory()->rejected()->create([
         'order_id' => $order->id,
         'recorded_by' => $order->client_id,
