@@ -180,3 +180,102 @@ it('ignores pending and rejected external payments', function () {
         ->balance_owed->toBe(5000)
         ->is_fully_paid->toBeFalse();
 });
+
+// ── Slice 5: per-installment progress ────────────────────────────────
+
+it('returns empty installments array for legacy orders without a schedule', function () {
+    $order = createOrderWithPrice(10000);
+
+    expect($order->payment_summary['installments'])->toBe([]);
+});
+
+it('marks every installment unpaid when no payments have landed', function () {
+    $order = createOrderWithPrice(10_000);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(6000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(4000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+
+    $installments = $order->refresh()->payment_summary['installments'];
+
+    expect($installments)->toHaveCount(2)
+        ->and($installments[0]['stage'])->toBe('at_confirmation')
+        ->and($installments[0]['amount_pesewas'])->toBe(6000)
+        ->and($installments[0]['paid_pesewas'])->toBe(0)
+        ->and($installments[0]['status'])->toBe('unpaid')
+        ->and($installments[1]['status'])->toBe('unpaid');
+});
+
+it('greedily allocates total_paid across installments in stage order', function () {
+    $order = createOrderWithPrice(10_000);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(6000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(4000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+
+    // 8000 confirmed offline - covers full deposit (6000) + part of balance (2000).
+    \App\Models\ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+        'amount' => 8000,
+    ]);
+
+    $installments = $order->refresh()->payment_summary['installments'];
+
+    expect($installments[0]['paid_pesewas'])->toBe(6000)
+        ->and($installments[0]['status'])->toBe('paid')
+        ->and($installments[1]['paid_pesewas'])->toBe(2000)
+        ->and($installments[1]['status'])->toBe('partial');
+});
+
+it('marks every installment paid when total_paid covers the full schedule', function () {
+    $order = createOrderWithPrice(10_000);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(5000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(3000, \App\Enums\PaymentScheduleStage::AtFabricReady)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(2000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 2]);
+
+    \App\Models\ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+        'amount' => 10_000,
+    ]);
+
+    $installments = $order->refresh()->payment_summary['installments'];
+
+    expect($installments)->toHaveCount(3);
+    foreach ($installments as $row) {
+        expect($row['status'])->toBe('paid');
+    }
+});
+
+it('walks installments in canonical stage order, not factory insertion order', function () {
+    $order = createOrderWithPrice(10_000);
+    // Insert in REVERSE stage order to verify the resolver re-sorts.
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(2000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(8000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+
+    \App\Models\ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+        'amount' => 8000,
+    ]);
+
+    $installments = $order->refresh()->payment_summary['installments'];
+
+    // Confirmation row should be FIRST and fully paid; delivered last + unpaid.
+    expect($installments[0]['stage'])->toBe('at_confirmation')
+        ->and($installments[0]['status'])->toBe('paid')
+        ->and($installments[1]['stage'])->toBe('at_delivered')
+        ->and($installments[1]['status'])->toBe('unpaid');
+});
