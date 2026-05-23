@@ -72,6 +72,8 @@ type DesignerProfile {
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
     profileViewsCount: Int! @rename(attribute: "profile_views_count")
     profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")
+    "Off-platform handles / URLs the designer chose to surface. Stored as `{platform: {value, public}}`. The owner sees every entry; non-owner queries see only entries where public is true (server-side scrubbed by applyPublicVisibility)."
+    socialLinks: JSON @rename(attribute: "social_links")
     "Effective public-visibility map (the designer's choices layered over the privacy-first defaults). Keys: bio, pricing, portfolio, experience, stats, city, workshop. The owner edits this from /profile/edit; everyone can read it so the public page knows which sections to render."
     publicVisibility: JSON @method(name: "effectiveVisibility")
     createdAt: DateTime! @rename(attribute: "created_at")

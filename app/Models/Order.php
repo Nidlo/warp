@@ -267,6 +267,48 @@ class Order extends Model
                 $balanceStatus = null;
             }
 
+            // ── Per-installment progress (Slice 5) ─────────────────
+            // Greedy allocation: walk the schedule in stage order and
+            // fill each installment from total_paid until the pool runs
+            // out. The result tells the FE which specific installments
+            // are paid / partial / unpaid - clearer than the Deposit /
+            // Balance binary on a multi-stage schedule. Legacy orders
+            // without a schedule return an empty array (FE keeps the
+            // old two-tile fallback).
+            $installments = [];
+            if ($scheduleItems->isNotEmpty()) {
+                $pool = $totalPaid;
+                $ordered = $scheduleItems
+                    ->sortBy(fn (PaymentScheduleItem $i) => array_search($i->stage, PaymentScheduleStage::inOrder(), true))
+                    ->values();
+
+                /** @var PaymentScheduleItem $item */
+                foreach ($ordered as $item) {
+                    $due = $item->resolvePesewas($confirmedPrice);
+                    $paid = min($pool, $due);
+                    $pool -= $paid;
+
+                    if ($paid >= $due && $due > 0) {
+                        $status = 'paid';
+                    } elseif ($paid > 0) {
+                        $status = 'partial';
+                    } else {
+                        $status = 'unpaid';
+                    }
+
+                    /** @var PaymentScheduleStage $stage */
+                    $stage = $item->stage;
+                    $installments[] = [
+                        'schedule_item_id' => $item->id,
+                        'stage' => $stage->value,
+                        'stage_label' => $stage->label(),
+                        'amount_pesewas' => $due,
+                        'paid_pesewas' => $paid,
+                        'status' => $status,
+                    ];
+                }
+            }
+
             return [
                 'deposit_status' => $depositStatus,
                 'balance_status' => $balanceStatus,
@@ -279,6 +321,7 @@ class Order extends Model
                 'deposit_owed' => $depositOwed,
                 'balance_owed' => $balanceOwed,
                 'is_fully_paid' => $isFullyPaid,
+                'installments' => $installments,
             ];
         });
     }

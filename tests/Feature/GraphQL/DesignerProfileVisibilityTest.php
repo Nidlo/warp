@@ -320,3 +320,53 @@ it('me { designerProfile } returns the full editable set for the owner', functio
     expect($p['portfolioImages'])->toHaveCount(2);
     expect($p['publicVisibility'])->toBeArray();
 });
+
+// ── Social links per-entry public flag ─────────────────────────────
+
+it('only surfaces social_links entries with public=true to a non-owner', function () {
+    $owner = makeVisibilityDesigner([
+        'display_name' => 'Social Designer',
+        'social_links' => [
+            'instagram' => ['value' => 'adwoa', 'public' => true],
+            'tiktok' => ['value' => 'adwoastudio', 'public' => false],
+            'website' => ['value' => 'https://adwoastudio.com', 'public' => true],
+        ],
+    ]);
+    $slug = $owner->designerProfile->slug;
+
+    $visitor = User::factory()->client()->create();
+
+    $res = $this->actingAs($visitor, 'sanctum')->postJson('/graphql', [
+        'query' => 'query ($slug: String!) {
+            designer(slug: $slug) {
+                designerProfile { socialLinks }
+            }
+        }',
+        'variables' => ['slug' => $slug],
+    ]);
+    $res->assertSuccessful();
+
+    $links = $res->json('data.designer.designerProfile.socialLinks');
+    expect($links)->toHaveKey('instagram')
+        ->and($links)->toHaveKey('website')
+        ->and($links)->not->toHaveKey('tiktok');
+});
+
+it('returns the full social_links map (including private entries) to the owner', function () {
+    $owner = makeVisibilityDesigner([
+        'social_links' => [
+            'instagram' => ['value' => 'adwoa', 'public' => true],
+            'tiktok' => ['value' => 'adwoastudio', 'public' => false],
+        ],
+    ]);
+
+    $res = $this->actingAs($owner, 'sanctum')->postJson('/graphql', [
+        'query' => 'query { me { designerProfile { socialLinks } } }',
+    ]);
+    $res->assertSuccessful();
+
+    $links = $res->json('data.me.designerProfile.socialLinks');
+    expect($links)->toHaveKey('instagram')
+        ->and($links)->toHaveKey('tiktok')
+        ->and($links['tiktok']['public'])->toBeFalse();
+});
