@@ -35,9 +35,9 @@ type PaymentInitiation {
 type PaymentSummary {
     depositStatus: String @rename(attribute: "deposit_status")
     balanceStatus: String @rename(attribute: "balance_status")
-    "Phase target: 50% of confirmed price"
+    "Sum of installments due at_confirmation (deposit phase target). Legacy 50% fallback when no schedule is set."
     depositAmount: Int @rename(attribute: "deposit_amount")
-    "Phase target: remaining 50% of confirmed price"
+    "Sum of installments due after at_confirmation (balance phase target). Legacy 50% fallback when no schedule is set."
     balanceAmount: Int @rename(attribute: "balance_amount")
     "Total paid via gateway (successful Payment records) in pesewas"
     totalPaidGateway: Int! @rename(attribute: "total_paid_gateway")
@@ -53,4 +53,27 @@ type PaymentSummary {
     balanceOwed: Int! @rename(attribute: "balance_owed")
     "Whether the order is fully paid"
     isFullyPaid: Boolean! @rename(attribute: "is_fully_paid")
+    "Per-installment progress in stage order. Empty when no schedule is set (FE renders the Deposit/Balance fallback in that case)."
+    installments: [PaymentSummaryInstallment!]!
+}
+
+"""
+One installment of an order's payment schedule, joined with how much
+of `total_paid` has been greedily allocated to it (stage-order fill).
+Mirrors PaymentScheduleItemType but carries the live `paidPesewas`
+allocation so the FE can render per-stage progress without re-doing
+the math.
+"""
+type PaymentSummaryInstallment {
+    scheduleItemId: ID! @rename(attribute: "schedule_item_id")
+    "PaymentScheduleStage value: at_confirmation, at_fabric_ready, ..., at_delivered."
+    stage: String!
+    "Human-friendly label rendered server-side to keep FE in sync with the canonical map."
+    stageLabel: String! @rename(attribute: "stage_label")
+    "Amount due for this installment, in pesewas."
+    amountPesewas: Int! @rename(attribute: "amount_pesewas")
+    "Amount of total_paid greedily allocated to this installment."
+    paidPesewas: Int! @rename(attribute: "paid_pesewas")
+    "'paid' when fully covered, 'partial' when 0 < paid < amount, 'unpaid' otherwise."
+    status: String!
 }

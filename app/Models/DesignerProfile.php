@@ -250,6 +250,19 @@ class DesignerProfile extends Model
             $this->workshop_lat = null;
             $this->workshop_lng = null;
         }
+
+        // Social links carry their own per-entry public flag (set by the
+        // designer in the editor). For a non-owner request we hard-strip
+        // every entry where public is not true so a private handle never
+        // leaves the server, even if the FE forgot to filter.
+        $links = is_array($this->social_links) ? $this->social_links : [];
+        $publicLinks = [];
+        foreach ($links as $platform => $entry) {
+            if (is_array($entry) && ! empty($entry['public']) && isset($entry['value']) && $entry['value'] !== '') {
+                $publicLinks[$platform] = $entry;
+            }
+        }
+        $this->social_links = $publicLinks === [] ? null : $publicLinks;
     }
 
     /**
