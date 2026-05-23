@@ -56,6 +56,17 @@ class ProfileService
                 }
             }
 
+            // Social links: full replace per save (the FE editor submits
+            // the complete map every time) but every entry is run through
+            // the normalizer so a typed "@adwoa" or pasted profile URL
+            // becomes the canonical stored handle, and unknown platform
+            // keys are dropped silently. Same intent as the visibility
+            // coerce-and-gate just below: never trust the FE shape.
+            if (array_key_exists('social_links', $data)) {
+                $incoming = is_array($data['social_links']) ? $data['social_links'] : [];
+                $data['social_links'] = SocialLinks::normalize($incoming);
+            }
+
             // Visibility is a partial patch: merge the incoming keys over
             // whatever the designer already had so a toggle for one section
             // doesn't silently reset the others. Only the eight known keys
