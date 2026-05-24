@@ -19,11 +19,9 @@ input InitiatePaymentInput {
 input InitiatePaymentByLinkInput {
     "Public token from the /pay/{token} URL."
     token: String!
-    "Payment method hint. Moolre's hosted POS page lets the customer pick again, but we still record the FE's preference."
+    "Payment method hint. The hosted checkout lets the customer pick again, but we still record the FE's preference."
     method: String!
-    "Webhook URL Moolre calls when the payment settles. The FE composes this from the link token so the BE doesn't need to know the public origin."
-    callbackUrl: String!
-    "URL Moolre redirects the customer to after the hosted page closes (success or cancel). Optional - falls back to the callbackUrl host's /pay/{token}/done."
+    "URL the customer's browser returns to after the hosted checkout closes (success or cancel). The BE derives the webhook URL itself."
     redirectUrl: String
     "Optional phone hint - the hosted page also asks for it, but pre-filling lets us pre-validate the network in the FE."
     phone: String
@@ -41,4 +39,9 @@ extend type Mutation {
     initiatePaymentByLink(input: InitiatePaymentByLinkInput!): PaymentInitiation!
         @throttle(name: "payment-link-initiate")
         @field(resolver: "App\\GraphQL\\Mutations\\InitiatePaymentByLink")
+
+    "Verify an anonymous link-payment after the hosted checkout redirects the customer back. PUBLIC (no auth) - both token and reference required so a leaked reference alone can't trigger verifies. Triggers a server-to-server status check at the gateway and flips the link to `used` if the gateway confirms success."
+    verifyPaymentLinkPayment(token: String!, reference: String!): PaymentLinkType
+        @throttle(name: "payment-link-verify")
+        @field(resolver: "App\\GraphQL\\Mutations\\VerifyPaymentLinkPayment")
 }

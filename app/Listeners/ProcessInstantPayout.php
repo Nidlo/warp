@@ -6,33 +6,26 @@ namespace App\Listeners;
 
 use App\Enums\PaymentStatus;
 use App\Events\PaymentStatusChanged;
-use App\Services\Payment\PayoutService;
-use Illuminate\Support\Facades\Log;
+use App\Jobs\ProcessPayoutJob;
 
+/**
+ * Hand the payout off to a queued, retryable job. We used to do the
+ * gateway transfer synchronously here, which meant a transient outage
+ * silently stranded the designer with money in their virtual wallet
+ * but no MoMo SMS. The job handles retries (10 attempts, exponential
+ * backoff) and ShouldBeUnique guarding against double-dispatch from a
+ * webhook re-delivery.
+ */
 class ProcessInstantPayout
 {
-    public function __construct(
-        private readonly PayoutService $payoutService,
-    ) {}
-
     public function handle(PaymentStatusChanged $event): void
     {
         $payment = $event->payment;
 
-        // Only process payouts for successful payments
         if ($payment->status !== PaymentStatus::Success) {
             return;
         }
 
-        try {
-            $this->payoutService->processInstantPayout($payment);
-        } catch (\Throwable $e) {
-            // Log but don't throw — payment success should not be blocked by payout failure
-            Log::error('Instant payout processing failed', [
-                'payment_id' => $payment->id,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-        }
+        ProcessPayoutJob::dispatch($payment->id);
     }
 }

@@ -23,6 +23,7 @@ class PaymentService
 {
     public function __construct(
         private readonly PaymentGatewayManager $gatewayManager,
+        private readonly SurchargeService $surchargeService,
     ) {}
 
     /**
@@ -84,9 +85,20 @@ class PaymentService
         $phone = preg_replace('/[^0-9]/', '', $payer->phone ?? '');
         $email = $payer->email ?? "{$phone}@".config('app.fallback_customer_email_domain');
 
+        // Surcharge: customer pays link.amount + Nidlo margin. The
+        // gateway adds its own deposit fee on top at checkout; we
+        // don't model it. Designer is paid `amount` (base) so the
+        // margin funds the gateway's withdrawal fee + platform spread.
+        $surcharge = $this->surchargeService->calculate(
+            linkAmountPesewas: $amount,
+            countryCode: $payer->country_code ?? config('app.default_country_code', 'GH'),
+            designerId: $order->designer_id,
+        );
+        $totalCharged = $surcharge['totalChargedPesewas'];
+
         $initiationData = new PaymentInitiationData(
             reference: $reference,
-            amountInPesewas: $amount,
+            amountInPesewas: $totalCharged,
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
@@ -118,6 +130,8 @@ class PaymentService
                 'order_id' => $order->id,
                 'payer_id' => $payer->id,
                 'amount' => $amount,
+                'nidlo_margin_pesewas' => $surcharge['nidloMarginPesewas'],
+                'total_charged_pesewas' => $totalCharged,
                 'currency' => 'GHS',
                 'type' => $type,
                 'method' => $method,
@@ -233,13 +247,35 @@ class PaymentService
         $reference = $this->generateReference($order->id);
         $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
 
+        // Gateway requires a syntactically valid, deliverable-looking
+        // email. The anonymous payer's email is unknown (we don't
+        // collect it), so fall back through: order's client email,
+        // then the platform's outbound address. The phone-derived
+        // form uses the FROM-address domain (not the RFC2606 reserved
+        // ".invalid" TLD - real gateway validators reject it).
+        $fromAddress = (string) config('mail.from.address', 'noreply@nidlo.com');
+        $fromDomain = str_contains($fromAddress, '@')
+            ? substr($fromAddress, (int) strpos($fromAddress, '@') + 1)
+            : 'nidlo.com';
+        $email = $order->client?->email
+            ?? ($cleanPhone !== '' ? $cleanPhone.'@'.$fromDomain : $fromAddress);
+
+        $baseAmount = (int) $link->amount_pesewas;
+        $surcharge = $this->surchargeService->calculate(
+            linkAmountPesewas: $baseAmount,
+            countryCode: $order->client?->country_code
+                ?? config('app.default_country_code', 'GH'),
+            designerId: $order->designer_id,
+        );
+        $totalCharged = $surcharge['totalChargedPesewas'];
+
         $initiationData = new PaymentInitiationData(
             reference: $reference,
-            amountInPesewas: (int) $link->amount_pesewas,
+            amountInPesewas: $totalCharged,
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
-            email: $cleanPhone.'@'.config('app.fallback_customer_email_domain'),
+            email: $email,
             phone: $cleanPhone,
             description: "Nidlo {$link->label}",
             metadata: [
@@ -257,7 +293,9 @@ class PaymentService
                 'order_id' => $order->id,
                 'payer_id' => null,
                 'payment_link_id' => $link->id,
-                'amount' => (int) $link->amount_pesewas,
+                'amount' => $baseAmount,
+                'nidlo_margin_pesewas' => $surcharge['nidloMarginPesewas'],
+                'total_charged_pesewas' => $totalCharged,
                 'currency' => 'GHS',
                 'type' => PaymentType::Balance,
                 'method' => $method,
@@ -931,6 +969,7 @@ class PaymentService
 
         return match (true) {
             str_contains($needle, 'invalid_phone') || str_contains($needle, 'invalid phone') => 'That phone number didn\'t look right to your provider. Double-check it and try again.',
+            str_contains($needle, 'invalid email') || str_contains($needle, 'invalid_email') || str_contains($needle, 'email is required') => 'Couldn\'t prepare the payment session. Please try again in a moment.',
             str_contains($needle, 'insufficient') => 'Your mobile money balance is too low for this payment. Top up and try again.',
             str_contains($needle, 'invalid_otp') || str_contains($needle, 'incorrect otp') => 'That OTP code didn\'t match. Check the code your provider sent and try again.',
             str_contains($needle, 'expired') => 'That payment session has expired. Please start the payment over.',

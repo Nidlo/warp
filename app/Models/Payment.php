@@ -24,6 +24,8 @@ class Payment extends Model
         'payer_id',
         'payment_link_id',
         'amount',
+        'nidlo_margin_pesewas',
+        'total_charged_pesewas',
         'currency',
         'type',
         'method',
@@ -47,6 +49,8 @@ class Payment extends Model
     {
         return [
             'amount' => 'integer',
+            'nidlo_margin_pesewas' => 'integer',
+            'total_charged_pesewas' => 'integer',
             'type' => PaymentType::class,
             'method' => PaymentMethod::class,
             'status' => PaymentStatus::class,

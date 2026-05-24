@@ -35,15 +35,29 @@ class PayoutService
             return null;
         }
 
-        // Don't process if already paid out
+        // Idempotency: skip if a TERMINAL or wallet-holding payout
+        // already exists. A previously Failed payout is allowed to
+        // re-run (the job's retry loop) - we delete it and start
+        // over so the wallet ledger stays clean.
         $existingPayout = Payout::where('payment_id', $payment->id)->first();
         if ($existingPayout !== null) {
-            Log::info('Payout already exists for payment', [
-                'payment_id' => $payment->id,
-                'payout_id' => $existingPayout->id,
-            ]);
+            if (in_array($existingPayout->status, [
+                PayoutStatus::Pending,
+                PayoutStatus::Processing,
+                PayoutStatus::Success,
+                PayoutStatus::WalletPending,
+            ], true)) {
+                Log::info('Payout already exists for payment', [
+                    'payment_id' => $payment->id,
+                    'payout_id' => $existingPayout->id,
+                    'status' => $existingPayout->status->value,
+                ]);
 
-            return $existingPayout;
+                return $existingPayout;
+            }
+            // Failed: ledger was already reversed at fail time; drop
+            // the row so the retry below can recreate it cleanly.
+            $existingPayout->delete();
         }
 
         $order = $payment->order;
@@ -76,60 +90,73 @@ class PayoutService
         $platform = PlatformAccount::resolve();
         $reference = $this->generatePayoutReference($order->id);
 
-        return DB::transaction(function () use ($payment, $order, $designer, $feeData, $platform, $reference) {
-            // ── Step 1: Deposit gross into platform wallet (ledger entry) ──
-            $platform->deposit($payment->amount, [
-                'type' => 'client_payment',
-                'payment_id' => $payment->id,
-                'order_id' => $order->id,
-            ]);
+        // Phase A (transactional): commit the wallet ledger writes
+        // so the designer's in-app balance reflects the payment even
+        // if the external transfer later throws + retries. We make
+        // these writes idempotent on payment_id so retried jobs don't
+        // double-credit; the wallet library's metadata-search picks
+        // up the prior entry on subsequent runs.
+        $alreadyCredited = $designer
+            ->transactions()
+            ->where('meta->payment_id', $payment->id)
+            ->where('meta->type', 'designer_payout')
+            ->exists();
 
-            // ── Step 2: Transfer net from platform → designer virtual wallet ──
-            $platform->transfer($designer, $feeData['net'], [
-                'type' => 'designer_payout',
-                'payment_id' => $payment->id,
-                'order_id' => $order->id,
-                'gross_amount' => $payment->amount,
-                'platform_fee' => $feeData['fee'],
-                'fee_rate' => $feeData['rate'],
-            ]);
+        if (! $alreadyCredited) {
+            DB::transaction(function () use ($payment, $order, $designer, $feeData, $platform) {
+                $platform->deposit($payment->amount, [
+                    'type' => 'client_payment',
+                    'payment_id' => $payment->id,
+                    'order_id' => $order->id,
+                ]);
 
-            // ── Step 3: Check if designer has a verified payout destination ──
-            $walletAccount = $designer->primaryWalletAccount;
+                $platform->transfer($designer, $feeData['net'], [
+                    'type' => 'designer_payout',
+                    'payment_id' => $payment->id,
+                    'order_id' => $order->id,
+                    'gross_amount' => $payment->amount,
+                    'platform_fee' => $feeData['fee'],
+                    'fee_rate' => $feeData['rate'],
+                ]);
+            });
+        }
 
-            if ($walletAccount !== null) {
-                return $this->initiateExternalTransfer(
-                    payment: $payment,
-                    designer: $designer,
-                    order: $order,
-                    feeData: $feeData,
-                    reference: $reference,
-                    phone: $walletAccount->account_number,
-                    network: $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number),
-                    name: $walletAccount->account_name,
-                );
-            }
+        // Phase B (non-transactional): external transfer. May throw
+        // on gateway failure - the job catches + retries. The wallet
+        // credit from Phase A persists across retries.
+        $walletAccount = $designer->primaryWalletAccount;
 
-            // ── No payout account — money stays in virtual wallet ──
-            Log::info('Designer has no payout account, marking wallet_pending', [
-                'designer_id' => $designer->id,
-                'order_id' => $order->id,
-                'net_amount' => $feeData['net'],
-            ]);
+        if ($walletAccount !== null) {
+            return $this->initiateExternalTransfer(
+                payment: $payment,
+                designer: $designer,
+                order: $order,
+                feeData: $feeData,
+                reference: $reference,
+                phone: $walletAccount->account_number,
+                network: $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number),
+                name: $walletAccount->account_name,
+            );
+        }
 
-            return Payout::create([
-                'payment_id' => $payment->id,
-                'designer_id' => $designer->id,
-                'order_id' => $order->id,
-                'gross_amount' => $payment->amount,
-                'platform_fee' => $feeData['fee'],
-                'fee_rate' => $feeData['rate'],
-                'net_amount' => $feeData['net'],
-                'status' => PayoutStatus::WalletPending,
-                'reference' => $reference,
-                'metadata' => ['reason' => 'no_payout_account'],
-            ]);
-        });
+        Log::info('Designer has no payout account, marking wallet_pending', [
+            'designer_id' => $designer->id,
+            'order_id' => $order->id,
+            'net_amount' => $feeData['net'],
+        ]);
+
+        return Payout::create([
+            'payment_id' => $payment->id,
+            'designer_id' => $designer->id,
+            'order_id' => $order->id,
+            'gross_amount' => $payment->amount,
+            'platform_fee' => $feeData['fee'],
+            'fee_rate' => $feeData['rate'],
+            'net_amount' => $feeData['net'],
+            'status' => PayoutStatus::WalletPending,
+            'reference' => $reference,
+            'metadata' => ['reason' => 'no_payout_account'],
+        ]);
     }
 
     /**
@@ -218,7 +245,7 @@ class PayoutService
             return $payout;
         }
 
-        // Reverse the virtual wallet withdrawal — deposit back to designer
+        // Reverse the virtual wallet withdrawal: deposit back to designer.
         try {
             $designer = $payout->designer;
             if ($designer !== null) {
@@ -364,6 +391,38 @@ class PayoutService
         string $network,
         string $name,
     ): Payout {
+        // Balance pre-check: bail before withdrawing if our gateway
+        // wallet can't cover the transfer + estimated withdrawal fee.
+        // null means the balance call itself failed - we proceed
+        // anyway since stuck balance-checks must not permanently
+        // block real payouts.
+        $primary = $this->gatewayManager->primary();
+        if ($primary instanceof MoolreService) {
+            // Defensive: a balance-check that throws (network blip,
+            // Mockery in tests, unexpected API shape) must not break
+            // real payouts. Treat any error as "unknown balance" and
+            // proceed.
+            try {
+                $balance = $primary->checkAccountBalance();
+            } catch (\Throwable $e) {
+                Log::warning('Payout: balance check threw, proceeding without it', [
+                    'error' => $e->getMessage(),
+                ]);
+                $balance = null;
+            }
+            if ($balance !== null && $balance < $feeData['net']) {
+                Log::warning('Payout: insufficient gateway balance, deferring', [
+                    'payment_id' => $payment->id,
+                    'required' => $feeData['net'],
+                    'available' => $balance,
+                ]);
+
+                throw new \RuntimeException(
+                    "Insufficient gateway balance for payout (need {$feeData['net']}, have {$balance}); will retry."
+                );
+            }
+        }
+
         // Withdraw from designer's virtual wallet (money leaving the system)
         $designer->withdraw($feeData['net'], [
             'type' => 'payout_withdrawal',
@@ -403,39 +462,47 @@ class PayoutService
                 'provider_reference' => $response->providerReference,
                 'metadata' => ['transfer_response' => $response->data],
             ]);
-        } else {
-            Log::error('Payout transfer failed', [
+
+            return $payout->refresh();
+        }
+
+        // Transfer failed. Reverse the wallet withdrawal so the
+        // designer's in-app balance reflects reality, mark the row
+        // failed for ops visibility, and THROW so the queued retry
+        // loop in ProcessPayoutJob picks it up. Throwing is what
+        // distinguishes the new flow from the old "swallow + log"
+        // synchronous listener.
+        Log::warning('Payout transfer failed (will retry via job)', [
+            'payout_id' => $payout->id,
+            'reference' => $reference,
+            'provider' => $response->provider->value,
+            'error' => $response->message,
+        ]);
+
+        try {
+            $designer->deposit($feeData['net'], [
+                'type' => 'payout_reversal',
                 'payout_id' => $payout->id,
-                'reference' => $reference,
-                'provider' => $response->provider->value,
-                'error' => $response->message,
+                'reason' => 'transfer_failed',
             ]);
-
-            // Reverse the withdrawal — money goes back to designer's virtual wallet
-            try {
-                $designer->deposit($feeData['net'], [
-                    'type' => 'payout_reversal',
-                    'payout_id' => $payout->id,
-                    'reason' => 'transfer_failed',
-                ]);
-            } catch (\Throwable $e) {
-                Log::error('Failed to reverse wallet withdrawal', [
-                    'payout_id' => $payout->id,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-
-            $payout->update([
-                'provider' => $response->provider,
-                'status' => PayoutStatus::Failed,
-                'metadata' => [
-                    'transfer_error' => $response->message,
-                    'transfer_data' => $response->data,
-                ],
+        } catch (\Throwable $e) {
+            Log::error('Failed to reverse wallet withdrawal', [
+                'payout_id' => $payout->id,
+                'error' => $e->getMessage(),
             ]);
         }
 
-        return $payout->refresh();
+        $payout->update([
+            'provider' => $response->provider,
+            'status' => PayoutStatus::Failed,
+            'last_error' => substr($response->message, 0, 1000),
+            'metadata' => [
+                'transfer_error' => $response->message,
+                'transfer_data' => $response->data,
+            ],
+        ]);
+
+        throw new \RuntimeException("Gateway transfer failed: {$response->message}");
     }
 
     /**

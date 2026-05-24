@@ -104,7 +104,6 @@ it('initiates an anonymous payment using a valid active token', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -118,6 +117,47 @@ it('initiates an anonymous payment using a valid active token', function () {
         ->and($payment->status)->toBe(PaymentStatus::Pending);
 });
 
+it('passes the surcharged total to the gateway and stores the breakdown on the Payment row', function () {
+    \App\Models\PaymentSurchargeRate::updateOrCreate(
+        ['country_code' => 'GH'],
+        ['nidlo_margin_bps' => 200, 'nidlo_margin_cap_pesewas' => 2000, 'is_active' => true],
+    );
+
+    // Inspect what amount actually reached the gateway.
+    $gatewayAmount = null;
+    $this->moolreMock->shouldReceive('initializePayment')
+        ->andReturnUsing(function ($data) use (&$gatewayAmount) {
+            $gatewayAmount = $data->amountInPesewas;
+
+            return new \App\Services\Payment\GatewayResponse(
+                success: true,
+                message: 'ok',
+                provider: \App\Enums\PaymentProvider::Moolre,
+                authorizationUrl: 'https://checkout.example/abc',
+                providerReference: 'ref-1',
+                providerStatus: 'pending',
+                data: [],
+            );
+        });
+
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 10_000]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+    ]);
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+
+    expect($gatewayAmount)->toBe(10_200); // base 100 GHS + 2% margin
+
+    $payment = Payment::firstWhere('payment_link_id', $link->id);
+    expect((int) $payment->amount)->toBe(10_000)
+        ->and((int) $payment->nidlo_margin_pesewas)->toBe(200)
+        ->and((int) $payment->total_charged_pesewas)->toBe(10_200);
+});
+
 it('rejects revoked tokens before touching the gateway', function () {
     $order = pliOrder();
     $link = pliLink($order, ['status' => PaymentLinkStatus::Revoked]);
@@ -127,7 +167,6 @@ it('rejects revoked tokens before touching the gateway', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -143,7 +182,6 @@ it('rejects already-paid tokens', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -156,7 +194,6 @@ it('rejects unknown tokens', function () {
     $response = pliMutation([
         'token' => 'not-a-real-token',
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/x',
         'phone' => '0241111111',
     ]);
 
@@ -172,7 +209,6 @@ it('dedupes a retry using the same idempotencyKey + token', function () {
     $first = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => $idempotencyKey,
     ]);
@@ -181,7 +217,6 @@ it('dedupes a retry using the same idempotencyKey + token', function () {
     $second = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => $idempotencyKey,
     ]);
@@ -200,7 +235,6 @@ it('throttles initiate calls past the per-token cap (10/hour)', function () {
         $r = pliMutation([
             'token' => $link->token,
             'method' => 'momo_mtn',
-            'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
             'phone' => '0241111111',
             'idempotencyKey' => "key-$i",
         ]);
@@ -210,7 +244,6 @@ it('throttles initiate calls past the per-token cap (10/hour)', function () {
     $blocked = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => 'key-11th',
     ]);
@@ -226,7 +259,7 @@ it('flips the link to Used when the webhook confirms the payment succeeded', fun
     $payment = $service->initiateByLink(
         link: $link,
         method: \App\Enums\PaymentMethod::MomoMtn,
-        callbackUrl: 'https://nidlo.test/cb',
+        callbackUrl: 'https://nidlo.test/api/webhooks/moolre',
         phone: '0241111111',
     );
     expect($link->fresh()->status)->toBe(PaymentLinkStatus::Active);
@@ -264,7 +297,6 @@ it('does NOT collide with a stale in-app pending balance on the same order', fun
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -290,7 +322,6 @@ it('sweeps a stale link-driven pending before allowing a fresh attempt', functio
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -311,7 +342,6 @@ it('still blocks two concurrent fresh link attempts via the new per-link partial
     pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => 'first-key',
     ])->assertSuccessful();
@@ -322,7 +352,6 @@ it('still blocks two concurrent fresh link attempts via the new per-link partial
     $blocked = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => 'second-key',
     ]);
