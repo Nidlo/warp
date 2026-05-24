@@ -333,7 +333,7 @@ class MoolreService implements PaymentGateway
                 'email' => $data->email ?? '',
                 'externalref' => $data->reference,
                 'callback' => $data->callbackUrl,
-                'redirect' => $data->callbackUrl,
+                'redirect' => $data->redirectUrl ?? $data->callbackUrl,
                 'reusable' => '0',
                 'currency' => $data->currency,
                 'accountnumber' => $this->accountNumber,

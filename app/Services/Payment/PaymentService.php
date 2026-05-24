@@ -197,14 +197,9 @@ class PaymentService
         PaymentMethod $method,
         string $callbackUrl,
         ?string $phone = null,
-        ?string $otp = null,
-        ?string $sessionId = null,
         ?string $idempotencyKey = null,
+        ?string $redirectUrl = null,
     ): Payment {
-        if ($otp !== null && $sessionId !== null) {
-            return $this->resumeOtpLinkPayment($link, $method, $callbackUrl, $phone, $otp, $sessionId);
-        }
-
         if ($link->status !== PaymentLinkStatus::Active) {
             throw ValidationException::withMessages([
                 'token' => ['This payment link is no longer active.'],
@@ -252,6 +247,7 @@ class PaymentService
                 'payment_link_id' => $link->id,
                 'anonymous_payer' => true,
             ],
+            redirectUrl: $redirectUrl,
         );
 
         $response = $this->gatewayManager->initializePayment($initiationData);
@@ -296,115 +292,16 @@ class PaymentService
             ]);
         }
 
-        if ($response->requiresOtp) {
-            $payment->update([
-                'session_id' => $response->sessionId,
-                'metadata' => [
-                    'requires_otp' => true,
-                    'gateway_code' => $response->data['code'] ?? null,
-                ],
-            ]);
-
-            return $payment->refresh();
-        }
-
+        // Hosted-link flow: Moolre's POS page handles MoMo, card, OTP,
+        // and PIN entry. The FE redirects the payer to authorization_url
+        // and the webhook closes the Payment row out from
+        // markPaymentSuccess when the customer approves.
         $payment->update([
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
             'metadata' => [
                 'authorization_url' => $response->authorizationUrl,
             ],
-        ]);
-
-        return $payment->refresh();
-    }
-
-    /**
-     * Resume an OTP-required payment that originated from a link.
-     * Matches on payment_link_id + sessionId because the anonymous
-     * caller has no User row to key off. Mirrors resumeOtpPayment's
-     * "send OTP via gateway->initializePayment with otp + sessionId
-     * threaded through" pattern - OTP is Moolre-only today.
-     *
-     * @throws ValidationException
-     */
-    private function resumeOtpLinkPayment(
-        PaymentLink $link,
-        PaymentMethod $method,
-        string $callbackUrl,
-        ?string $phone,
-        string $otp,
-        string $sessionId,
-    ): Payment {
-        $payment = Payment::query()
-            ->where('payment_link_id', $link->id)
-            ->where('session_id', $sessionId)
-            ->where('status', PaymentStatus::Pending)
-            ->first();
-
-        if ($payment === null) {
-            throw ValidationException::withMessages([
-                'otp' => ['No matching payment session - start over.'],
-            ]);
-        }
-
-        if ($payment->created_at !== null && $payment->created_at->lt(now()->subMinutes(6))) {
-            $payment->update([
-                'status' => PaymentStatus::Failed,
-                'provider_status' => 'expired',
-            ]);
-
-            throw ValidationException::withMessages([
-                'payment' => ['That OTP session has expired. Please start a new payment.'],
-            ]);
-        }
-
-        $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
-
-        $initiationData = new PaymentInitiationData(
-            reference: $payment->reference,
-            amountInPesewas: (int) $payment->amount,
-            currency: 'GHS',
-            method: $method,
-            callbackUrl: $callbackUrl,
-            email: $cleanPhone.'@'.config('app.fallback_customer_email_domain'),
-            phone: $cleanPhone,
-            otp: $otp,
-            sessionId: $sessionId,
-            description: "Nidlo {$link->label} OTP verification",
-            metadata: [
-                'order_id' => $link->order_id,
-                'payment_link_id' => $link->id,
-                'anonymous_payer' => true,
-            ],
-        );
-
-        $gateway = $this->gatewayManager->gateway(PaymentProvider::Moolre);
-        $response = $gateway->initializePayment($initiationData);
-
-        if (! $response->success) {
-            $payment->update([
-                'metadata' => array_merge($payment->metadata ?? [], [
-                    'otp_error' => $response->message,
-                ]),
-            ]);
-
-            throw ValidationException::withMessages([
-                'payment' => [$this->friendlyGatewayError($response->message)],
-            ]);
-        }
-
-        $merged = array_merge($payment->metadata ?? [], [
-            'otp_verified' => true,
-            'authorization_url' => $response->authorizationUrl,
-        ]);
-        unset($merged['requires_otp']);
-
-        $payment->update([
-            'provider_reference' => $response->providerReference,
-            'provider_status' => $response->providerStatus,
-            'session_id' => null,
-            'metadata' => $merged,
         ]);
 
         return $payment->refresh();

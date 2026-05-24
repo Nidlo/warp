@@ -19,16 +19,14 @@ input InitiatePaymentInput {
 input InitiatePaymentByLinkInput {
     "Public token from the /pay/{token} URL."
     token: String!
-    "Payment method: momo_mtn, momo_vodafone, momo_airteltigo (card is deferred)."
+    "Payment method hint. Moolre's hosted POS page lets the customer pick again, but we still record the FE's preference."
     method: String!
-    "Callback URL for any provider redirects (Paystack hosted page in future); MoMo USSD ignores this."
+    "Webhook URL Moolre calls when the payment settles. The FE composes this from the link token so the BE doesn't need to know the public origin."
     callbackUrl: String!
-    "Phone number to bill (must match the network)."
-    phone: String!
-    "Moolre OTP code (first-time payers only)."
-    otp: String
-    "Session ID returned alongside the OTP requirement."
-    sessionId: String
+    "URL Moolre redirects the customer to after the hosted page closes (success or cancel). Optional - falls back to the callbackUrl host's /pay/{token}/done."
+    redirectUrl: String
+    "Optional phone hint - the hosted page also asks for it, but pre-filling lets us pre-validate the network in the FE."
+    phone: String
     "Client-generated UUID to dedupe network retries of the same submit."
     idempotencyKey: String
 }

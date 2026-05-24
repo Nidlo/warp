@@ -26,7 +26,7 @@ final readonly class InitiatePaymentByLink
     ) {}
 
     /**
-     * @param  array{input: array{token: string, method: string, callbackUrl: string, phone: string, otp?: string, sessionId?: string, idempotencyKey?: string}}  $args
+     * @param  array{input: array{token: string, method: string, callbackUrl: string, redirectUrl?: ?string, phone?: ?string, idempotencyKey?: ?string}}  $args
      * @return array{payment: \App\Models\Payment, authorizationUrl: string|null, isMomo: bool, requiresOtp: bool, sessionId: string|null}
      */
     public function __invoke(mixed $root, array $args): array
@@ -59,20 +59,20 @@ final readonly class InitiatePaymentByLink
             link: $link,
             method: PaymentMethod::from($input['method']),
             callbackUrl: $input['callbackUrl'],
-            phone: $input['phone'],
-            otp: $input['otp'] ?? null,
-            sessionId: $input['sessionId'] ?? null,
+            phone: $input['phone'] ?? null,
             idempotencyKey: $input['idempotencyKey'] ?? null,
+            redirectUrl: $input['redirectUrl'] ?? null,
         );
 
-        $requiresOtp = ($payment->metadata['requires_otp'] ?? false) === true;
-
+        // Slice 6: hosted-link flow - no OTP step on our side, Moolre's
+        // POS page handles MoMo + Card + OTP + PIN. The FE follows the
+        // authorizationUrl and the webhook closes things out.
         return [
             'payment' => $payment,
             'authorizationUrl' => $payment->metadata['authorization_url'] ?? null,
             'isMomo' => $payment->isMomo(),
-            'requiresOtp' => $requiresOtp,
-            'sessionId' => $requiresOtp ? $payment->session_id : null,
+            'requiresOtp' => false,
+            'sessionId' => null,
         ];
     }
 }

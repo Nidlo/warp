@@ -54,19 +54,30 @@ beforeEach(function () {
     $this->moolreMock->shouldReceive('initializePayment')
         ->andReturn(new GatewayResponse(
             success: true,
-            message: 'Payment prompt sent.',
+            message: 'Payment link generated.',
             provider: PaymentProvider::Moolre,
+            authorizationUrl: 'https://pos.moolre.com/test-hosted-page',
             providerReference: 'moolre-tx-anon-1',
             providerStatus: 'pending',
             data: [],
         ))
         ->byDefault();
-    $this->app->instance(MoolreService::class, $this->moolreMock);
 
     $this->paystackMock = Mockery::mock(PaystackService::class);
     $this->paystackMock->shouldReceive('provider')->andReturn(PaymentProvider::Paystack)->byDefault();
     $this->paystackMock->shouldReceive('supportsMethod')->andReturn(true)->byDefault();
-    $this->app->instance(PaystackService::class, $this->paystackMock);
+
+    // Rebind the manager DIRECTLY with the mocks. PaymentServiceProvider
+    // declares PaymentGatewayManager as a singleton, so just replacing
+    // MoolreService::class in the container doesn't reach the cached
+    // manager. Substituting the whole manager guarantees the resolver
+    // sees the mocks.
+    app()->instance(MoolreService::class, $this->moolreMock);
+    app()->instance(PaystackService::class, $this->paystackMock);
+    app()->instance(\App\Services\Payment\PaymentGatewayManager::class, new \App\Services\Payment\PaymentGatewayManager(
+        moolre: $this->moolreMock,
+        paystack: $this->paystackMock,
+    ));
 });
 
 function pliMutation(array $input): \Illuminate\Testing\TestResponse
