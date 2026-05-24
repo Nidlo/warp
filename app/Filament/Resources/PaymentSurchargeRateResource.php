@@ -1,0 +1,116 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\PaymentSurchargeRateResource\Pages;
+use App\Models\PaymentSurchargeRate;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Forms\Form;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+/**
+ * AD-NIDLO-PAYOUT-07 - Country-level Nidlo service fee added on top of
+ * link.amount. Customer pays link + margin (capped); designer receives
+ * exactly link.amount and the gateway debits its withdrawal fee from
+ * our wallet, funded by the margin. Default for Ghana: 2% / GHS 20
+ * cap. Editing is rare (admin action); cache invalidation on save +
+ * delete is handled in the Page classes so the SurchargeService picks
+ * the new rate up immediately instead of waiting for the 5-min cache
+ * TTL.
+ */
+class PaymentSurchargeRateResource extends Resource
+{
+    protected static ?string $model = PaymentSurchargeRate::class;
+
+    protected static ?string $navigationIcon = 'heroicon-o-currency-dollar';
+
+    protected static ?string $navigationGroup = 'Money';
+
+    protected static ?string $navigationLabel = 'Service fees (country)';
+
+    protected static ?int $navigationSort = 22;
+
+    public static function form(Form $form): Form
+    {
+        return $form
+            ->schema([
+                TextInput::make('country_code')
+                    ->label('Country code (ISO 3166-1 alpha-2)')
+                    ->required()
+                    ->minLength(2)
+                    ->maxLength(2)
+                    ->placeholder('GH')
+                    ->rule('alpha')
+                    ->formatStateUsing(fn (?string $state): ?string => $state !== null ? strtoupper($state) : null)
+                    ->dehydrateStateUsing(fn (string $state): string => strtoupper($state))
+                    ->unique(ignoreRecord: true)
+                    ->helperText('Uppercase. One row per country.'),
+                TextInput::make('nidlo_margin_bps')
+                    ->label('Margin (basis points)')
+                    ->numeric()
+                    ->minValue(0)
+                    ->maxValue(5000)
+                    ->required()
+                    ->suffix('bps')
+                    ->helperText('100 bps = 1%. Default for Ghana is 200 (2%). Covers the gateway withdrawal fee + platform spread.'),
+                TextInput::make('nidlo_margin_cap_pesewas')
+                    ->label('Margin cap (pesewas)')
+                    ->numeric()
+                    ->minValue(0)
+                    ->required()
+                    ->suffix('pesewas')
+                    ->helperText('Flat cap for large payments. 2000 pesewas = GHS 20. Anything above the cap pays the cap, not the percentage.'),
+                Toggle::make('is_active')
+                    ->label('Active')
+                    ->default(true)
+                    ->helperText('When off, no surcharge is added for this country. Existing payments are unaffected.'),
+            ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->defaultSort('country_code', 'asc')
+            ->columns([
+                TextColumn::make('country_code')
+                    ->label('Country')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('nidlo_margin_bps')
+                    ->label('Margin')
+                    ->formatStateUsing(fn (int $state): string => number_format($state / 100, 2).'%')
+                    ->sortable(),
+                TextColumn::make('nidlo_margin_cap_pesewas')
+                    ->label('Cap')
+                    ->formatStateUsing(fn (int $state): string => 'GHS '.number_format($state / 100, 2))
+                    ->sortable(),
+                IconColumn::make('is_active')
+                    ->boolean()
+                    ->sortable(),
+                TextColumn::make('updated_at')
+                    ->label('Last updated')
+                    ->since()
+                    ->sortable(),
+            ])
+            ->filters([])
+            ->bulkActions([]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function getPages(): array
+    {
+        return [
+            'index' => Pages\ListPaymentSurchargeRates::route('/'),
+            'create' => Pages\CreatePaymentSurchargeRate::route('/create'),
+            'edit' => Pages\EditPaymentSurchargeRate::route('/{record}/edit'),
+        ];
+    }
+}
