@@ -34,6 +34,8 @@ class PaymentSurchargeRateResource extends Resource
 
     protected static ?string $navigationGroup = 'Money';
 
+    protected static ?string $navigationParentItem = 'Fee settings';
+
     protected static ?string $navigationLabel = 'Service fees (country)';
 
     protected static ?int $navigationSort = 22;

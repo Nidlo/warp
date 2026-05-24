@@ -40,6 +40,8 @@ class PlatformCommissionDefaultsPage extends Page implements HasForms
 
     protected static ?string $navigationGroup = 'Money';
 
+    protected static ?string $navigationParentItem = 'Fee settings';
+
     protected static ?string $navigationLabel = 'Platform commission (defaults)';
 
     protected static ?int $navigationSort = 20;
