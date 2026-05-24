@@ -228,6 +228,13 @@ class PaymentService
             ]);
         }
 
+        // Sweep any stale pending attempt on this same link before we
+        // try to insert a fresh one. Mirrors the (order, type) sweep
+        // used by the in-app flow but keyed on payment_link_id so a
+        // network blip on a previous open doesn't permanently block
+        // the user from retrying.
+        $this->expireStalePendingLinkPayments($link);
+
         $reference = $this->generateReference($order->id);
         $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
 
@@ -905,6 +912,25 @@ class PaymentService
     {
         $order->payments()
             ->where('type', $type)
+            ->where('status', PaymentStatus::Pending)
+            ->whereNull('payment_link_id')
+            ->where('created_at', '<', now()->subMinutes(6))
+            ->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'expired',
+            ]);
+    }
+
+    /**
+     * Link-driven counterpart to expireStalePendingPayments. Keyed on
+     * payment_link_id (not (order, type)) so a stale anonymous-pay
+     * attempt doesn't block a fresh one from the same client opening
+     * the link a second time after a network blip.
+     */
+    private function expireStalePendingLinkPayments(PaymentLink $link): void
+    {
+        Payment::query()
+            ->where('payment_link_id', $link->id)
             ->where('status', PaymentStatus::Pending)
             ->where('created_at', '<', now()->subMinutes(6))
             ->update([

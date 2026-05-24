@@ -230,3 +230,92 @@ it('flips the link to Used when the webhook confirms the payment succeeded', fun
         ->and($link->payment_id)->toBe($payment->id)
         ->and($link->used_at)->not->toBeNull();
 });
+
+// ── Slice 3b follow-up: pending-slot semantics ───────────────────────
+
+it('does NOT collide with a stale in-app pending balance on the same order', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    // An older in-app pending Balance Payment on the same order (the
+    // exact scenario the user hit: an abandoned in-app attempt
+    // blocking every future link payment until manually cleared).
+    \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $order->client_id,
+        'amount' => 50_000,
+        'type' => \App\Enums\PaymentType::Balance,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'payment_link_id' => null,
+        'reference' => 'STALE-INAPP-'.now()->timestamp,
+    ]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
+        'phone' => '0241111111',
+    ]);
+
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+});
+
+it('sweeps a stale link-driven pending before allowing a fresh attempt', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    $stale = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => null,
+        'payment_link_id' => $link->id,
+        'amount' => 30_000,
+        'type' => \App\Enums\PaymentType::Balance,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'reference' => 'STALE-LINK-'.now()->timestamp,
+        'created_at' => now()->subMinutes(10),
+    ]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
+        'phone' => '0241111111',
+    ]);
+
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+
+    // Stale row is now marked failed/expired.
+    $stale->refresh();
+    expect($stale->status)->toBe(\App\Enums\PaymentStatus::Failed)
+        ->and($stale->provider_status)->toBe('expired');
+});
+
+it('still blocks two concurrent fresh link attempts via the new per-link partial index', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    // First attempt creates a fresh-pending link Payment.
+    pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
+        'phone' => '0241111111',
+        'idempotencyKey' => 'first-key',
+    ])->assertSuccessful();
+
+    // Second attempt with a different idempotencyKey - the sweep
+    // won't catch the just-created row (too fresh), and the
+    // per-link unique index should reject the second insert.
+    $blocked = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
+        'phone' => '0241111111',
+        'idempotencyKey' => 'second-key',
+    ]);
+
+    expect($blocked->json('errors.0.extensions.validation')['payment'][0])
+        ->toContain('already in progress');
+});
