@@ -8,6 +8,7 @@ use App\Enums\PayoutStatus;
 use App\Models\Payment;
 use App\Models\Payout;
 use App\Services\Payment\PayoutService;
+use App\Services\Payment\PermanentPayoutFailure;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -115,11 +116,22 @@ final class ProcessPayoutJob implements ShouldBeUnique, ShouldQueue
             'last_attempt_at' => now(),
         ]);
 
-        // Let the throw propagate - PayoutService::initiateExternalTransfer
-        // already records the raw gateway error on the payout row before
-        // throwing, so we don't overwrite it here. The queue marks the
-        // attempt failed and schedules the next retry per backoff().
-        $payouts->processInstantPayout($payment);
+        // PayoutService already records the raw gateway error on the
+        // payout row before throwing. We only intercept the typed
+        // PermanentPayoutFailure case so the queue skips retries
+        // (admin action is required - no number of retries fixes
+        // an inactive merchant account).
+        try {
+            $payouts->processInstantPayout($payment);
+        } catch (PermanentPayoutFailure $e) {
+            Log::warning('ProcessPayoutJob: permanent gateway failure, skipping retries', [
+                'payment_id' => $this->paymentId,
+                'error' => $e->getMessage(),
+            ]);
+            $this->fail($e);
+
+            return;
+        }
     }
 
     public function failed(Throwable $e): void

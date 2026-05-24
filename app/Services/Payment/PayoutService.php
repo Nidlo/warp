@@ -502,6 +502,8 @@ class PayoutService
             ]);
         }
 
+        $isPermanent = PayoutErrorClassifier::isPermanent($response);
+
         $payout->update([
             'provider' => $response->provider,
             'status' => PayoutStatus::Failed,
@@ -509,8 +511,17 @@ class PayoutService
             'metadata' => [
                 'transfer_error' => $response->message,
                 'transfer_data' => $response->data,
+                'is_permanent_failure' => $isPermanent,
             ],
         ]);
+
+        if ($isPermanent) {
+            // Skip the retry queue entirely - no amount of automated
+            // retries will recover from a permanent gateway error
+            // (account inactive, API not enabled, invalid recipient).
+            // Admin must fix the upstream OR refund the customer.
+            throw new PermanentPayoutFailure("Permanent gateway failure: {$response->message}");
+        }
 
         throw new \RuntimeException("Gateway transfer failed: {$response->message}");
     }

@@ -112,6 +112,28 @@ it('successful transfer creates a Payout in processing state', function () {
         ->and($payout->provider_reference)->toBe('moolre-tx-1');
 });
 
+it('skips the retry queue on a PERMANENT gateway failure (calls $this->fail)', function () {
+    // AIN04 = Moolre Transfer API not activated. No number of
+    // retries fixes this; admin must enable the API or refund.
+    $this->moolreMock->shouldReceive('initiateTransfer')->once()->andReturn(GatewayResponse::failed(
+        PaymentProvider::Moolre,
+        'Authentication Error, API Access not activated.',
+        ['code' => 'AIN04'],
+    ));
+    $this->paystackMock->shouldNotReceive('initiateTransfer');
+
+    $payment = ppjMakePayment();
+
+    // The job catches PermanentPayoutFailure internally and calls
+    // $this->fail() so the queue does NOT throw out of handle().
+    // The payout row still ends up Failed for ops visibility.
+    (new ProcessPayoutJob($payment->id))->handle(app(\App\Services\Payment\PayoutService::class));
+
+    $payout = Payout::firstWhere('payment_id', $payment->id);
+    expect($payout->status)->toBe(PayoutStatus::Failed)
+        ->and($payout->metadata['is_permanent_failure'] ?? false)->toBeTrue();
+});
+
 it('routes the payout through the SAME gateway the payment landed in (no fallback)', function () {
     // Payment is Paystack-provider; payout must go through Paystack
     // even though Moolre is the primary gateway. Moolre must NOT be
