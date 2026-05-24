@@ -127,6 +127,12 @@ parameters:
 			path: app/Filament/Pages/System/FitscanIntegrationPage.php
 
 		-
+			message: '#^Access to an undefined property App\\Filament\\Pages\\System\\SmsSettingsPage\:\:\$form\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Filament/Pages/System/SmsSettingsPage.php
+
+		-
 			message: '#^Access to an undefined property App\\Filament\\Pages\\System\\PaymentSurchargeDefaultsPage\:\:\$form\.$#'
 			identifier: property.notFound
 			count: 2
