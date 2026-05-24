@@ -97,6 +97,19 @@ beforeEach(function () {
         ->byDefault();
 
     $this->app->instance(PaystackService::class, $this->paystackMock);
+
+    // Rebind PaymentGatewayManager directly with the mocks. Without
+    // this, the manager (declared as a singleton in PaymentService
+    // Provider) can be resolved with the REAL gateways before the
+    // app->instance calls above land, leaving subsequent tests
+    // talking to the real Moolre + Paystack APIs.
+    $this->app->instance(
+        \App\Services\Payment\PaymentGatewayManager::class,
+        new \App\Services\Payment\PaymentGatewayManager(
+            moolre: $this->moolreMock,
+            paystack: $this->paystackMock,
+        ),
+    );
 });
 
 // --- initiatePayment mutation ---
@@ -147,6 +160,106 @@ it('allows client to initiate deposit payment', function () {
         'status' => 'pending',
         'provider' => 'moolre',
     ]);
+});
+
+it('resumes an in-flight pending payment with its existing checkout URL instead of erroring out', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Simulate a prior attempt that got an auth URL then the user
+    // closed the gateway page and re-tapped Pay.
+    $existing = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'type' => \App\Enums\PaymentType::Deposit,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'provider' => \App\Enums\PaymentProvider::Moolre,
+        'reference' => 'NIDLO-existing-resume',
+        'metadata' => [
+            'authorization_url' => 'https://pos.moolre.com/RESUMABLE',
+        ],
+        'created_at' => now()->subSeconds(30),
+    ]);
+
+    // Re-tap Pay - the gateway must NOT be called again (we're resuming).
+    $this->moolreMock->shouldNotReceive('initializePayment');
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id reference }
+                    authorizationUrl
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'deposit',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $data = $response->json('data.initiatePayment');
+
+    expect($data['payment']['id'])->toBe($existing->id);
+    expect($data['payment']['reference'])->toBe('NIDLO-existing-resume');
+    expect($data['authorizationUrl'])->toBe('https://pos.moolre.com/RESUMABLE');
+});
+
+it('discards a pending row that has no auth URL and proceeds with a fresh attempt', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Prior attempt that never got a URL - not resumable.
+    $orphan = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'type' => \App\Enums\PaymentType::Deposit,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'provider' => \App\Enums\PaymentProvider::Moolre,
+        'reference' => 'NIDLO-orphan-no-url',
+        'metadata' => [],
+        'created_at' => now()->subSeconds(30),
+    ]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id reference }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'deposit',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+
+    // The orphan was marked Failed + a fresh row was created.
+    $orphan->refresh();
+    expect($orphan->status)->toBe(\App\Enums\PaymentStatus::Failed);
+    expect($orphan->provider_status)->toBe('abandoned');
+
+    $fresh = \App\Models\Payment::where('order_id', $order->id)
+        ->where('id', '!=', $orphan->id)
+        ->first();
+    expect($fresh)->not->toBeNull();
 });
 
 it('allows per-installment payment via scheduleItemId (sections not full balance)', function () {

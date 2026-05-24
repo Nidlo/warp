@@ -64,6 +64,17 @@ class PaymentService
 
         $this->expireStalePendingPayments($order, $type);
 
+        // Resume-or-restart: if there's still a recent pending row
+        // for this (order, type, payer) from a prior attempt that
+        // the client abandoned / timed out at the gateway, hand
+        // back the existing checkout URL instead of erroring out on
+        // the unique-index. Lets the client pick up where they
+        // left off without waiting for the 6-min stale sweep.
+        $resumable = $this->findResumablePending($order, $type, $payer, $scheduleItemId);
+        if ($resumable !== null) {
+            return $resumable;
+        }
+
         // Skip the deposit-before-balance gate when paying a specific
         // installment: clients can pay any owed section in any order
         // (e.g. settle the delivery installment up front, or skip
@@ -257,6 +268,14 @@ class PaymentService
         // network blip on a previous open doesn't permanently block
         // the user from retrying.
         $this->expireStalePendingLinkPayments($link);
+
+        // Resume-or-restart: if a fresh-enough pending row still
+        // exists post-sweep, hand back its checkout URL so the
+        // visitor can re-enter the same hosted page.
+        $resumable = $this->findResumableLinkPending($link);
+        if ($resumable !== null) {
+            return $resumable;
+        }
 
         $reference = $this->generateReference($order->id);
         $cleanPhone = preg_replace('/[^0-9]/', '', $phone ?? '');
@@ -875,6 +894,95 @@ class PaymentService
                 'status' => PaymentStatus::Failed,
                 'provider_status' => 'expired',
             ]);
+    }
+
+    /**
+     * Find a pending payment row the same payer can RESUME instead
+     * of being forced to wait for the 6-min stale sweep. The typical
+     * trigger: the gateway timed out / the client cancelled the
+     * checkout page and re-tapped the Pay button. As long as we have
+     * an authorization_url stored, we can hand it back so they
+     * re-enter the same hosted checkout.
+     *
+     * Returns null when there's no resumable row (no auth URL stored,
+     * or the prior attempt was permanently failed already).
+     */
+    private function findResumablePending(
+        Order $order,
+        PaymentType $type,
+        User $payer,
+        ?string $scheduleItemId,
+    ): ?Payment {
+        $query = Payment::query()
+            ->where('order_id', $order->id)
+            ->where('type', $type)
+            ->where('status', PaymentStatus::Pending)
+            ->where('payer_id', $payer->id)
+            ->whereNull('payment_link_id');
+
+        // Tighter match when the new request targets a specific
+        // installment - only the same installment is resumable.
+        if ($scheduleItemId !== null) {
+            $query->where('schedule_item_id', $scheduleItemId);
+        }
+
+        $pending = $query->latest()->first();
+        if ($pending === null) {
+            return null;
+        }
+
+        $authUrl = $pending->metadata['authorization_url'] ?? null;
+        if ($authUrl === null) {
+            // Pending row exists but never got a checkout URL (gateway
+            // init failed mid-flight, or OTP-only flow). Mark it
+            // abandoned so the new INSERT can take its slot - we
+            // can't resume what doesn't have a URL.
+            $pending->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'abandoned',
+                'metadata' => array_merge($pending->metadata ?? [], [
+                    'abandoned_reason' => 'No authorization_url; replaced by fresh attempt.',
+                ]),
+            ]);
+
+            return null;
+        }
+
+        return $pending;
+    }
+
+    /**
+     * Link counterpart to findResumablePending. Anonymous payers don't
+     * have a payer_id we can key on, so the lookup is link-scoped:
+     * one PaymentLink can only have one in-flight pending attempt at
+     * a time, and if it has an auth URL the next visitor resumes it.
+     */
+    private function findResumableLinkPending(PaymentLink $link): ?Payment
+    {
+        $pending = Payment::query()
+            ->where('payment_link_id', $link->id)
+            ->where('status', PaymentStatus::Pending)
+            ->latest()
+            ->first();
+
+        if ($pending === null) {
+            return null;
+        }
+
+        $authUrl = $pending->metadata['authorization_url'] ?? null;
+        if ($authUrl === null) {
+            $pending->update([
+                'status' => PaymentStatus::Failed,
+                'provider_status' => 'abandoned',
+                'metadata' => array_merge($pending->metadata ?? [], [
+                    'abandoned_reason' => 'No authorization_url; replaced by fresh attempt.',
+                ]),
+            ]);
+
+            return null;
+        }
+
+        return $pending;
     }
 
     /**

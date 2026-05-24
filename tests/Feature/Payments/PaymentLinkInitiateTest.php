@@ -328,34 +328,41 @@ it('sweeps a stale link-driven pending before allowing a fresh attempt', functio
     $response->assertSuccessful();
     $response->assertJsonMissingPath('errors');
 
-    // Stale row is now marked failed/expired.
+    // Stale row swept by the > 6-min sweep before the resume check runs.
     $stale->refresh();
     expect($stale->status)->toBe(\App\Enums\PaymentStatus::Failed)
         ->and($stale->provider_status)->toBe('expired');
 });
 
-it('still blocks two concurrent fresh link attempts via the new per-link partial index', function () {
+it('resumes the existing pending link payment on a second attempt (no double-charge)', function () {
     $order = pliOrder();
     $link = pliLink($order, ['amount_pesewas' => 30_000]);
 
-    // First attempt creates a fresh-pending link Payment.
-    pliMutation([
+    // First attempt creates a fresh-pending link Payment with an
+    // authorization_url stored.
+    $first = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
         'phone' => '0241111111',
         'idempotencyKey' => 'first-key',
-    ])->assertSuccessful();
+    ]);
+    $first->assertSuccessful();
+    $firstPaymentId = $first->json('data.initiatePaymentByLink.payment.id');
 
-    // Second attempt with a different idempotencyKey - the sweep
-    // won't catch the just-created row (too fresh), and the
-    // per-link unique index should reject the second insert.
-    $blocked = pliMutation([
+    // Second attempt with a different idempotencyKey - sweep won't
+    // catch the just-created row (too fresh) but the resume-or-
+    // restart path returns the SAME row instead of erroring out.
+    $second = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
         'phone' => '0241111111',
         'idempotencyKey' => 'second-key',
     ]);
 
-    expect($blocked->json('errors.0.extensions.validation')['payment'][0])
-        ->toContain('already in progress');
+    $second->assertSuccessful();
+    $second->assertJsonMissingPath('errors');
+    expect($second->json('data.initiatePaymentByLink.payment.id'))
+        ->toBe($firstPaymentId);
+
+    expect(\App\Models\Payment::where('payment_link_id', $link->id)->count())->toBe(1);
 });
