@@ -24,6 +24,7 @@ class CreatePaymentSurchargeRate extends CreateRecord
         // SurchargeService caches the country row for 5 min keyed
         // on the code; flush so the new rate takes effect immediately.
         Cache::forget('payment_surcharge_rate:'.$record->country_code);
+        Cache::forget('payment_surcharge_rate_disabled:'.$record->country_code);
 
         $this->logAdminAction('payment_surcharge_rate.created', $record, [
             'country_code' => $record->country_code,

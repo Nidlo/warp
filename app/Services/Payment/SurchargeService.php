@@ -16,10 +16,16 @@ use Illuminate\Support\Facades\Cache;
  * wallet on payout. The margin we collect funds that withdrawal fee
  * plus a small platform spread.
  *
- * Precedence: per-designer override > country baseline > 0 (no
- * surcharge). A missing or inactive country row means no surcharge
- * is added; this is the safe default for a country we haven't
- * rolled out fees for yet.
+ * Precedence cascade:
+ *   1. Per-designer override (if any field set, the rest fall through
+ *      to the country baseline)
+ *   2. Country row in payment_surcharge_rates with is_active=true
+ *   3. Global default from SystemSetting (payment.surcharge.default),
+ *      editable from the "Service fees (defaults)" admin page
+ *
+ * An inactive country row (is_active=false) is treated as "deliberately
+ * disabled for this country" - it short-circuits the cascade with a
+ * zero surcharge instead of falling through to the global default.
  */
 class SurchargeService
 {
@@ -64,14 +70,27 @@ class SurchargeService
      */
     private function resolveRate(string $countryCode, ?string $designerId): array
     {
-        $country = $this->countryRate($countryCode);
-
-        if ($country === null) {
+        // Inactive-country sentinel: a row exists but is_active=false
+        // means "intentionally disabled" - short-circuit with zero
+        // instead of falling through to the global default.
+        if ($this->countryIsExplicitlyDisabled($countryCode)) {
             return [0, 0];
         }
 
+        $country = $this->countryRate($countryCode);
+
+        if ($country === null) {
+            // No country-specific row: fall through to the global
+            // default. SurchargeDefaults itself has constant
+            // fallbacks if even the SystemSetting key is unset.
+            $defaults = SurchargeDefaults::load();
+            [$bps, $cap] = [$defaults->nidloMarginBps, $defaults->nidloMarginCapPesewas];
+        } else {
+            [$bps, $cap] = [$country->nidlo_margin_bps, $country->nidlo_margin_cap_pesewas];
+        }
+
         if ($designerId === null) {
-            return [$country->nidlo_margin_bps, $country->nidlo_margin_cap_pesewas];
+            return [$bps, $cap];
         }
 
         $override = DesignerPaymentSurchargeRate::query()
@@ -79,12 +98,12 @@ class SurchargeService
             ->first();
 
         if ($override === null) {
-            return [$country->nidlo_margin_bps, $country->nidlo_margin_cap_pesewas];
+            return [$bps, $cap];
         }
 
         return [
-            $override->nidlo_margin_bps ?? $country->nidlo_margin_bps,
-            $override->nidlo_margin_cap_pesewas ?? $country->nidlo_margin_cap_pesewas,
+            $override->nidlo_margin_bps ?? $bps,
+            $override->nidlo_margin_cap_pesewas ?? $cap,
         ];
     }
 
@@ -99,6 +118,18 @@ class SurchargeService
                 ->where('country_code', $countryCode)
                 ->where('is_active', true)
                 ->first(),
+        );
+    }
+
+    private function countryIsExplicitlyDisabled(string $countryCode): bool
+    {
+        return Cache::remember(
+            "payment_surcharge_rate_disabled:{$countryCode}",
+            self::COUNTRY_CACHE_TTL,
+            fn (): bool => PaymentSurchargeRate::query()
+                ->where('country_code', $countryCode)
+                ->where('is_active', false)
+                ->exists(),
         );
     }
 }

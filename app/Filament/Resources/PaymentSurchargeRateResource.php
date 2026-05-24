@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\PaymentSurchargeRateResource\Pages;
+use App\Models\Country;
 use App\Models\PaymentSurchargeRate;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Form;
@@ -40,17 +42,20 @@ class PaymentSurchargeRateResource extends Resource
     {
         return $form
             ->schema([
-                TextInput::make('country_code')
-                    ->label('Country code (ISO 3166-1 alpha-2)')
+                Select::make('country_code')
+                    ->label('Country')
+                    ->options(fn (): array => Country::query()
+                        ->active()
+                        ->orderBy('name')
+                        ->get()
+                        ->mapWithKeys(fn (Country $c): array => [
+                            $c->iso2 => trim(($c->emoji ?? '').' '.$c->name.' ('.$c->iso2.')'),
+                        ])
+                        ->toArray())
+                    ->searchable()
                     ->required()
-                    ->minLength(2)
-                    ->maxLength(2)
-                    ->placeholder('GH')
-                    ->rule('alpha')
-                    ->formatStateUsing(fn (?string $state): ?string => $state !== null ? strtoupper($state) : null)
-                    ->dehydrateStateUsing(fn (string $state): string => strtoupper($state))
                     ->unique(ignoreRecord: true)
-                    ->helperText('Uppercase. One row per country.'),
+                    ->helperText('Active countries only. One row per country - editing replaces it.'),
                 TextInput::make('nidlo_margin_bps')
                     ->label('Margin (basis points)')
                     ->numeric()

@@ -51,15 +51,30 @@ it('uses ceil so small amounts never under-recover', function () {
     expect($result['totalChargedPesewas'])->toBe(6);
 });
 
-it('returns zero surcharge when no country row is configured', function () {
+it('falls back to the SystemSetting default when no country row exists', function () {
+    \App\Models\SystemSetting::put('payment.surcharge.default', [
+        'nidlo_margin_bps' => 300,
+        'nidlo_margin_cap_pesewas' => 3000,
+    ]);
+
     $svc = app(SurchargeService::class);
     $result = $svc->calculate(linkAmountPesewas: 10_000, countryCode: 'XX');
 
-    expect($result['nidloMarginPesewas'])->toBe(0);
-    expect($result['totalChargedPesewas'])->toBe(10_000);
+    // 3% of 10000 = 300 (under the cap)
+    expect($result['nidloMarginPesewas'])->toBe(300);
+    expect($result['totalChargedPesewas'])->toBe(10_300);
 });
 
-it('returns zero surcharge when country row is inactive', function () {
+it('falls back to the hardcoded constant default when no SystemSetting + no country row exists', function () {
+    // Constants are 200 bps / 2000 cap on a country code never seeded.
+    $svc = app(SurchargeService::class);
+    $result = $svc->calculate(linkAmountPesewas: 10_000, countryCode: 'XX');
+
+    expect($result['nidloMarginPesewas'])->toBe(200);
+    expect($result['totalChargedPesewas'])->toBe(10_200);
+});
+
+it('returns zero surcharge when country row is inactive (deliberate disable, no fallback)', function () {
     PaymentSurchargeRate::query()
         ->where('country_code', 'GH')
         ->update(['is_active' => false]);

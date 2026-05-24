@@ -24,6 +24,7 @@ class EditPaymentSurchargeRate extends EditRecord
                 /** @var PaymentSurchargeRate $record */
                 $record = $this->record;
                 Cache::forget('payment_surcharge_rate:'.$record->country_code);
+                Cache::forget('payment_surcharge_rate_disabled:'.$record->country_code);
                 $this->logAdminAction('payment_surcharge_rate.deleted', $record, [
                     'country_code' => $record->country_code,
                 ]);
@@ -37,6 +38,7 @@ class EditPaymentSurchargeRate extends EditRecord
         $record = $this->record;
 
         Cache::forget('payment_surcharge_rate:'.$record->country_code);
+        Cache::forget('payment_surcharge_rate_disabled:'.$record->country_code);
 
         $this->logAdminAction('payment_surcharge_rate.updated', $record, [
             'country_code' => $record->country_code,

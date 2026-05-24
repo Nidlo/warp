@@ -6,6 +6,7 @@ use App\Filament\Resources\PaymentSurchargeRateResource\Pages\CreatePaymentSurch
 use App\Filament\Resources\PaymentSurchargeRateResource\Pages\EditPaymentSurchargeRate;
 use App\Filament\Resources\PaymentSurchargeRateResource\Pages\ListPaymentSurchargeRates;
 use App\Models\AuditLog;
+use App\Models\Country;
 use App\Models\PaymentSurchargeRate;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -34,6 +35,21 @@ beforeEach(function (): void {
 
     $this->support = User::factory()->create();
     $this->support->assignRole('support');
+
+    // The country dropdown filters on Country::active(); seed the
+    // two countries the create test uses.
+    Country::query()->updateOrCreate(['iso2' => 'GH'], [
+        'name' => 'Ghana',
+        'iso3' => 'GHA',
+        'phone_code' => '233',
+        'is_active' => true,
+    ]);
+    Country::query()->updateOrCreate(['iso2' => 'NG'], [
+        'name' => 'Nigeria',
+        'iso3' => 'NGA',
+        'phone_code' => '234',
+        'is_active' => true,
+    ]);
 
     $this->ghRate = PaymentSurchargeRate::query()->create([
         'country_code' => 'GH',
