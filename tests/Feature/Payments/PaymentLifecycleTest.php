@@ -149,8 +149,94 @@ it('allows client to initiate deposit payment', function () {
     ]);
 });
 
+it('allows per-installment payment via scheduleItemId (sections not full balance)', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Three installments: 50% at confirmation, 30% when ready, 20% at delivery.
+    $itemA = \App\Models\PaymentScheduleItem::factory()
+        ->percent(5000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    $itemB = \App\Models\PaymentScheduleItem::factory()
+        ->percent(3000, \App\Enums\PaymentScheduleStage::AtFabricReady)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(2000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 2]);
+
+    // Confirmed price = 50000 pesewas; installment A = 50% = 25000.
+    expect($itemA->resolvePesewas(50000))->toBe(25000);
+    expect($itemB->resolvePesewas(50000))->toBe(15000);
+
+    // Pay JUST installment B (the middle one) directly.
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id amount type status }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'balance',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+                'scheduleItemId' => $itemB->id,
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $payment = $response->json('data.initiatePayment.payment');
+
+    // Amount is JUST the targeted installment, not the full balance (25000+15000+10000-25000).
+    expect((int) $payment['amount'])->toBe(15000);
+
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment['id'],
+        'order_id' => $order->id,
+        'schedule_item_id' => $itemB->id,
+        'amount' => 15000,
+    ]);
+});
+
+it('rejects scheduleItemId from a different order', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+    $otherOrder = createConfirmedOrderForPayment();
+
+    $foreignItem = \App\Models\PaymentScheduleItem::factory()
+        ->percent(5000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $otherOrder->id, 'position' => 0]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'balance',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'scheduleItemId' => $foreignItem->id,
+            ],
+        ],
+    ]);
+
+    expect($response->json('errors.0.extensions.validation.scheduleItemId.0'))
+        ->toContain('not part of this order');
+});
+
 it('allows card payment initiation', function () {
-    // Card uses payment link flow — Moolre returns authorization_url
+    // Card uses payment link flow - Moolre returns authorization_url
     $this->moolreMock->shouldReceive('initializePayment')
         ->andReturn(new GatewayResponse(
             success: true,
@@ -370,7 +456,7 @@ it('blocks transition to fabric_ready without deposit (DEPOSIT_NOT_PAID)', funct
 
     $response->assertOk();
     // Structured error code drives the FE confirm dialog instead of a
-    // raw validation-bag toast — that's the whole point of the relax.
+    // raw validation-bag toast (that's the whole point of the relax).
     expect($response->json('errors.0.extensions.code'))->toBe('DEPOSIT_NOT_PAID');
 });
 

@@ -23,6 +23,7 @@ class Payment extends Model
         'order_id',
         'payer_id',
         'payment_link_id',
+        'schedule_item_id',
         'amount',
         'nidlo_margin_pesewas',
         'total_charged_pesewas',

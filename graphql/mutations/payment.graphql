@@ -14,6 +14,8 @@ input InitiatePaymentInput {
     sessionId: String
     "Client-generated UUID per tap. Prevents duplicate Payment rows on network retries."
     idempotencyKey: String
+    "Optional: specific schedule installment to pay. When set, the amount is the remaining owed on that installment (lets clients pay sections one at a time instead of the full balance)."
+    scheduleItemId: ID
 }
 
 input InitiatePaymentByLinkInput {

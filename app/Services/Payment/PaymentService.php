@@ -42,6 +42,7 @@ class PaymentService
         ?string $otp = null,
         ?string $sessionId = null,
         ?string $idempotencyKey = null,
+        ?string $scheduleItemId = null,
     ): Payment {
         // If resuming OTP verification, find existing payment and verify OTP
         if ($otp !== null && $sessionId !== null) {
@@ -63,17 +64,29 @@ class PaymentService
 
         $this->expireStalePendingPayments($order, $type);
 
-        $this->validatePaymentInitiation($order, $payer, $type);
+        // Skip the deposit-before-balance gate when paying a specific
+        // installment: clients can pay any owed section in any order
+        // (e.g. settle the delivery installment up front, or skip
+        // ahead of a partial-paid deposit).
+        $this->validatePaymentInitiation($order, $payer, $type, $scheduleItemId !== null);
 
-        $summary = $order->payment_summary;
-
-        $amount = match ($type) {
-            PaymentType::Deposit => $summary['deposit_owed'],
-            PaymentType::Balance => $summary['balance_owed'],
-            default => throw ValidationException::withMessages([
-                'type' => ['Invalid payment type for initiation.'],
-            ]),
-        };
+        // Per-installment payment: when the FE targets a specific
+        // schedule item, the amount comes from that item's remaining
+        // balance instead of the legacy deposit/balance bucket. Lets
+        // the client pay sections one at a time without being forced
+        // to settle the full balance after the first installment.
+        if ($scheduleItemId !== null) {
+            $amount = $this->amountOwedOnScheduleItem($order, $scheduleItemId);
+        } else {
+            $summary = $order->payment_summary;
+            $amount = match ($type) {
+                PaymentType::Deposit => $summary['deposit_owed'],
+                PaymentType::Balance => $summary['balance_owed'],
+                default => throw ValidationException::withMessages([
+                    'type' => ['Invalid payment type for initiation.'],
+                ]),
+            };
+        }
 
         if ($amount <= 0) {
             throw ValidationException::withMessages([
@@ -129,6 +142,7 @@ class PaymentService
             $payment = DB::transaction(fn () => Payment::create([
                 'order_id' => $order->id,
                 'payer_id' => $payer->id,
+                'schedule_item_id' => $scheduleItemId,
                 'amount' => $amount,
                 'nidlo_margin_pesewas' => $surcharge['nidloMarginPesewas'],
                 'total_charged_pesewas' => $totalCharged,
@@ -639,7 +653,7 @@ class PaymentService
     /**
      * @throws ValidationException
      */
-    private function validatePaymentInitiation(Order $order, User $payer, PaymentType $type): void
+    private function validatePaymentInitiation(Order $order, User $payer, PaymentType $type, bool $perInstallment = false): void
     {
         if ($order->confirmed_price === null) {
             throw ValidationException::withMessages([
@@ -654,6 +668,13 @@ class PaymentService
             throw ValidationException::withMessages([
                 'authorization' => ['Only the client can make payments for this order.'],
             ]);
+        }
+
+        // Per-installment payments bypass the deposit/balance ordering
+        // gates entirely - the amount-owed check on the installment
+        // itself is what enforces "already paid" cases.
+        if ($perInstallment) {
+            return;
         }
 
         $summary = $order->payment_summary;
@@ -944,6 +965,38 @@ class PaymentService
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Compute the remaining owed amount on a specific schedule
+     * installment. The item's expected pesewas minus any successful
+     * payments already attributed to that item.
+     *
+     * @throws ValidationException when the item doesn't belong to
+     *                             the order or has already been fully paid.
+     */
+    private function amountOwedOnScheduleItem(Order $order, string $scheduleItemId): int
+    {
+        $item = \App\Models\PaymentScheduleItem::query()
+            ->where('id', $scheduleItemId)
+            ->where('order_id', $order->id)
+            ->first();
+
+        if ($item === null) {
+            throw ValidationException::withMessages([
+                'scheduleItemId' => ['That installment is not part of this order.'],
+            ]);
+        }
+
+        $expected = $item->resolvePesewas((int) $order->confirmed_price);
+
+        $alreadyPaid = (int) Payment::query()
+            ->where('order_id', $order->id)
+            ->where('schedule_item_id', $scheduleItemId)
+            ->where('status', PaymentStatus::Success)
+            ->sum('amount');
+
+        return max($expected - $alreadyPaid, 0);
     }
 
     private function generateReference(string $orderId): string
