@@ -9,8 +9,9 @@ use App\Models\PlatformFeeOverride;
 class FeeService
 {
     /**
-     * Get the fee rate for a designer (percentage, 0-100).
-     * Checks for per-designer override, falls back to default config.
+     * Get the fee rate for a designer (percentage, 0-100). Cascade:
+     * per-designer override > admin-managed default (SystemSetting)
+     * > config/fees.php > fallback constant.
      */
     public function getFeeRate(string $designerId): int
     {
@@ -20,7 +21,7 @@ class FeeService
             return $override->rate;
         }
 
-        return (int) config('fees.default_rate', 10);
+        return PlatformCommissionDefaults::load()->ratePercent;
     }
 
     /**
@@ -33,21 +34,30 @@ class FeeService
     public function calculateFee(int $amountInPesewas, string $designerId): array
     {
         $rate = $this->getFeeRate($designerId);
+
+        // rate=0 is the "designer keeps everything" policy. Skip the
+        // minimum-fee floor entirely so we don't claw back the floor
+        // value on a deliberately-zero rate.
+        if ($rate === 0) {
+            return [
+                'fee' => 0,
+                'rate' => 0,
+                'net' => $amountInPesewas,
+            ];
+        }
+
         $fee = (int) ceil($amountInPesewas * $rate / 100);
 
-        // Enforce minimum fee
-        $minimumFee = (int) config('fees.minimum_fee', 100);
+        $minimumFee = PlatformCommissionDefaults::load()->minimumPesewas;
         $fee = max($fee, $minimumFee);
 
         // Fee cannot exceed the amount
         $fee = min($fee, $amountInPesewas);
 
-        $net = $amountInPesewas - $fee;
-
         return [
             'fee' => $fee,
             'rate' => $rate,
-            'net' => $net,
+            'net' => $amountInPesewas - $fee,
         ];
     }
 }
