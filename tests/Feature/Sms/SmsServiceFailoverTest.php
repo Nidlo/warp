@@ -16,37 +16,32 @@ beforeEach(function () {
     Cache::flush();
 });
 
-class FakePrimaryGateway implements SmsGateway
+/**
+ * Inline fake SmsGateway. Anonymous-class instead of named-class so the
+ * test file stays PSR-4 compliant (named classes under tests/ have to
+ * sit in the `Tests\Feature` namespace, but inline fakes don't justify
+ * the separate file required for that).
+ */
+function fakeSmsGateway(bool $succeeds): object
 {
-    public bool $called = false;
-
-    public function __construct(public readonly bool $succeeds = true) {}
-
-    public function send(string $phone, string $message): bool
+    return new class($succeeds) implements SmsGateway
     {
-        $this->called = true;
+        public bool $called = false;
 
-        return $this->succeeds;
-    }
-}
+        public function __construct(public readonly bool $succeeds) {}
 
-class FakeFailoverGateway implements SmsGateway
-{
-    public bool $called = false;
+        public function send(string $phone, string $message): bool
+        {
+            $this->called = true;
 
-    public function __construct(public readonly bool $succeeds = true) {}
-
-    public function send(string $phone, string $message): bool
-    {
-        $this->called = true;
-
-        return $this->succeeds;
-    }
+            return $this->succeeds;
+        }
+    };
 }
 
 it('does not call failover when primary succeeds', function () {
-    $primary = new FakePrimaryGateway(succeeds: true);
-    $failover = new FakeFailoverGateway(succeeds: true);
+    $primary = fakeSmsGateway(succeeds: true);
+    $failover = fakeSmsGateway(succeeds: true);
 
     $service = new SmsService(primary: $primary, failover: $failover);
 
@@ -56,8 +51,8 @@ it('does not call failover when primary succeeds', function () {
 });
 
 it('falls through to failover when primary fails', function () {
-    $primary = new FakePrimaryGateway(succeeds: false);
-    $failover = new FakeFailoverGateway(succeeds: true);
+    $primary = fakeSmsGateway(succeeds: false);
+    $failover = fakeSmsGateway(succeeds: true);
 
     $service = new SmsService(primary: $primary, failover: $failover);
 
@@ -67,8 +62,8 @@ it('falls through to failover when primary fails', function () {
 });
 
 it('returns false when both gateways fail', function () {
-    $primary = new FakePrimaryGateway(succeeds: false);
-    $failover = new FakeFailoverGateway(succeeds: false);
+    $primary = fakeSmsGateway(succeeds: false);
+    $failover = fakeSmsGateway(succeeds: false);
 
     $service = new SmsService(primary: $primary, failover: $failover);
 
@@ -99,9 +94,7 @@ it('SmsServiceProvider wires the pair listed in SystemSetting', function () {
 
     $ref = new ReflectionObject($service);
     $primaryProp = $ref->getProperty('primary');
-    $primaryProp->setAccessible(true);
     $failoverProp = $ref->getProperty('failover');
-    $failoverProp->setAccessible(true);
 
     expect($primaryProp->getValue($service))->toBeInstanceOf(\App\Services\Sms\MoolreSmsGateway::class);
     expect($failoverProp->getValue($service))->toBeInstanceOf(NullSmsGateway::class);
@@ -115,9 +108,7 @@ it('SmsServiceProvider falls back to Arkesel + Hubtel when SystemSetting is empt
 
     $ref = new ReflectionObject($service);
     $primaryProp = $ref->getProperty('primary');
-    $primaryProp->setAccessible(true);
     $failoverProp = $ref->getProperty('failover');
-    $failoverProp->setAccessible(true);
 
     expect($primaryProp->getValue($service))->toBeInstanceOf(\App\Services\Sms\ArkeselSmsGateway::class);
     expect($failoverProp->getValue($service))->toBeInstanceOf(\App\Services\Sms\HubtelSmsGateway::class);

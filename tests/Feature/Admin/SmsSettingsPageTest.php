@@ -80,9 +80,7 @@ it('allows "none" on failover and resolves a NullSmsGateway after save', functio
 
     $ref = new ReflectionObject($service);
     $primary = $ref->getProperty('primary');
-    $primary->setAccessible(true);
     $failover = $ref->getProperty('failover');
-    $failover->setAccessible(true);
 
     expect($primary->getValue($service))->toBeInstanceOf(MoolreSmsGateway::class);
     expect($failover->getValue($service))->toBeInstanceOf(NullSmsGateway::class);
@@ -127,6 +125,5 @@ it('refreshes the SmsService singleton after a change so live callers pick the n
 
     $ref = new ReflectionObject($after);
     $primary = $ref->getProperty('primary');
-    $primary->setAccessible(true);
     expect($primary->getValue($after))->toBeInstanceOf(HubtelSmsGateway::class);
 });
