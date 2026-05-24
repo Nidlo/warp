@@ -112,17 +112,37 @@ it('successful transfer creates a Payout in processing state', function () {
         ->and($payout->provider_reference)->toBe('moolre-tx-1');
 });
 
+it('routes the payout through the SAME gateway the payment landed in (no fallback)', function () {
+    // Payment is Paystack-provider; payout must go through Paystack
+    // even though Moolre is the primary gateway. Moolre must NOT be
+    // called.
+    $this->moolreMock->shouldNotReceive('initiateTransfer');
+    $this->paystackMock->shouldReceive('initiateTransfer')->once()->andReturn(new GatewayResponse(
+        success: true,
+        message: 'queued',
+        provider: PaymentProvider::Paystack,
+        providerReference: 'paystack-tx-1',
+        providerStatus: 'pending',
+        data: [],
+    ));
+
+    $payment = ppjMakePayment();
+    $payment->update(['provider' => PaymentProvider::Paystack]);
+
+    (new ProcessPayoutJob($payment->id))->handle(app(\App\Services\Payment\PayoutService::class));
+
+    $payout = Payout::firstWhere('payment_id', $payment->id);
+    expect($payout->provider)->toBe(PaymentProvider::Paystack);
+});
+
 it('throws on transfer failure so the queue retries', function () {
-    $this->moolreMock->shouldReceive('initiateTransfer')->andReturn(GatewayResponse::failed(
+    // Same-gateway rule: payout uses the payment's provider only,
+    // no auto-fallback to Paystack. Paystack must NOT be called.
+    $this->moolreMock->shouldReceive('initiateTransfer')->once()->andReturn(GatewayResponse::failed(
         PaymentProvider::Moolre,
         'TIMEOUT',
     ));
-    // PaymentGatewayManager falls back to Paystack on transfer failure;
-    // stub it to also fail so the surfaced error is the final one.
-    $this->paystackMock->shouldReceive('initiateTransfer')->andReturn(GatewayResponse::failed(
-        PaymentProvider::Paystack,
-        'TIMEOUT',
-    ));
+    $this->paystackMock->shouldNotReceive('initiateTransfer');
 
     $payment = ppjMakePayment();
 

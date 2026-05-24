@@ -331,7 +331,10 @@ class PayoutService
             ]),
         ]);
 
-        $response = $this->gatewayManager->initiateTransfer(
+        // Use the same gateway the original payment landed in; the
+        // payout row carries that provider from creation time.
+        $response = $this->gatewayManager->transferFor(
+            provider: $payout->provider,
             reference: $newReference,
             amountInPesewas: $payout->net_amount,
             phone: $phone,
@@ -430,6 +433,11 @@ class PayoutService
             'order_id' => $order->id,
         ]);
 
+        // Payouts MUST go through the same gateway that took the
+        // deposit - that's where the money is sitting. No silent
+        // fallback to a different provider.
+        $payoutProvider = $payment->provider;
+
         $payout = Payout::create([
             'payment_id' => $payment->id,
             'designer_id' => $designer->id,
@@ -438,7 +446,7 @@ class PayoutService
             'platform_fee' => $feeData['fee'],
             'fee_rate' => $feeData['rate'],
             'net_amount' => $feeData['net'],
-            'provider' => $this->gatewayManager->primary()->provider(),
+            'provider' => $payoutProvider,
             'status' => PayoutStatus::Processing,
             'reference' => $reference,
             'recipient_phone' => $phone,
@@ -446,8 +454,10 @@ class PayoutService
             'recipient_name' => $name,
         ]);
 
-        // Initiate the external transfer
-        $response = $this->gatewayManager->initiateTransfer(
+        // Initiate the external transfer on the SAME gateway that
+        // received the deposit - no fallback.
+        $response = $this->gatewayManager->transferFor(
+            provider: $payoutProvider,
             reference: $reference,
             amountInPesewas: $feeData['net'],
             phone: $phone,
@@ -536,7 +546,11 @@ class PayoutService
             ]),
         ]);
 
-        $response = $this->gatewayManager->initiateTransfer(
+        // Same-gateway rule: the original payment landed in this
+        // provider's wallet, so the transfer must come from that
+        // provider too.
+        $response = $this->gatewayManager->transferFor(
+            provider: $payout->provider,
             reference: $newReference,
             amountInPesewas: $payout->net_amount,
             phone: $walletAccount->account_number,

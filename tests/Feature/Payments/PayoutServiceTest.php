@@ -174,13 +174,12 @@ it('throws on failed transfer + reverses ledger so the queue can retry', functio
         'provider' => PaymentProvider::Moolre,
     ]);
 
-    // Primary gateway (Moolre) fails - fallback will also be tried.
+    // Same-gateway rule: payout uses the payment's provider only,
+    // no fallback to a different gateway. Paystack must NOT be hit.
     $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
         ->andReturn(GatewayResponse::failed(PaymentProvider::Moolre, 'Transfer failed'));
-    $this->paystackMock->shouldReceive('initiateTransfer')
-        ->once()
-        ->andReturn(GatewayResponse::failed(PaymentProvider::Paystack, 'Transfer failed'));
+    $this->paystackMock->shouldNotReceive('initiateTransfer');
 
     expect(fn () => $this->payoutService->processInstantPayout($payment))
         ->toThrow(\RuntimeException::class, 'Gateway transfer failed');
