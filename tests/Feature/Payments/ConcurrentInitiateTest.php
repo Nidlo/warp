@@ -19,12 +19,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 
 /**
- * BE-H4 — Pins the partial-unique-index race closer.
+ * BE-H4 - Pins the partial-unique-index race closer.
  *
  * Without the index, two concurrent initiatePayment calls in the
  * same instant could both pass `expireStalePendingPayments` (no
  * stale rows yet), both pass validation, and both INSERT a pending
- * payment for the same (order, type) — leaving the user with a
+ * payment for the same (order, type), leaving the user with a
  * confused UI and a double-charge risk.
  *
  * The index `payments_one_pending_per_phase` makes the second
@@ -143,15 +143,14 @@ it('allows multiple non-pending payments for the same (order, type)', function (
     expect(Payment::count())->toBe(2);
 });
 
-it('initiate() converts the unique violation into a friendly ValidationException', function () {
-    // Pre-seed a pending payment that wasn't expired by the 10-min
-    // staleness sweep (created seconds ago). The next initiate hits
-    // the unique index. Test pins the user-facing message so a
-    // future refactor can't silently change it.
+it('initiate() resumes a recent pending payment that has an auth URL instead of erroring', function () {
+    // Pre-seed a pending payment with a stored auth URL - simulates
+    // the "user got the checkout URL then closed the gateway page"
+    // scenario. The next initiate must RESUME, not throw.
     $order = makeOrderForConcurrentInitiate();
     $client = $order->client;
 
-    Payment::create([
+    $existing = Payment::create([
         'order_id' => $order->id,
         'payer_id' => $client->id,
         'amount' => 25000,
@@ -159,31 +158,24 @@ it('initiate() converts the unique violation into a friendly ValidationException
         'type' => PaymentType::Deposit,
         'method' => PaymentMethod::MomoMtn,
         'status' => PaymentStatus::Pending,
-        'reference' => 'STITCH-existing-pending',
+        'reference' => 'STITCH-resumable',
         'provider' => PaymentProvider::Moolre,
-        'created_at' => now()->subMinutes(2), // not stale yet
+        'metadata' => ['authorization_url' => 'https://pos.moolre.com/RESUMABLE'],
+        'created_at' => now()->subMinutes(2),
     ]);
 
     $service = app(PaymentService::class);
 
-    try {
-        $service->initiatePayment(
-            order: $order,
-            payer: $client,
-            type: PaymentType::Deposit,
-            method: PaymentMethod::MomoMtn,
-            callbackUrl: 'https://app.test/cb',
-        );
-        expect(true)->toBeFalse('Expected ValidationException, got none');
-    } catch (ValidationException $e) {
-        $messages = $e->errors();
-        expect($messages)->toHaveKey('payment');
-        expect($messages['payment'][0])
-            ->toContain('A payment for this order is already in progress');
-    }
+    $result = $service->initiatePayment(
+        order: $order,
+        payer: $client,
+        type: PaymentType::Deposit,
+        method: PaymentMethod::MomoMtn,
+        callbackUrl: 'https://app.test/cb',
+    );
 
-    // No new pending record created — the existing one is still the
-    // only pending row.
+    // Same row handed back - no error, no new payment, gateway not called.
+    expect($result->id)->toBe($existing->id);
     expect(Payment::where('order_id', $order->id)
         ->where('status', PaymentStatus::Pending)
         ->count())->toBe(1);

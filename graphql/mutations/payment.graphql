@@ -14,21 +14,19 @@ input InitiatePaymentInput {
     sessionId: String
     "Client-generated UUID per tap. Prevents duplicate Payment rows on network retries."
     idempotencyKey: String
+    "Optional: specific schedule installment to pay. When set, the amount is the remaining owed on that installment (lets clients pay sections one at a time instead of the full balance)."
+    scheduleItemId: ID
 }
 
 input InitiatePaymentByLinkInput {
     "Public token from the /pay/{token} URL."
     token: String!
-    "Payment method: momo_mtn, momo_vodafone, momo_airteltigo (card is deferred)."
+    "Payment method hint. The hosted checkout lets the customer pick again, but we still record the FE's preference."
     method: String!
-    "Callback URL for any provider redirects (Paystack hosted page in future); MoMo USSD ignores this."
-    callbackUrl: String!
-    "Phone number to bill (must match the network)."
-    phone: String!
-    "Moolre OTP code (first-time payers only)."
-    otp: String
-    "Session ID returned alongside the OTP requirement."
-    sessionId: String
+    "URL the customer's browser returns to after the hosted checkout closes (success or cancel). The BE derives the webhook URL itself."
+    redirectUrl: String
+    "Optional phone hint - the hosted page also asks for it, but pre-filling lets us pre-validate the network in the FE."
+    phone: String
     "Client-generated UUID to dedupe network retries of the same submit."
     idempotencyKey: String
 }
@@ -43,4 +41,9 @@ extend type Mutation {
     initiatePaymentByLink(input: InitiatePaymentByLinkInput!): PaymentInitiation!
         @throttle(name: "payment-link-initiate")
         @field(resolver: "App\\GraphQL\\Mutations\\InitiatePaymentByLink")
+
+    "Verify an anonymous link-payment after the hosted checkout redirects the customer back. PUBLIC (no auth) - both token and reference required so a leaked reference alone can't trigger verifies. Triggers a server-to-server status check at the gateway and flips the link to `used` if the gateway confirms success."
+    verifyPaymentLinkPayment(token: String!, reference: String!): PaymentLinkType
+        @throttle(name: "payment-link-verify")
+        @field(resolver: "App\\GraphQL\\Mutations\\VerifyPaymentLinkPayment")
 }

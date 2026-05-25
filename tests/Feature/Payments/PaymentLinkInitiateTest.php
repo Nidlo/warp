@@ -54,19 +54,30 @@ beforeEach(function () {
     $this->moolreMock->shouldReceive('initializePayment')
         ->andReturn(new GatewayResponse(
             success: true,
-            message: 'Payment prompt sent.',
+            message: 'Payment link generated.',
             provider: PaymentProvider::Moolre,
+            authorizationUrl: 'https://pos.moolre.com/test-hosted-page',
             providerReference: 'moolre-tx-anon-1',
             providerStatus: 'pending',
             data: [],
         ))
         ->byDefault();
-    $this->app->instance(MoolreService::class, $this->moolreMock);
 
     $this->paystackMock = Mockery::mock(PaystackService::class);
     $this->paystackMock->shouldReceive('provider')->andReturn(PaymentProvider::Paystack)->byDefault();
     $this->paystackMock->shouldReceive('supportsMethod')->andReturn(true)->byDefault();
-    $this->app->instance(PaystackService::class, $this->paystackMock);
+
+    // Rebind the manager DIRECTLY with the mocks. PaymentServiceProvider
+    // declares PaymentGatewayManager as a singleton, so just replacing
+    // MoolreService::class in the container doesn't reach the cached
+    // manager. Substituting the whole manager guarantees the resolver
+    // sees the mocks.
+    app()->instance(MoolreService::class, $this->moolreMock);
+    app()->instance(PaystackService::class, $this->paystackMock);
+    app()->instance(\App\Services\Payment\PaymentGatewayManager::class, new \App\Services\Payment\PaymentGatewayManager(
+        moolre: $this->moolreMock,
+        paystack: $this->paystackMock,
+    ));
 });
 
 function pliMutation(array $input): \Illuminate\Testing\TestResponse
@@ -93,7 +104,6 @@ it('initiates an anonymous payment using a valid active token', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -107,6 +117,47 @@ it('initiates an anonymous payment using a valid active token', function () {
         ->and($payment->status)->toBe(PaymentStatus::Pending);
 });
 
+it('passes the surcharged total to the gateway and stores the breakdown on the Payment row', function () {
+    \App\Models\PaymentSurchargeRate::updateOrCreate(
+        ['country_code' => 'GH'],
+        ['nidlo_margin_bps' => 200, 'nidlo_margin_cap_pesewas' => 2000, 'is_active' => true],
+    );
+
+    // Inspect what amount actually reached the gateway.
+    $gatewayAmount = null;
+    $this->moolreMock->shouldReceive('initializePayment')
+        ->andReturnUsing(function ($data) use (&$gatewayAmount) {
+            $gatewayAmount = $data->amountInPesewas;
+
+            return new \App\Services\Payment\GatewayResponse(
+                success: true,
+                message: 'ok',
+                provider: \App\Enums\PaymentProvider::Moolre,
+                authorizationUrl: 'https://checkout.example/abc',
+                providerReference: 'ref-1',
+                providerStatus: 'pending',
+                data: [],
+            );
+        });
+
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 10_000]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+    ]);
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+
+    expect($gatewayAmount)->toBe(10_200); // base 100 GHS + 2% margin
+
+    $payment = Payment::firstWhere('payment_link_id', $link->id);
+    expect((int) $payment->amount)->toBe(10_000)
+        ->and((int) $payment->nidlo_margin_pesewas)->toBe(200)
+        ->and((int) $payment->total_charged_pesewas)->toBe(10_200);
+});
+
 it('rejects revoked tokens before touching the gateway', function () {
     $order = pliOrder();
     $link = pliLink($order, ['status' => PaymentLinkStatus::Revoked]);
@@ -116,7 +167,6 @@ it('rejects revoked tokens before touching the gateway', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -132,7 +182,6 @@ it('rejects already-paid tokens', function () {
     $response = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
     ]);
 
@@ -145,7 +194,6 @@ it('rejects unknown tokens', function () {
     $response = pliMutation([
         'token' => 'not-a-real-token',
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/x',
         'phone' => '0241111111',
     ]);
 
@@ -161,7 +209,6 @@ it('dedupes a retry using the same idempotencyKey + token', function () {
     $first = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => $idempotencyKey,
     ]);
@@ -170,7 +217,6 @@ it('dedupes a retry using the same idempotencyKey + token', function () {
     $second = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => $idempotencyKey,
     ]);
@@ -189,7 +235,6 @@ it('throttles initiate calls past the per-token cap (10/hour)', function () {
         $r = pliMutation([
             'token' => $link->token,
             'method' => 'momo_mtn',
-            'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
             'phone' => '0241111111',
             'idempotencyKey' => "key-$i",
         ]);
@@ -199,7 +244,6 @@ it('throttles initiate calls past the per-token cap (10/hour)', function () {
     $blocked = pliMutation([
         'token' => $link->token,
         'method' => 'momo_mtn',
-        'callbackUrl' => 'https://nidlo.test/pay/'.$link->token,
         'phone' => '0241111111',
         'idempotencyKey' => 'key-11th',
     ]);
@@ -215,7 +259,7 @@ it('flips the link to Used when the webhook confirms the payment succeeded', fun
     $payment = $service->initiateByLink(
         link: $link,
         method: \App\Enums\PaymentMethod::MomoMtn,
-        callbackUrl: 'https://nidlo.test/cb',
+        callbackUrl: 'https://nidlo.test/api/webhooks/moolre',
         phone: '0241111111',
     );
     expect($link->fresh()->status)->toBe(PaymentLinkStatus::Active);
@@ -229,4 +273,96 @@ it('flips the link to Used when the webhook confirms the payment succeeded', fun
     expect($link->status)->toBe(PaymentLinkStatus::Used)
         ->and($link->payment_id)->toBe($payment->id)
         ->and($link->used_at)->not->toBeNull();
+});
+
+// ── Slice 3b follow-up: pending-slot semantics ───────────────────────
+
+it('does NOT collide with a stale in-app pending balance on the same order', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    // An older in-app pending Balance Payment on the same order (the
+    // exact scenario the user hit: an abandoned in-app attempt
+    // blocking every future link payment until manually cleared).
+    \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $order->client_id,
+        'amount' => 50_000,
+        'type' => \App\Enums\PaymentType::Balance,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'payment_link_id' => null,
+        'reference' => 'STALE-INAPP-'.now()->timestamp,
+    ]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'phone' => '0241111111',
+    ]);
+
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+});
+
+it('sweeps a stale link-driven pending before allowing a fresh attempt', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    $stale = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => null,
+        'payment_link_id' => $link->id,
+        'amount' => 30_000,
+        'type' => \App\Enums\PaymentType::Balance,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'reference' => 'STALE-LINK-'.now()->timestamp,
+        'created_at' => now()->subMinutes(10),
+    ]);
+
+    $response = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'phone' => '0241111111',
+    ]);
+
+    $response->assertSuccessful();
+    $response->assertJsonMissingPath('errors');
+
+    // Stale row swept by the > 6-min sweep before the resume check runs.
+    $stale->refresh();
+    expect($stale->status)->toBe(\App\Enums\PaymentStatus::Failed)
+        ->and($stale->provider_status)->toBe('expired');
+});
+
+it('resumes the existing pending link payment on a second attempt (no double-charge)', function () {
+    $order = pliOrder();
+    $link = pliLink($order, ['amount_pesewas' => 30_000]);
+
+    // First attempt creates a fresh-pending link Payment with an
+    // authorization_url stored.
+    $first = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'phone' => '0241111111',
+        'idempotencyKey' => 'first-key',
+    ]);
+    $first->assertSuccessful();
+    $firstPaymentId = $first->json('data.initiatePaymentByLink.payment.id');
+
+    // Second attempt with a different idempotencyKey - sweep won't
+    // catch the just-created row (too fresh) but the resume-or-
+    // restart path returns the SAME row instead of erroring out.
+    $second = pliMutation([
+        'token' => $link->token,
+        'method' => 'momo_mtn',
+        'phone' => '0241111111',
+        'idempotencyKey' => 'second-key',
+    ]);
+
+    $second->assertSuccessful();
+    $second->assertJsonMissingPath('errors');
+    expect($second->json('data.initiatePaymentByLink.payment.id'))
+        ->toBe($firstPaymentId);
+
+    expect(\App\Models\Payment::where('payment_link_id', $link->id)->count())->toBe(1);
 });

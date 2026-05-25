@@ -67,7 +67,7 @@ class PaymentGatewayManager
             return $response;
         }
 
-        // Primary failed — try fallback (only if primary is not Paystack already)
+        // Primary failed - try fallback (only if primary is not Paystack already)
         if ($this->primary !== PaymentProvider::Paystack) {
             Log::info('Primary gateway failed, falling back to Paystack', [
                 'reference' => $data->reference,
@@ -97,7 +97,32 @@ class PaymentGatewayManager
     }
 
     /**
-     * Initiate a transfer/payout using the primary gateway with fallback.
+     * Initiate a transfer/payout via a SPECIFIC gateway, no fallback.
+     * Payouts must use the same gateway that took the original
+     * deposit - the money is sitting in that gateway's wallet and
+     * mixing providers creates a reconciliation mess (Paystack would
+     * be asked to pay out money it doesn't hold).
+     */
+    public function transferFor(
+        PaymentProvider $provider,
+        string $reference,
+        int $amountInPesewas,
+        string $phone,
+        string $network,
+        string $name,
+        string $description = '',
+    ): GatewayResponse {
+        return $this->gateway($provider)->initiateTransfer(
+            $reference, $amountInPesewas, $phone, $network, $name, $description,
+        );
+    }
+
+    /**
+     * Initiate a transfer using the primary gateway with auto-fallback.
+     *
+     * @deprecated Payouts should call transferFor() with the original
+     *             payment's provider. Kept for any non-payout callers
+     *             that don't have a specific gateway to target.
      */
     public function initiateTransfer(
         string $reference,
@@ -117,7 +142,6 @@ class PaymentGatewayManager
             return $response;
         }
 
-        // Primary failed — try fallback
         if ($this->primary !== PaymentProvider::Paystack) {
             Log::info('Primary transfer failed, falling back to Paystack', [
                 'reference' => $reference,

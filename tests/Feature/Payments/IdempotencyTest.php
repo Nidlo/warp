@@ -56,7 +56,7 @@ function makePaymentServiceForIdempotency(): PaymentService
 
     $manager = new PaymentGatewayManager($moolre, $paystack);
 
-    return new PaymentService($manager);
+    return new PaymentService($manager, app(\App\Services\Payment\SurchargeService::class));
 }
 
 it('returns the same payment when the same idempotency key is submitted twice', function (): void {

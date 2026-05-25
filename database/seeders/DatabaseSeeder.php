@@ -56,6 +56,7 @@ class DatabaseSeeder extends Seeder
             BlueprintOptionSeeder::class,
             AdminRoleSeeder::class,
             InitialSuperAdminSeeder::class,
+            PaymentSurchargeRateSeeder::class,
         ]);
     }
 }

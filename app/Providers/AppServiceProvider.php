@@ -124,6 +124,23 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // verifyPaymentLinkPayment is the post-checkout verify the FE
+        // /pay/{token}/done page calls when the gateway redirects the
+        // browser back with a ?reference= query param. It's a single
+        // hit per successful payment in the happy path but the FE may
+        // double-fire on a rerender, so 20/hour/token is comfortable
+        // without exposing the gateway-verify endpoint to spam.
+        RateLimiter::for('payment-link-verify', function (Request $request): array {
+            $limits = [Limit::perHour(60)->by('plink-verify-ip:'.$request->ip())];
+
+            $token = self::tokenArgFromInput($request);
+            if ($token !== null) {
+                $limits[] = Limit::perHour(20)->by('plink-verify-token:'.$token);
+            }
+
+            return $limits;
+        });
+
         $this->registerAuthRateLimiters();
     }
 

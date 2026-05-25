@@ -158,6 +158,85 @@ it('calculates maximum score for a fully complete profile', function () {
     expect($profile->calculateCompleteness())->toBe(100);
 });
 
+it('computeCompletenessChecklist returns all false for an empty profile', function () {
+    $user = User::factory()->designer()->create(['avatar_url' => null, 'city' => null]);
+    $profile = DesignerProfile::factory()->create([
+        'user_id' => $user->id,
+        'bio' => null,
+        'specializations' => null,
+        'pricing_min' => null,
+        'pricing_max' => null,
+        'portfolio_images' => null,
+    ]);
+
+    expect($profile->computeCompletenessChecklist())->toBe([
+        'avatar' => false,
+        'bio' => false,
+        'portfolio' => false,
+        'specializations' => false,
+        'pricing' => false,
+        'city' => false,
+        'ordersCompleted' => false,
+    ]);
+});
+
+it('computeCompletenessChecklist returns true only for items the designer has done', function () {
+    $user = User::factory()->designer()->create([
+        'avatar_url' => 'https://example.com/avatar.jpg',
+        'city' => null,
+    ]);
+    $profile = DesignerProfile::factory()->create([
+        'user_id' => $user->id,
+        'bio' => 'Hi.',
+        'specializations' => null,
+        'pricing_min' => 5000,
+        'pricing_max' => 30000,
+        'portfolio_images' => [
+            ['url' => 'a.jpg', 'thumbnail_url' => 'a.jpg', 'order' => 0],
+            ['url' => 'b.jpg', 'thumbnail_url' => 'b.jpg', 'order' => 1],
+        ],
+    ]);
+
+    $checklist = $profile->computeCompletenessChecklist();
+
+    expect($checklist['avatar'])->toBeTrue();
+    expect($checklist['bio'])->toBeTrue();
+    expect($checklist['pricing'])->toBeTrue();
+    expect($checklist['portfolio'])->toBeFalse();
+    expect($checklist['specializations'])->toBeFalse();
+    expect($checklist['city'])->toBeFalse();
+    expect($checklist['ordersCompleted'])->toBeFalse();
+});
+
+it('checklist booleans line up with calculateCompleteness when everything is done', function () {
+    $user = User::factory()->designer()->create([
+        'avatar_url' => 'https://example.com/avatar.jpg',
+        'city' => 'Accra',
+    ]);
+    $profile = DesignerProfile::factory()->create([
+        'user_id' => $user->id,
+        'bio' => 'Bio.',
+        'specializations' => ['kaba-and-slit'],
+        'pricing_min' => 5000,
+        'pricing_max' => 30000,
+        'portfolio_images' => [
+            ['url' => 'a.jpg', 'thumbnail_url' => 'a.jpg', 'order' => 0],
+            ['url' => 'b.jpg', 'thumbnail_url' => 'b.jpg', 'order' => 1],
+            ['url' => 'c.jpg', 'thumbnail_url' => 'c.jpg', 'order' => 2],
+        ],
+    ]);
+    \App\Models\Order::factory()->create([
+        'designer_id' => $user->id,
+        'client_id' => User::factory()->client()->create()->id,
+        'status' => \App\Enums\OrderStatus::Delivered->value,
+    ]);
+
+    foreach ($profile->computeCompletenessChecklist() as $value) {
+        expect($value)->toBeTrue();
+    }
+    expect($profile->calculateCompleteness())->toBe(100);
+});
+
 it('persists completeness via recalculateCompleteness', function () {
     $user = User::factory()->designer()->create([
         'avatar_url' => 'https://example.com/avatar.jpg',

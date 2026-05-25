@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\PaymentLinkStatus;
+use App\Services\Payment\SurchargeService;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -106,5 +107,51 @@ class PaymentLink extends Model
     public function publicPath(): string
     {
         return '/pay/'.Str::of($this->token)->trim();
+    }
+
+    /**
+     * @var array{nidloMarginPesewas: int, totalChargedPesewas: int, marginRateBps: int, marginCapPesewas: int}|null
+     */
+    private ?array $surchargeBreakdownCache = null;
+
+    /**
+     * Compute the surcharge breakdown for this link on-the-fly. Cached
+     * on the instance so multi-field reads (FE asks for both surcharge
+     * + total in one query) only hit the resolver once per request.
+     *
+     * @return array{nidloMarginPesewas: int, totalChargedPesewas: int, marginRateBps: int, marginCapPesewas: int}
+     */
+    private function surchargeBreakdown(): array
+    {
+        if ($this->surchargeBreakdownCache !== null) {
+            return $this->surchargeBreakdownCache;
+        }
+
+        $service = app(SurchargeService::class);
+
+        /** @var Order|null $order */
+        $order = $this->order;
+        /** @var User|null $client */
+        $client = $order?->client;
+        $countryCode = $client?->country_code
+            ?? (string) config('app.default_country_code', 'GH');
+
+        $this->surchargeBreakdownCache = $service->calculate(
+            linkAmountPesewas: (int) $this->amount_pesewas,
+            countryCode: $countryCode,
+            designerId: $order?->designer_id,
+        );
+
+        return $this->surchargeBreakdownCache;
+    }
+
+    protected function surchargeAmountPesewas(): Attribute
+    {
+        return Attribute::get(fn (): int => $this->surchargeBreakdown()['nidloMarginPesewas']);
+    }
+
+    protected function totalChargedPesewas(): Attribute
+    {
+        return Attribute::get(fn (): int => $this->surchargeBreakdown()['totalChargedPesewas']);
     }
 }
