@@ -156,7 +156,7 @@ it('prevents duplicate payout for same payment', function () {
     expect(Payout::where('payment_id', $payment->id)->count())->toBe(1);
 });
 
-it('handles failed transfer gracefully with ledger reversal', function () {
+it('throws on failed transfer + reverses ledger so the queue can retry', function () {
     $designer = User::factory()->create(['phone' => '+233241234567']);
     WalletAccount::factory()->primary()->mtn()->create(['user_id' => $designer->id]);
 
@@ -174,20 +174,22 @@ it('handles failed transfer gracefully with ledger reversal', function () {
         'provider' => PaymentProvider::Moolre,
     ]);
 
-    // Primary gateway (Moolre) fails — fallback will also be tried
+    // Same-gateway rule: payout uses the payment's provider only,
+    // no fallback to a different gateway. Paystack must NOT be hit.
     $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
         ->andReturn(GatewayResponse::failed(PaymentProvider::Moolre, 'Transfer failed'));
-    $this->paystackMock->shouldReceive('initiateTransfer')
-        ->once()
-        ->andReturn(GatewayResponse::failed(PaymentProvider::Paystack, 'Transfer failed'));
+    $this->paystackMock->shouldNotReceive('initiateTransfer');
 
-    $payout = $this->payoutService->processInstantPayout($payment);
+    expect(fn () => $this->payoutService->processInstantPayout($payment))
+        ->toThrow(\RuntimeException::class, 'Gateway transfer failed');
 
-    expect($payout)->not->toBeNull()
-        ->and($payout->status)->toBe(PayoutStatus::Failed);
+    // Row exists in Failed state for ops visibility.
+    $payout = Payout::firstWhere('payment_id', $payment->id);
+    expect($payout->status)->toBe(PayoutStatus::Failed);
 
-    // Ledger: withdrawal was reversed, net amount deposited back to designer
+    // Ledger: external-withdrawal was reversed, net amount sits back
+    // in the designer's virtual wallet so the in-app balance is right.
     $designer->refresh();
     expect($designer->balanceInt)->toBe(22500);
 });
@@ -360,7 +362,7 @@ it('skips payout creation when calculated net is zero or negative', function () 
 
 // ── markPayoutFailed edge cases (BE-NIDLO-PAYOUT-10 / BE-M15) ──────────
 
-it('markPayoutFailed is idempotent — calling on an already-failed payout is a no-op', function () {
+it('markPayoutFailed is idempotent - calling on an already-failed payout is a no-op', function () {
     $designer = User::factory()->create(['phone' => '+233241234567']);
     $designer->deposit(50_000); // fund so a single reversal doesn't bring us to 0
 
@@ -416,13 +418,13 @@ it('logs a Sentry-routable warning when forceWithdraw absorbs platform loss', fu
         'designer_id' => $designer->id,
         'order_id' => $order->id,
         'net_amount' => 22_500,
-        // Command only processes WalletPending — that's the "designer
+        // Command only processes WalletPending - that's the "designer
         // never added a wallet" status flow that triggers forceWithdraw.
         'status' => PayoutStatus::WalletPending,
         'created_at' => now()->subDays(2),
     ]);
 
-    // PaymentService dependency for the command — keep the refund call
+    // PaymentService dependency for the command - keep the refund call
     // a no-op so the test focuses purely on the forceWithdraw branch.
     $paymentService = \Mockery::mock(\App\Services\Payment\PaymentService::class);
     $paymentService->shouldReceive('initiateRefund')->andReturnUsing(function ($p) {

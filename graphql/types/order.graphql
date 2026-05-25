@@ -92,6 +92,10 @@ type PaymentLinkType {
     "Designer-facing label like 'Deposit' or 'Final balance'."
     label: String!
     amountPesewas: Int! @rename(attribute: "amount_pesewas")
+    "Nidlo service fee for this link, computed from the per-country baseline and optional per-designer override. 0 means no surcharge configured."
+    surchargeAmountPesewas: Int! @rename(attribute: "surcharge_amount_pesewas")
+    "Customer-facing total: amountPesewas + surchargeAmountPesewas."
+    totalChargedPesewas: Int! @rename(attribute: "total_charged_pesewas")
     "Random URL-safe token. The FE composes the public URL by joining this with the deployed base URL + /pay/{token}."
     token: String!
     "PaymentLinkStatus value: active, used, revoked."

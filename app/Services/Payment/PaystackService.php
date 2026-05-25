@@ -28,11 +28,20 @@ class PaystackService implements PaymentGateway
                 : null,
         ]));
 
+        // Paystack uses ONE URL field as the browser-return after
+        // payment (with ?reference=X&trxref=Y appended). Its actual
+        // server-to-server webhook is configured globally in the
+        // Paystack dashboard, not per-transaction. Prefer the FE's
+        // redirectUrl when set (link payments) so the browser lands on
+        // the FE done page; fall back to callbackUrl for in-app flows
+        // that pass their own return URL.
+        $browserReturnUrl = $data->redirectUrl ?? $data->callbackUrl;
+
         return $this->initializeTransaction(
             email: $data->email ?? 'customer@'.config('app.fallback_customer_email_domain'),
             amountInPesewas: $data->amountInPesewas,
             reference: $data->reference,
-            callbackUrl: $data->callbackUrl,
+            callbackUrl: $browserReturnUrl,
             channels: [$data->method->paystackChannel()],
             metadata: $metadata,
         );

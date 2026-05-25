@@ -18,10 +18,10 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAYOUT-06 — Per-designer platform fee override. The default rate
+ * AD-NIDLO-PAYOUT-06 - Per-designer platform fee override. The default rate
  * lives in `config/fees.php` (10%, min 1 GHS); rows here override that for a
  * specific designer (e.g. promotional onboarding deal, partnership rate).
- * Unique per designer at the DB level — editing replaces the existing row.
+ * Unique per designer at the DB level - editing replaces the existing row.
  */
 class PlatformFeeOverrideResource extends Resource
 {
@@ -31,7 +31,9 @@ class PlatformFeeOverrideResource extends Resource
 
     protected static ?string $navigationGroup = 'Money';
 
-    protected static ?string $navigationLabel = 'Fee overrides';
+    protected static ?string $navigationParentItem = 'Fee settings';
+
+    protected static ?string $navigationLabel = 'Commission overrides';
 
     protected static ?int $navigationSort = 24;
 
@@ -63,10 +65,10 @@ class PlatformFeeOverrideResource extends Resource
                     ->minValue(0)
                     ->maxValue(100)
                     ->required()
-                    ->helperText('Whole percent (0–100). Default platform rate is 10% — override only for special cases.'),
+                    ->helperText('Whole percent (0 to 100). Default platform rate is 10%; override only for special cases.'),
                 Textarea::make('reason')
                     ->label('Reason')
-                    ->placeholder('Onboarding partner deal — first 6 months at 5%.')
+                    ->placeholder('Onboarding partner deal: first 6 months at 5%.')
                     ->required()
                     ->minLength(10)
                     ->maxLength(500)
@@ -88,10 +90,10 @@ class PlatformFeeOverrideResource extends Resource
                     ->sortable(),
                 TextColumn::make('reason')
                     ->limit(60)
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('setter.full_name')
                     ->label('Set by')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('updated_at')
                     ->label('Last updated')
@@ -102,8 +104,8 @@ class PlatformFeeOverrideResource extends Resource
                 SelectFilter::make('rate_bracket')
                     ->label('Rate bracket')
                     ->options([
-                        'low' => '0–5%',
-                        'mid' => '6–9%',
+                        'low' => '0-5%',
+                        'mid' => '6-9%',
                         'high' => '11%+',
                     ])
                     ->query(fn (Builder $q, array $data): Builder => match ($data['value'] ?? null) {

@@ -16,8 +16,13 @@ use Illuminate\Validation\ValidationException;
  * PUBLIC mutation - no @guard. Throttled via the
  * `payment-link-initiate` named limiter so a stolen token can't be
  * burned through. Wraps PaymentService::initiateByLink, which handles
- * the gateway call + OTP flow + payment row creation. The link's
- * status flip happens later in markPaymentSuccess via the webhook.
+ * the gateway call + payment row creation. The link's status flip
+ * happens later in markPaymentSuccess via the webhook.
+ *
+ * The gateway webhook URL is derived server-side from config('app.url')
+ * so the FE never dictates where the BE receives the settlement
+ * callback. The FE only provides redirectUrl - where the customer's
+ * browser lands after the hosted checkout closes.
  */
 final readonly class InitiatePaymentByLink
 {
@@ -26,7 +31,7 @@ final readonly class InitiatePaymentByLink
     ) {}
 
     /**
-     * @param  array{input: array{token: string, method: string, callbackUrl: string, phone: string, otp?: string, sessionId?: string, idempotencyKey?: string}}  $args
+     * @param  array{input: array{token: string, method: string, redirectUrl?: ?string, phone?: ?string, idempotencyKey?: ?string}}  $args
      * @return array{payment: \App\Models\Payment, authorizationUrl: string|null, isMomo: bool, requiresOtp: bool, sessionId: string|null}
      */
     public function __invoke(mixed $root, array $args): array
@@ -58,21 +63,18 @@ final readonly class InitiatePaymentByLink
         $payment = $this->paymentService->initiateByLink(
             link: $link,
             method: PaymentMethod::from($input['method']),
-            callbackUrl: $input['callbackUrl'],
-            phone: $input['phone'],
-            otp: $input['otp'] ?? null,
-            sessionId: $input['sessionId'] ?? null,
+            callbackUrl: rtrim((string) config('app.url'), '/').'/api/webhooks/moolre',
+            phone: $input['phone'] ?? null,
             idempotencyKey: $input['idempotencyKey'] ?? null,
+            redirectUrl: $input['redirectUrl'] ?? null,
         );
-
-        $requiresOtp = ($payment->metadata['requires_otp'] ?? false) === true;
 
         return [
             'payment' => $payment,
             'authorizationUrl' => $payment->metadata['authorization_url'] ?? null,
             'isMomo' => $payment->isMomo(),
-            'requiresOtp' => $requiresOtp,
-            'sessionId' => $requiresOtp ? $payment->session_id : null,
+            'requiresOtp' => false,
+            'sessionId' => null,
         ];
     }
 }

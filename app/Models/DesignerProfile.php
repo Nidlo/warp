@@ -351,29 +351,61 @@ class DesignerProfile extends Model
     public function calculateCompleteness(): int
     {
         $score = 0;
-
-        if ($this->user?->avatar_url) {
-            $score += 10;
-        }
-        if ($this->bio) {
-            $score += 15;
-        }
-        if (is_array($this->portfolio_images) && count($this->portfolio_images) >= 3) {
-            $score += 25;
-        }
-        if (is_array($this->specializations) && count($this->specializations) > 0) {
-            $score += 15;
-        }
-        if ($this->pricing_min && $this->pricing_max) {
-            $score += 15;
-        }
-        if ($this->user?->city) {
-            $score += 10;
-        }
-        if ($this->computeOrdersCompleted() > 0) {
-            $score += 10;
+        foreach (self::COMPLETENESS_WEIGHTS as $key => $weight) {
+            if ($this->completenessItem($key)) {
+                $score += $weight;
+            }
         }
 
         return $score;
+    }
+
+    /**
+     * Per-item completeness map, keyed for the dashboard checklist UI.
+     * True means the designer has done it; false is still on their
+     * todo list. Lets the FE show specific missing items instead of a
+     * generic "complete your profile" banner.
+     *
+     * @return array<string, bool>
+     */
+    public function computeCompletenessChecklist(): array
+    {
+        $checklist = [];
+        foreach (array_keys(self::COMPLETENESS_WEIGHTS) as $key) {
+            $checklist[$key] = $this->completenessItem($key);
+        }
+
+        return $checklist;
+    }
+
+    /**
+     * Weights for each completeness item. Sums to 100. Sourcing both
+     * calculateCompleteness() and computeCompletenessChecklist() from
+     * one map keeps score + checklist in lockstep so they can't drift.
+     */
+    private const COMPLETENESS_WEIGHTS = [
+        'avatar' => 10,
+        'bio' => 15,
+        'portfolio' => 25,
+        'specializations' => 15,
+        'pricing' => 15,
+        'city' => 10,
+        'ordersCompleted' => 10,
+    ];
+
+    private function completenessItem(string $key): bool
+    {
+        return match ($key) {
+            'avatar' => (bool) $this->user?->avatar_url,
+            'bio' => (bool) $this->bio,
+            'portfolio' => is_array($this->portfolio_images)
+                && count($this->portfolio_images) >= 3,
+            'specializations' => is_array($this->specializations)
+                && count($this->specializations) > 0,
+            'pricing' => (bool) $this->pricing_min && (bool) $this->pricing_max,
+            'city' => (bool) $this->user?->city,
+            'ordersCompleted' => $this->computeOrdersCompleted() > 0,
+            default => false,
+        };
     }
 }

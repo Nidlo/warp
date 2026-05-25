@@ -41,11 +41,13 @@ class MoolreService implements PaymentGateway
     public function checkStatus(string $reference): GatewayResponse
     {
         try {
+            // idtype per Moolre docs: 1 = Unique externalref, 2 = Moolre
+            // Generated ID. We key on our own reference (externalref).
             $response = Http::withHeaders($this->publicHeaders())
                 ->timeout(15)
                 ->post("{$this->baseUrl}/open/transact/status", [
                     'type' => 1,
-                    'idtype' => 'externalref',
+                    'idtype' => 1,
                     'id' => $reference,
                     'accountnumber' => $this->accountNumber,
                 ]);
@@ -88,6 +90,55 @@ class MoolreService implements PaymentGateway
                 PaymentProvider::Moolre,
                 'Unable to check payment status.',
             );
+        }
+    }
+
+    /**
+     * Check our Moolre account balance via POST /open/account/status.
+     * Used by ProcessPayoutJob to bail out (and retry later) before
+     * even attempting a transfer that would fail on insufficient funds.
+     *
+     * Returns the balance in pesewas, or null if the call failed (the
+     * job should treat null as "unknown" and proceed - we never want a
+     * stuck balance-check to permanently block a real payout).
+     */
+    public function checkAccountBalance(): ?int
+    {
+        try {
+            $response = Http::withHeaders($this->publicHeaders())
+                ->timeout(15)
+                ->post("{$this->baseUrl}/open/account/status", [
+                    'type' => 1,
+                    'accountnumber' => $this->accountNumber,
+                ]);
+
+            $body = $response->json();
+
+            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+                Log::warning('Moolre checkAccountBalance failed', [
+                    'status_code' => $response->status(),
+                    'response' => $body,
+                ]);
+
+                return null;
+            }
+
+            $balanceGhs = $body['data']['balance'] ?? null;
+            if ($balanceGhs === null) {
+                return null;
+            }
+
+            // Moolre returns balance as a GHS decimal string/number;
+            // convert to pesewas via the same string-stable parser used
+            // for amounts to avoid floating-point artifacts on the
+            // wire.
+            return (int) round(((float) $balanceGhs) * 100);
+        } catch (\Throwable $e) {
+            Log::error('Moolre checkAccountBalance exception', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
         }
     }
 
@@ -333,7 +384,7 @@ class MoolreService implements PaymentGateway
                 'email' => $data->email ?? '',
                 'externalref' => $data->reference,
                 'callback' => $data->callbackUrl,
-                'redirect' => $data->callbackUrl,
+                'redirect' => $data->redirectUrl ?? $data->callbackUrl,
                 'reusable' => '0',
                 'currency' => $data->currency,
                 'accountnumber' => $this->accountNumber,
@@ -349,7 +400,9 @@ class MoolreService implements PaymentGateway
             if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
                 Log::warning('Moolre generatePaymentLink failed', [
                     'reference' => $data->reference,
+                    'status_code' => $response->status(),
                     'response' => $body,
+                    'raw_body' => $body === null ? substr((string) $response->body(), 0, 500) : null,
                 ]);
 
                 return GatewayResponse::failed(

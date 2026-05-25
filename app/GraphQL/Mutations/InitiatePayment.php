@@ -18,7 +18,7 @@ final readonly class InitiatePayment
     ) {}
 
     /**
-     * @param  array{input: array{orderId: string, type: string, method: string, callbackUrl: string, phone?: string, otp?: string, sessionId?: string, idempotencyKey?: string}}  $args
+     * @param  array{input: array{orderId: string, type: string, method: string, callbackUrl: string, phone?: string, otp?: string, sessionId?: string, idempotencyKey?: string, scheduleItemId?: ?string}}  $args
      * @return array{payment: \App\Models\Payment, authorizationUrl: string|null, isMomo: bool, requiresOtp: bool, sessionId: string|null}
      */
     public function __invoke(mixed $_, array $args): array
@@ -38,6 +38,7 @@ final readonly class InitiatePayment
             otp: $input['otp'] ?? null,
             sessionId: $input['sessionId'] ?? null,
             idempotencyKey: $input['idempotencyKey'] ?? null,
+            scheduleItemId: $input['scheduleItemId'] ?? null,
         );
 
         $requiresOtp = ($payment->metadata['requires_otp'] ?? false) === true;

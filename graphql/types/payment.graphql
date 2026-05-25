@@ -1,7 +1,10 @@
 type PaymentType {
     id: ID!
     orderId: ID! @rename(attribute: "order_id")
-    payerId: ID! @rename(attribute: "payer_id")
+    "Null when the payment was initiated anonymously via a shared payment link (Slice 3b). Set to the paying user's id otherwise."
+    payerId: ID @rename(attribute: "payer_id")
+    "Set when the payment originated from a designer-issued payment link, null for in-app payments."
+    paymentLinkId: ID @rename(attribute: "payment_link_id")
     amount: Int!
     currency: String!
     type: String! @rename(attribute: "type_value")
@@ -18,7 +21,8 @@ type PaymentType {
     refundReason: String @rename(attribute: "refund_reason")
     createdAt: DateTime! @rename(attribute: "created_at")
     order: OrderType! @belongsTo
-    payer: User! @belongsTo
+    "Null for anonymous link-driven payments; populated otherwise."
+    payer: User @belongsTo
     payout: PayoutType @hasOne
 }
 
