@@ -97,6 +97,19 @@ beforeEach(function () {
         ->byDefault();
 
     $this->app->instance(PaystackService::class, $this->paystackMock);
+
+    // Rebind PaymentGatewayManager directly with the mocks. Without
+    // this, the manager (declared as a singleton in PaymentService
+    // Provider) can be resolved with the REAL gateways before the
+    // app->instance calls above land, leaving subsequent tests
+    // talking to the real Moolre + Paystack APIs.
+    $this->app->instance(
+        \App\Services\Payment\PaymentGatewayManager::class,
+        new \App\Services\Payment\PaymentGatewayManager(
+            moolre: $this->moolreMock,
+            paystack: $this->paystackMock,
+        ),
+    );
 });
 
 // --- initiatePayment mutation ---
@@ -149,8 +162,194 @@ it('allows client to initiate deposit payment', function () {
     ]);
 });
 
+it('resumes an in-flight pending payment with its existing checkout URL instead of erroring out', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Simulate a prior attempt that got an auth URL then the user
+    // closed the gateway page and re-tapped Pay.
+    $existing = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'type' => \App\Enums\PaymentType::Deposit,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'provider' => \App\Enums\PaymentProvider::Moolre,
+        'reference' => 'NIDLO-existing-resume',
+        'metadata' => [
+            'authorization_url' => 'https://pos.moolre.com/RESUMABLE',
+        ],
+        'created_at' => now()->subSeconds(30),
+    ]);
+
+    // Re-tap Pay - the gateway must NOT be called again (we're resuming).
+    $this->moolreMock->shouldNotReceive('initializePayment');
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id reference }
+                    authorizationUrl
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'deposit',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $data = $response->json('data.initiatePayment');
+
+    expect($data['payment']['id'])->toBe($existing->id);
+    expect($data['payment']['reference'])->toBe('NIDLO-existing-resume');
+    expect($data['authorizationUrl'])->toBe('https://pos.moolre.com/RESUMABLE');
+});
+
+it('discards a pending row that has no auth URL and proceeds with a fresh attempt', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Prior attempt that never got a URL - not resumable.
+    $orphan = \App\Models\Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'type' => \App\Enums\PaymentType::Deposit,
+        'status' => \App\Enums\PaymentStatus::Pending,
+        'provider' => \App\Enums\PaymentProvider::Moolre,
+        'reference' => 'NIDLO-orphan-no-url',
+        'metadata' => [],
+        'created_at' => now()->subSeconds(30),
+    ]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id reference }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'deposit',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+
+    // The orphan was marked Failed + a fresh row was created.
+    $orphan->refresh();
+    expect($orphan->status)->toBe(\App\Enums\PaymentStatus::Failed);
+    expect($orphan->provider_status)->toBe('abandoned');
+
+    $fresh = \App\Models\Payment::where('order_id', $order->id)
+        ->where('id', '!=', $orphan->id)
+        ->first();
+    expect($fresh)->not->toBeNull();
+});
+
+it('allows per-installment payment via scheduleItemId (sections not full balance)', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+
+    // Three installments: 50% at confirmation, 30% when ready, 20% at delivery.
+    $itemA = \App\Models\PaymentScheduleItem::factory()
+        ->percent(5000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $order->id, 'position' => 0]);
+    $itemB = \App\Models\PaymentScheduleItem::factory()
+        ->percent(3000, \App\Enums\PaymentScheduleStage::AtFabricReady)
+        ->create(['order_id' => $order->id, 'position' => 1]);
+    \App\Models\PaymentScheduleItem::factory()
+        ->percent(2000, \App\Enums\PaymentScheduleStage::AtDelivered)
+        ->create(['order_id' => $order->id, 'position' => 2]);
+
+    // Confirmed price = 50000 pesewas; installment A = 50% = 25000.
+    expect($itemA->resolvePesewas(50000))->toBe(25000);
+    expect($itemB->resolvePesewas(50000))->toBe(15000);
+
+    // Pay JUST installment B (the middle one) directly.
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id amount type status }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'balance',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'phone' => '0241234567',
+                'scheduleItemId' => $itemB->id,
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $payment = $response->json('data.initiatePayment.payment');
+
+    // Amount is JUST the targeted installment, not the full balance (25000+15000+10000-25000).
+    expect((int) $payment['amount'])->toBe(15000);
+
+    $this->assertDatabaseHas('payments', [
+        'id' => $payment['id'],
+        'order_id' => $order->id,
+        'schedule_item_id' => $itemB->id,
+        'amount' => 15000,
+    ]);
+});
+
+it('rejects scheduleItemId from a different order', function () {
+    $client = User::factory()->client()->create();
+    $order = createConfirmedOrderForPayment(client: $client);
+    $otherOrder = createConfirmedOrderForPayment();
+
+    $foreignItem = \App\Models\PaymentScheduleItem::factory()
+        ->percent(5000, \App\Enums\PaymentScheduleStage::AtConfirmation)
+        ->create(['order_id' => $otherOrder->id, 'position' => 0]);
+
+    $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: InitiatePaymentInput!) {
+                initiatePayment(input: $input) {
+                    payment { id }
+                }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'type' => 'balance',
+                'method' => 'momo_mtn',
+                'callbackUrl' => 'http://localhost:3000/cb',
+                'scheduleItemId' => $foreignItem->id,
+            ],
+        ],
+    ]);
+
+    expect($response->json('errors.0.extensions.validation.scheduleItemId.0'))
+        ->toContain('not part of this order');
+});
+
 it('allows card payment initiation', function () {
-    // Card uses payment link flow — Moolre returns authorization_url
+    // Card uses payment link flow - Moolre returns authorization_url
     $this->moolreMock->shouldReceive('initializePayment')
         ->andReturn(new GatewayResponse(
             success: true,
@@ -370,7 +569,7 @@ it('blocks transition to fabric_ready without deposit (DEPOSIT_NOT_PAID)', funct
 
     $response->assertOk();
     // Structured error code drives the FE confirm dialog instead of a
-    // raw validation-bag toast — that's the whole point of the relax.
+    // raw validation-bag toast (that's the whole point of the relax).
     expect($response->json('errors.0.extensions.code'))->toBe('DEPOSIT_NOT_PAID');
 });
 

@@ -28,4 +28,15 @@ return [
         'telecel' => '6',
         'at' => '7',
     ],
+
+    /*
+     * SMS gateway config. Separate from payments because the SMS API uses
+     * X-API-VASKEY auth, not the payments X-API-USER + X-API-KEY.
+     * Sender ID must be registered + approved on app.moolre.com first;
+     * max 11 chars per Moolre spec.
+     */
+    'sms' => [
+        'vaskey' => env('MOOLRE_SMS_VASKEY', ''),
+        'sender_id' => env('MOOLRE_SMS_SENDER_ID', 'Nidlo'),
+    ],
 ];

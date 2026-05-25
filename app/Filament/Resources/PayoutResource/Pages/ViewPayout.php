@@ -9,7 +9,9 @@ use App\Enums\NotificationType;
 use App\Enums\PayoutStatus;
 use App\Filament\Resources\PayoutResource;
 use App\Models\Payout;
+use App\Models\PlatformAccount;
 use App\Services\Notification\NotificationService;
+use App\Services\Payment\PaymentService;
 use App\Services\Payment\PayoutService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -17,6 +19,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -33,9 +36,41 @@ class ViewPayout extends ViewRecord
 
         return [
             $this->retryAction($payout),
+            $this->refundToClientAction($payout),
             $this->notifyDesignerAction($payout),
             $this->manualOverrideAction($payout),
         ];
+    }
+
+    /**
+     * Closes the cycle on a stuck payout by refunding the original
+     * payment to the customer instead of trying to deliver to the
+     * designer. Used when the gateway permanently cannot complete
+     * the transfer (account inactive, invalid recipient, etc).
+     * Reverses the wallet ledger so nothing stays "owed" anywhere.
+     */
+    private function refundToClientAction(Payout $payout): Action
+    {
+        return Action::make('refund_to_client')
+            ->label('Refund to client instead')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('danger')
+            ->visible(fn (): bool => $payout->status === PayoutStatus::Failed
+                && Auth::user()?->can('retry', $payout) === true)
+            ->requiresConfirmation()
+            ->modalHeading('Refund the customer instead of paying out')
+            ->modalDescription('Use when the payout gateway is permanently unable to deliver (e.g. account inactive, invalid recipient). Reverses the designer\'s virtual wallet credit, claws back the platform fee, and refunds the customer via the original gateway. The payout row will be marked "refunded".')
+            ->form([
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->placeholder('Moolre Transfer API not activated for this account; designer notified; refunding client.')
+                    ->required()
+                    ->minLength(10)
+                    ->maxLength(500),
+            ])
+            ->action(function (array $data) use ($payout): void {
+                $this->doRefundToClient($payout, $data['reason']);
+            });
     }
 
     private function retryAction(Payout $payout): Action
@@ -49,7 +84,7 @@ class ViewPayout extends ViewRecord
             ->form([
                 Textarea::make('reason')
                     ->label('Reason')
-                    ->placeholder('Gateway timed out — original error: …')
+                    ->placeholder('Gateway timed out - original error: ...')
                     ->required()
                     ->minLength(5)
                     ->maxLength(500),
@@ -214,6 +249,100 @@ class ViewPayout extends ViewRecord
             FilamentNotification::make()
                 ->title('Could not mark as manually paid')
                 ->body('Something went wrong. Please try again.')
+                ->danger()
+                ->send();
+        }
+    }
+
+    private function doRefundToClient(Payout $payout, string $reason): void
+    {
+        /** @var \App\Models\Payment|null $payment */
+        $payment = $payout->payment;
+        if ($payment === null) {
+            FilamentNotification::make()
+                ->title('No payment linked to this payout')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        /** @var \App\Models\User|null $designer */
+        $designer = $payout->designer;
+        if ($designer === null) {
+            FilamentNotification::make()
+                ->title('No designer linked to this payout')
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        try {
+            DB::transaction(function () use ($payment, $payout, $designer, $reason): void {
+                // 1) Reverse the designer's virtual-wallet credit. A
+                //    failed payout reverse-deposited the net amount
+                //    back into the wallet via initiateExternalTransfer;
+                //    that money has to leave when we refund. forceWithdraw
+                //    allows a negative balance (admin can reconcile)
+                //    in the edge case the designer has already drawn
+                //    funds against this credit.
+                $designer->forceWithdraw($payout->net_amount, [
+                    'type' => 'payout_refund_clawback',
+                    'payout_id' => $payout->id,
+                    'order_id' => $payout->order_id,
+                    'reason' => $reason,
+                ]);
+
+                // 2) Claw back the platform commission so our wallet
+                //    nets to zero on this payment.
+                if ($payout->platform_fee > 0) {
+                    PlatformAccount::resolve()->withdraw($payout->platform_fee, [
+                        'type' => 'refund_clawback_platform_fee',
+                        'payout_id' => $payout->id,
+                        'order_id' => $payout->order_id,
+                    ]);
+                }
+
+                // 3) Refund the customer via the original gateway. If
+                //    this throws, the wallet reversals roll back so
+                //    we don't end up in a state where the wallet is
+                //    debited but the customer still has the money.
+                $payment->forceFill(['refund_reason' => $reason])->save();
+                app(PaymentService::class)->initiateRefund($payment);
+
+                // 4) Mark the payout closed-out as Refunded.
+                $payout->update([
+                    'status' => PayoutStatus::Refunded,
+                    'metadata' => array_merge($payout->metadata ?? [], [
+                        'refunded_to_client_at' => now()->toIso8601String(),
+                        'refunded_to_client_by' => Auth::id(),
+                        'refund_reason' => $reason,
+                    ]),
+                ]);
+            });
+
+            $this->logAdminAction('payout.refunded_to_client', $payout, [
+                'reason' => $reason,
+                'payment_id' => $payment->id,
+                'net_amount' => $payout->net_amount,
+            ]);
+
+            FilamentNotification::make()
+                ->title('Refund initiated')
+                ->body('Customer is being refunded via the original gateway. Designer wallet + platform fee reversed.')
+                ->success()
+                ->send();
+        } catch (Throwable $e) {
+            Log::error('Refund-to-client failed', [
+                'payout_id' => $payout->id,
+                'actor_id' => Auth::id(),
+                'exception' => $e->getMessage(),
+            ]);
+
+            FilamentNotification::make()
+                ->title('Could not refund customer')
+                ->body('Wallet reversals were rolled back; nothing was charged. Check storage/logs and try again.')
                 ->danger()
                 ->send();
         }

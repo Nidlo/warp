@@ -70,6 +70,8 @@ type DesignerProfile {
     workshopLat: Float @rename(attribute: "workshop_lat")
     workshopLng: Float @rename(attribute: "workshop_lng")
     profileCompleteness: Int! @rename(attribute: "profile_completeness")
+    "Per-item bool map (avatar, bio, portfolio, specializations, pricing, city, ordersCompleted) computed in lockstep with profileCompleteness. Powers the dashboard checklist so the FE shows specific missing items instead of a generic banner."
+    profileCompletenessChecklist: JSON @method(name: "computeCompletenessChecklist")
     profileViewsCount: Int! @rename(attribute: "profile_views_count")
     profileViewsThisWeek: Int! @rename(attribute: "profile_views_this_week")
     "Off-platform handles / URLs the designer chose to surface. Stored as `{platform: {value, public}}`. The owner sees every entry; non-owner queries see only entries where public is true (server-side scrubbed by applyPublicVisibility)."

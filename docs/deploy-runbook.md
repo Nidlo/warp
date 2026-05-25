@@ -311,7 +311,7 @@ MAIL_FROM_ADDRESS=hello@nidlo.app
 MAIL_FROM_NAME=Nidlo
 
 # Third-party API keys - fill in before going live. See pitfall #4.
-MOOLRE_BASE_URL=https://api.moolre.com
+MOOLRE_BASE_URL=https://sandbox.moolre.com
 MOOLRE_API_USER=
 MOOLRE_PUBLIC_KEY=
 MOOLRE_SECRET_KEY=

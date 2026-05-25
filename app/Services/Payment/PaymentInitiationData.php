@@ -23,5 +23,7 @@ final readonly class PaymentInitiationData
         public ?string $sessionId = null,
         public string $description = '',
         public array $metadata = [],
+        /** Where Moolre's hosted POS redirects after the customer closes the page (success or cancel). Falls back to callbackUrl when null. */
+        public ?string $redirectUrl = null,
     ) {}
 }
