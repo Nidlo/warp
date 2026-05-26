@@ -198,16 +198,26 @@ class MoolreService implements PaymentGateway
             $amountGhs = $this->pesewasToGhs($amountInPesewas);
             $networkCode = $this->transferNetworkCode($network);
 
+            // Payload shape matches the contract Moolre /open/transact/transfer
+            // accepts (verified with a working curl call against the live
+            // endpoint). Key gotchas that bit us before:
+            //   - field is `receiver`, not `recipient`
+            //   - `type` + `channel` are STRINGS, not integers
+            //   - `sublistid` and `reference` must be present (empty
+            //     string is fine) - missing them triggered an opaque
+            //     AIN04 "API Access not activated" error
+            //   - phone must be local `0xxxxxxxxx`, never `233xxx`
+            //     (formatPhone handles the conversion)
             $payload = [
-                'type' => 1,
+                'type' => '1',
                 'channel' => $networkCode,
                 'currency' => 'GHS',
                 'amount' => $amountGhs,
-                'recipient' => $this->formatPhone($phone),
+                'receiver' => $this->formatPhone($phone),
+                'sublistid' => '',
                 'externalref' => $reference,
-                'accountnumber' => $this->accountNumber,
                 'reference' => $description ?: 'Nidlo Payout',
-                'recipientname' => $name,
+                'accountnumber' => $this->accountNumber,
             ];
 
             $response = Http::withHeaders($this->secretHeaders())
