@@ -84,6 +84,65 @@ it('sends the exact payload shape Moolre expects on initiateTransfer', function 
     });
 });
 
+it('maps data.txstatus into providerStatus so PayoutService can finalize inline', function (): void {
+    Http::fake([
+        'api.moolre.com/open/transact/transfer' => Http::response([
+            'status' => '1',
+            'code' => 'OBGH01',
+            'message' => ['Pay out Successful'],
+            'data' => [
+                'txstatus' => 1, // Moolre confirmed delivery
+                'transactionid' => '47864853',
+                'receiver' => '0557560032',
+                'amount' => '5.00',
+            ],
+        ], 200),
+    ]);
+
+    $moolre = new MoolreService(
+        baseUrl: 'https://api.moolre.com',
+        apiUser: 'u', publicKey: 'p', secretKey: 's', accountNumber: 'acct',
+    );
+
+    $result = $moolre->initiateTransfer(
+        reference: 'r', amountInPesewas: 500,
+        phone: '0557560032', network: 'mtn', name: 'TEST',
+    );
+
+    // providerStatus must reflect Moolre's txstatus, not be a hardcoded
+    // "pending" - otherwise the caller leaves the payout row stuck in
+    // Processing forever (the webhook never arrives in localhost dev).
+    expect($result->success)->toBeTrue();
+    expect($result->providerStatus)->toBe('success');
+});
+
+it('reports providerStatus="pending" when Moolre accepts but txstatus is 0', function (): void {
+    Http::fake([
+        'api.moolre.com/open/transact/transfer' => Http::response([
+            'status' => '1',
+            'code' => 'OBGH01',
+            'message' => 'Queued',
+            'data' => [
+                'txstatus' => 0, // accepted but not yet delivered
+                'transactionid' => '9999',
+            ],
+        ], 200),
+    ]);
+
+    $moolre = new MoolreService(
+        baseUrl: 'https://api.moolre.com',
+        apiUser: 'u', publicKey: 'p', secretKey: 's', accountNumber: 'acct',
+    );
+
+    $result = $moolre->initiateTransfer(
+        reference: 'r', amountInPesewas: 500,
+        phone: '0557560032', network: 'mtn', name: 'TEST',
+    );
+
+    expect($result->success)->toBeTrue();
+    expect($result->providerStatus)->toBe('pending');
+});
+
 it('parses success when Moolre returns string status "1" + array message (live response shape)', function (): void {
     Http::fake([
         'api.moolre.com/open/transact/transfer' => Http::response([

@@ -242,12 +242,24 @@ class MoolreService implements PaymentGateway
                 $providerRef = $data['transactionid']
                     ?? (is_string($body['data'] ?? null) ? $body['data'] : null);
 
+                // Map data.txstatus into our provider-status vocabulary
+                // so the caller can finalize Processing -> Success
+                // inline without waiting for a webhook that may never
+                // arrive (localhost dev / Moolre delivery delay).
+                // Per Moolre docs: 1=Successful, 0=Pending, 2=Failed.
+                $txStatus = (int) ($data['txstatus'] ?? 0);
+                $providerStatus = match ($txStatus) {
+                    1 => 'success',
+                    2 => 'failed',
+                    default => 'pending',
+                };
+
                 return new GatewayResponse(
                     success: true,
                     message: $message !== '' ? $message : 'Transfer initiated.',
                     provider: PaymentProvider::Moolre,
                     providerReference: is_string($providerRef) ? $providerRef : null,
-                    providerStatus: 'pending',
+                    providerStatus: $providerStatus,
                     data: $body,
                 );
             }
