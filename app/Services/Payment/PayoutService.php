@@ -344,9 +344,18 @@ class PayoutService
         );
 
         if ($response->success) {
+            // Same inline-finalization rule as the initial transfer:
+            // if Moolre already confirmed delivery via txstatus=1
+            // there's no webhook to wait for.
+            $finalStatus = $response->providerStatus === 'success'
+                ? PayoutStatus::Success
+                : PayoutStatus::Processing;
+
             $payout->update([
                 'provider' => $response->provider,
                 'provider_reference' => $response->providerReference,
+                'status' => $finalStatus,
+                'transferred_at' => $finalStatus === PayoutStatus::Success ? now() : null,
                 'metadata' => array_merge($payout->metadata ?? [], [
                     'retry_response' => $response->data,
                 ]),
@@ -467,9 +476,20 @@ class PayoutService
         );
 
         if ($response->success) {
+            // If Moolre's response already confirmed delivery
+            // (data.txstatus=1) the gateway has nothing more to tell
+            // us via webhook - finalize inline. Otherwise leave the
+            // row Processing so a later webhook / status poll can
+            // promote it.
+            $finalStatus = $response->providerStatus === 'success'
+                ? PayoutStatus::Success
+                : PayoutStatus::Processing;
+
             $payout->update([
                 'provider' => $response->provider,
                 'provider_reference' => $response->providerReference,
+                'status' => $finalStatus,
+                'transferred_at' => $finalStatus === PayoutStatus::Success ? now() : null,
                 'metadata' => ['transfer_response' => $response->data],
             ]);
 
