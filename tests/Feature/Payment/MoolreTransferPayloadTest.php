@@ -77,7 +77,9 @@ it('sends the exact payload shape Moolre expects on initiateTransfer', function 
             && $body['receiver'] === '0557560032'         // local format, NOT 233
             && $body['sublistid'] === ''
             && $body['externalref'] === 'NIDLO-test-1'
-            && $body['reference'] === 'Nidlo payout for order'
+            // Hardcoded "Nidlo Payment" so the recipient's MoMo SMS
+            // always shows the brand line, never internal descriptions.
+            && $body['reference'] === 'Nidlo Payment'
             && $body['accountnumber'] === '10800606069738'
             && ! array_key_exists('recipient', $body)     // old field name removed
             && ! array_key_exists('recipientname', $body);

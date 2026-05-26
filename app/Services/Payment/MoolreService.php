@@ -208,6 +208,7 @@ class MoolreService implements PaymentGateway
             //     AIN04 "API Access not activated" error
             //   - phone must be local `0xxxxxxxxx`, never `233xxx`
             //     (formatPhone handles the conversion)
+
             $payload = [
                 'type' => '1',
                 'channel' => $networkCode,
@@ -216,7 +217,7 @@ class MoolreService implements PaymentGateway
                 'receiver' => $this->formatPhone($phone),
                 'sublistid' => '',
                 'externalref' => $reference,
-                'reference' => $description ?: 'Nidlo Payout',
+                'reference' => 'Nidlo Payment',
                 'accountnumber' => $this->accountNumber,
             ];
 
