@@ -54,10 +54,10 @@ class MoolreService implements PaymentGateway
 
             $body = $response->json();
 
-            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+            if (! $response->successful() || ((int) ($body['status'] ?? 0)) !== 1) {
                 return GatewayResponse::failed(
                     PaymentProvider::Moolre,
-                    $body['message'] ?? 'Status check failed',
+                    $this->flattenMoolreMessage($body['message'] ?? null) ?: 'Status check failed',
                     $body ?? [],
                 );
             }
@@ -74,7 +74,7 @@ class MoolreService implements PaymentGateway
 
             return new GatewayResponse(
                 success: true,
-                message: $body['message'] ?? 'Status retrieved',
+                message: $this->flattenMoolreMessage($body['message'] ?? null) ?: 'Status retrieved',
                 provider: PaymentProvider::Moolre,
                 providerReference: $txData['transactionid'] ?? null,
                 providerStatus: $providerStatus,
@@ -114,7 +114,7 @@ class MoolreService implements PaymentGateway
 
             $body = $response->json();
 
-            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+            if (! $response->successful() || ((int) ($body['status'] ?? 0)) !== 1) {
                 Log::warning('Moolre checkAccountBalance failed', [
                     'status_code' => $response->status(),
                     'response' => $body,
@@ -227,13 +227,26 @@ class MoolreService implements PaymentGateway
             $body = $response->json();
             $code = $body['code'] ?? '';
 
-            // Success - transfer initiated
-            if ($response->successful() && ($body['status'] ?? 0) === 1) {
+            // Moolre returns `status` as the STRING "1" on success
+            // (not the int 1) and `message` can be either a string or
+            // an array of strings ("Pay out Successful", "Click close
+            // to view transactions."). Coerce both before deciding.
+            $statusOk = ((int) ($body['status'] ?? 0)) === 1;
+            $message = $this->flattenMoolreMessage($body['message'] ?? null);
+
+            // Success - transfer accepted by the gateway. Pull the
+            // gateway transaction id from data.transactionid; older
+            // responses used `data` as a flat string fallback.
+            if ($response->successful() && $statusOk) {
+                $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+                $providerRef = $data['transactionid']
+                    ?? (is_string($body['data'] ?? null) ? $body['data'] : null);
+
                 return new GatewayResponse(
                     success: true,
-                    message: $body['message'] ?? 'Transfer initiated.',
+                    message: $message !== '' ? $message : 'Transfer initiated.',
                     provider: PaymentProvider::Moolre,
-                    providerReference: is_string($body['data'] ?? null) ? $body['data'] : null,
+                    providerReference: is_string($providerRef) ? $providerRef : null,
                     providerStatus: 'pending',
                     data: $body,
                 );
@@ -256,7 +269,7 @@ class MoolreService implements PaymentGateway
 
             return GatewayResponse::failed(
                 PaymentProvider::Moolre,
-                $body['message'] ?? 'Transfer initiation failed.',
+                $message !== '' ? $message : 'Transfer initiation failed.',
                 $body ?? [],
             );
         } catch (\Throwable $e) {
@@ -307,7 +320,7 @@ class MoolreService implements PaymentGateway
 
             $body = $response->json();
 
-            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+            if (! $response->successful() || ((int) ($body['status'] ?? 0)) !== 1) {
                 Log::warning('Moolre validateAccount failed', [
                     'phone' => $this->formatPhone($phone),
                     'network' => $network,
@@ -316,7 +329,7 @@ class MoolreService implements PaymentGateway
 
                 return GatewayResponse::failed(
                     PaymentProvider::Moolre,
-                    $body['message'] ?? 'Account validation failed.',
+                    $this->flattenMoolreMessage($body['message'] ?? null) ?: 'Account validation failed.',
                     $body ?? [],
                 );
             }
@@ -353,7 +366,7 @@ class MoolreService implements PaymentGateway
 
             return new GatewayResponse(
                 success: true,
-                message: $body['message'] ?? 'Account validated.',
+                message: $this->flattenMoolreMessage($body['message'] ?? null) ?: 'Account validated.',
                 provider: PaymentProvider::Moolre,
                 providerStatus: 'verified',
                 data: [
@@ -407,7 +420,7 @@ class MoolreService implements PaymentGateway
 
             $body = $response->json();
 
-            if (! $response->successful() || ($body['status'] ?? 0) !== 1) {
+            if (! $response->successful() || ((int) ($body['status'] ?? 0)) !== 1) {
                 Log::warning('Moolre generatePaymentLink failed', [
                     'reference' => $data->reference,
                     'status_code' => $response->status(),
@@ -417,7 +430,7 @@ class MoolreService implements PaymentGateway
 
                 return GatewayResponse::failed(
                     PaymentProvider::Moolre,
-                    $body['message'] ?? 'Failed to generate payment link.',
+                    $this->flattenMoolreMessage($body['message'] ?? null) ?: 'Failed to generate payment link.',
                     $body ?? [],
                 );
             }
@@ -460,6 +473,30 @@ class MoolreService implements PaymentGateway
         $cents = abs($pesewas % 100);
 
         return $whole.'.'.str_pad((string) $cents, 2, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Moolre's `message` field is either a string or an array of
+     * strings depending on the endpoint + outcome (e.g. transfer
+     * success returns ["Pay out Successful", "Click close to view
+     * transactions."]). Coerce to a single user-friendly string.
+     *
+     * @param  mixed  $message
+     */
+    private function flattenMoolreMessage($message): string
+    {
+        if (is_string($message)) {
+            return $message;
+        }
+
+        if (is_array($message)) {
+            return implode('. ', array_filter(
+                array_map(fn ($m): string => is_string($m) ? trim($m, '. ') : '', $message),
+                static fn (string $m): bool => $m !== '',
+            ));
+        }
+
+        return '';
     }
 
     /**

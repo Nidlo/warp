@@ -77,11 +77,58 @@ it('sends the exact payload shape Moolre expects on initiateTransfer', function 
             && $body['receiver'] === '0557560032'         // local format, NOT 233
             && $body['sublistid'] === ''
             && $body['externalref'] === 'NIDLO-test-1'
-            && $body['reference'] === ''
+            && $body['reference'] === 'Nidlo payout for order'
             && $body['accountnumber'] === '10800606069738'
             && ! array_key_exists('recipient', $body)     // old field name removed
             && ! array_key_exists('recipientname', $body);
     });
+});
+
+it('parses success when Moolre returns string status "1" + array message (live response shape)', function (): void {
+    Http::fake([
+        'api.moolre.com/open/transact/transfer' => Http::response([
+            'status' => '1',
+            'code' => 'OBGH01',
+            'message' => [
+                'Pay out Successful',
+                'Click close to view transactions.',
+            ],
+            'data' => [
+                'txstatus' => 1,
+                'receiver' => '0557560032',
+                'transactionid' => '47863760',
+                'externalref' => 'NIDLO-test-1',
+                'thirdpartyref' => '351779816817',
+                'receivername' => 'SOLOMON NII AMU DARKU',
+                'amount' => '5.00',
+                'amountfee' => '5',
+                'networkfee' => '0.00',
+                'fee' => '0.00',
+            ],
+            'go' => null,
+        ], 200),
+    ]);
+
+    $moolre = new MoolreService(
+        baseUrl: 'https://api.moolre.com',
+        apiUser: 'u',
+        publicKey: 'p',
+        secretKey: 's',
+        accountNumber: 'acct',
+    );
+
+    $result = $moolre->initiateTransfer(
+        reference: 'NIDLO-test-1',
+        amountInPesewas: 500,
+        phone: '0557560032',
+        network: 'mtn',
+        name: 'TEST',
+    );
+
+    expect($result->success)->toBeTrue();
+    expect($result->providerReference)->toBe('47863760');
+    // Array message flattened to a single string for storage / display.
+    expect($result->message)->toContain('Pay out Successful');
 });
 
 it('converts +233 phone to local 0XXX before sending to Moolre', function (): void {
