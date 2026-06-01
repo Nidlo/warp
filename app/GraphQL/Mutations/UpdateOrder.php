@@ -53,19 +53,26 @@ final readonly class UpdateOrder
             ]);
         }
 
-        // Once a price has been confirmed (designer accepted, client may
-        // already have paid a deposit), the budget envelope and confirmed
-        // price are locked. Re-negotiation flows through the counter-offer
-        // path, not silent edits; otherwise a designer could escalate the
-        // bill after the deposit is in.
+        // Direct confirmed_price edits are no longer accepted - mutual
+        // consent is required, so the change must go through the
+        // proposeOrderPrice / acceptProposedPrice flow. Pre-confirmation
+        // budget edits (budgetMin / budgetMax) stay open for the
+        // designer because those are still a proposal range, not the
+        // agreed amount.
+        if (array_key_exists('confirmedPrice', $input)) {
+            throw ValidationException::withMessages([
+                'confirmedPrice' => [
+                    'Use proposeOrderPrice + acceptProposedPrice to change the agreed price.',
+                ],
+            ]);
+        }
         $budgetTouched = array_key_exists('budgetMin', $input)
-            || array_key_exists('budgetMax', $input)
-            || array_key_exists('confirmedPrice', $input);
+            || array_key_exists('budgetMax', $input);
         if ($budgetTouched && $order->confirmed_price !== null) {
             throw ValidationException::withMessages([
-                'orderId' => [
-                    'Pricing is locked once the order is confirmed. '
-                    .'Use the counter-offer flow to renegotiate.',
+                'budgetMin' => [
+                    'Budget range is locked once the order is confirmed. '
+                    .'Use the price proposal flow to change the agreed amount.',
                 ],
             ]);
         }
@@ -145,11 +152,6 @@ final readonly class UpdateOrder
             if (! in_array('Budget updated', $changes, true)) {
                 $changes[] = 'Budget updated';
             }
-        }
-
-        if (array_key_exists('confirmedPrice', $input)) {
-            $order->confirmed_price = $input['confirmedPrice'];
-            $changes[] = 'Confirmed price updated';
         }
 
         // Deadline fields

@@ -25,7 +25,30 @@ function createPendingOrder(?User $client = null, ?User $designer = null): Order
 
 // --- respondToOrder ---
 
-it('allows designer to accept a pending order', function () {
+it('allows designer to accept a pending order at an explicit price', function () {
+    $designer = User::factory()->designer()->create();
+    $order = createPendingOrder(designer: $designer); // budget 15000-50000
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: RespondToOrderInput!) {
+                respondToOrder(input: $input) { id status confirmedPrice }
+            }
+        ',
+        'variables' => [
+            // 32000 sits inside the range to show the budget envelope
+            // is a starting point, not auto-grabbed at budget_max.
+            'input' => ['orderId' => $order->id, 'action' => 'accept', 'acceptedPrice' => 32000],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $data = $response->json('data.respondToOrder');
+    expect($data['status'])->toBe('confirmed');
+    expect($data['confirmedPrice'])->toBe(32000);
+});
+
+it('rejects designer accept without an explicit price', function () {
     $designer = User::factory()->designer()->create();
     $order = createPendingOrder(designer: $designer);
 
@@ -40,10 +63,11 @@ it('allows designer to accept a pending order', function () {
         ],
     ]);
 
-    $response->assertOk()->assertJsonMissingPath('errors');
-    $data = $response->json('data.respondToOrder');
-    expect($data['status'])->toBe('confirmed');
-    expect($data['confirmedPrice'])->toBe(50000);
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeNull();
+    $order->refresh();
+    expect($order->confirmed_price)->toBeNull()
+        ->and($order->status->value)->toBe('pending');
 });
 
 it('allows designer to counter a pending order', function () {
@@ -328,7 +352,7 @@ it('creates order update records on each transition', function () {
             }
         ',
         'variables' => [
-            'input' => ['orderId' => $order->id, 'action' => 'accept'],
+            'input' => ['orderId' => $order->id, 'action' => 'accept', 'acceptedPrice' => 50000],
         ],
     ]);
 

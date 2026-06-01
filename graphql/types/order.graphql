@@ -12,6 +12,10 @@ type OrderType {
     budgetMax: Int! @rename(attribute: "budget_max")
     counterPrice: Int @rename(attribute: "counter_price")
     counterMessage: String @rename(attribute: "counter_message")
+    "Party (client or designer) who put the outstanding proposal on the table. Null when there's no pending proposal. The FE uses this to decide whether to render Accept vs Counter."
+    counterPriceBy: User @belongsTo(relation: "counterPriceBy")
+    "When the outstanding proposal was made. Null when no pending proposal."
+    counterPriceAt: DateTime @rename(attribute: "counter_price_at")
     declineReason: String @rename(attribute: "decline_reason")
     confirmedPrice: Int @rename(attribute: "confirmed_price")
     deadline: DateTime!
@@ -219,10 +223,22 @@ input ResumeOrderInput {
 
 input RespondToOrderInput {
     orderId: ID!
+    "accept | counter | decline"
     action: String!
+    "Required when action = accept. The price the designer agrees to charge - can be inside, below, or above [budgetMin, budgetMax]; budget is a starting point, not a ceiling."
+    acceptedPrice: Int
+    "Required when action = counter. The designer's proposed price."
     counterPrice: Int
     counterMessage: String
     declineReason: String
+}
+
+input ProposeOrderPriceInput {
+    orderId: ID!
+    "Proposed price in pesewas. Must be > 0."
+    amount: Int!
+    "Optional explanation: material cost change, spec change, etc."
+    message: String
 }
 
 input UpdateOrderStatusInput {
@@ -312,7 +328,6 @@ input UpdateOrderInput {
     garmentType: String
     budgetMin: Int
     budgetMax: Int
-    confirmedPrice: Int
     deadline: String
     deadlineStart: String
     notes: String
