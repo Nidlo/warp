@@ -196,3 +196,26 @@ it('findOrCreateByEmail flags pending_restore for a soft-deleted account', funct
     expect($result['pending_restore'])->toBeTrue();
     expect($result['user']->id)->toBe($user->id);
 });
+
+it('wipes the stored OTP code from Redis when the email send fails', function () {
+    // Closes the user-reported race: a "failed" toast on the
+    // frontend used to leave a valid code in Redis. Any delayed
+    // delivery (Resend retry, queue catch-up, etc.) would then be
+    // accepted by verifyEmailOtp, contradicting the failure message.
+    // After this guard, a failed send means no live code AND a
+    // refunded rate-limit tick.
+    $sender = Mockery::mock(\App\Services\Auth\EmailOtpSender::class);
+    $sender->shouldReceive('send')->once()->andReturn(false);
+    $service = new \App\Services\Auth\OtpService(
+        Mockery::mock(\App\Services\Sms\SmsService::class),
+        $sender,
+    );
+
+    $result = $service->requestEmailOtp('rollback@example.com');
+
+    expect($result['success'])->toBeFalse();
+    expect(Redis::get('otp:email:rollback@example.com'))->toBeNull();
+    // Rate-limit window should have been refunded too: the next call
+    // is allowed to fire without bumping into the per-email cap.
+    expect(Redis::get('otp_rate:email:rollback@example.com'))->toBeNull();
+});

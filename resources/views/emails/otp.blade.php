@@ -12,7 +12,7 @@
                 <table width="100%" cellpadding="0" cellspacing="0" style="max-width: 560px; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
                     <tr>
                         <td style="padding: 24px 32px; border-bottom: 1px solid #f0e9dc;">
-                            <img src="{{ config('app.frontend_url') }}/icons/icon-192x192.svg" width="36" height="36" alt="Nidlo" style="display: inline-block; vertical-align: middle; border-radius: 8px;">
+                            <img src="{{ config('app.frontend_url') }}/brand/nidlo-icon-dark-128.png" width="36" height="36" alt="Nidlo" style="display: inline-block; vertical-align: middle; border-radius: 8px;">
                             <span style="font-family: 'Fraunces', Georgia, serif; font-size: 22px; font-weight: 600; color: #1a1612; vertical-align: middle; margin-left: 10px;">Nidlo</span>
                         </td>
                     </tr>

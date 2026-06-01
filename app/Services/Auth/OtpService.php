@@ -56,6 +56,13 @@ class OtpService
         );
 
         if (! $sent) {
+            // Send failed: wipe the stored code AND refund the rate-limit
+            // tick. The user-reported scenario this closes: a delayed
+            // SMS / email delivery arriving after we already told the
+            // user "failed" would otherwise leave a valid code in
+            // Redis. Truthful failure = no live code, full retry budget.
+            $this->rollbackStoredCode(self::CHANNEL_PHONE, $phone);
+
             return [
                 'success' => false,
                 'message' => 'Failed to send SMS. Please try again.',
@@ -100,6 +107,8 @@ class OtpService
         $sent = $this->emailSender->send($email, $code);
 
         if (! $sent) {
+            $this->rollbackStoredCode(self::CHANNEL_EMAIL, $email);
+
             return [
                 'success' => false,
                 'message' => "Couldn't send the email. Please try again, or sign in with your phone.",
@@ -165,6 +174,32 @@ class OtpService
             hash('sha256', $code),
         );
         $this->incrementRequestCount($channel, $handle);
+    }
+
+    /**
+     * Inverse of storeCode - wipe the stored hashed code AND decrement
+     * the request counter. Called when the SMS / email send fails, so a
+     * delayed real-world delivery can't be replayed and the user's
+     * rate-limit budget isn't burned by a network blip we caused.
+     *
+     * Counter goes back by ONE (or to zero, never below). If the
+     * counter happens to already be zero we leave the TTL alone - the
+     * window-expiry semantics matter more than the integer value.
+     */
+    private function rollbackStoredCode(string $channel, string $handle): void
+    {
+        Redis::del($this->otpKey($channel, $handle));
+
+        $rateKey = $this->rateKey($channel, $handle);
+        $current = (int) Redis::get($rateKey);
+        if ($current > 1) {
+            Redis::decr($rateKey);
+        } elseif ($current === 1) {
+            // Last increment came from THIS attempt; clearing the key
+            // (rather than decrementing to 0) drops the TTL too so a
+            // fresh request starts a fresh 1-hour window.
+            Redis::del($rateKey);
+        }
     }
 
     /**
