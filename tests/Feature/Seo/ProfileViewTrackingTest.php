@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\GraphQL\Mutations\TrackProfileView;
 use App\Models\DesignerProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Redis;
 
 uses(RefreshDatabase::class);
@@ -17,7 +19,7 @@ function graphQL(string $query, array $variables = []): \Illuminate\Testing\Test
     ]);
 }
 
-it('increments profile view count', function () {
+it('increments profile view count with an end-of-week TTL (not 1 hour)', function () {
     $user = User::factory()->designer()->create();
     $profile = DesignerProfile::factory()->searchable()->create([
         'user_id' => $user->id,
@@ -27,8 +29,15 @@ it('increments profile view count', function () {
     Redis::shouldReceive('get')
         ->once()
         ->andReturn(null);
+
+    $capturedTtl = null;
     Redis::shouldReceive('setex')
         ->once()
+        ->withArgs(function (string $key, int $ttl, string $value) use (&$capturedTtl): bool {
+            $capturedTtl = $ttl;
+
+            return $value === '1';
+        })
         ->andReturn(true);
 
     $response = graphQL('
@@ -42,7 +51,10 @@ it('increments profile view count', function () {
 
     $profile->refresh();
     expect($profile->profile_views_count)->toBe(1)
-        ->and($profile->profile_views_this_week)->toBe(1);
+        ->and($profile->profile_views_this_week)->toBe(1)
+        // TTL must be > 1h (old buggy value) and <= 1 week.
+        ->and($capturedTtl)->toBeGreaterThan(3600)
+        ->and($capturedTtl)->toBeLessThanOrEqual(7 * 24 * 3600);
 });
 
 it('rate limits profile views from same IP', function () {
@@ -158,4 +170,63 @@ it('exposes profile view counts on designer profile', function () {
     $response->assertOk()
         ->assertJsonPath('data.me.designerProfile.profileViewsCount', 42)
         ->assertJsonPath('data.me.designerProfile.profileViewsThisWeek', 7);
+});
+
+it('dedups by authenticated user id instead of IP when the viewer is logged in', function () {
+    $viewer = User::factory()->client()->create();
+    $owner = User::factory()->designer()->create();
+    $profile = DesignerProfile::factory()->searchable()->create([
+        'user_id' => $owner->id,
+        'display_name' => 'Dedup Target',
+    ]);
+
+    Redis::shouldReceive('get')
+        ->once()
+        ->with("profile_view:{$profile->slug}:u:{$viewer->id}")
+        ->andReturn(null);
+    Redis::shouldReceive('setex')
+        ->once()
+        ->withArgs(fn (string $key): bool => $key === "profile_view:{$profile->slug}:u:{$viewer->id}")
+        ->andReturn(true);
+
+    test()->actingAs($viewer)->postJson('/graphql', [
+        'query' => 'mutation ($slug: String!) { trackProfileView(slug: $slug) }',
+        'variables' => ['slug' => $profile->slug],
+    ])->assertOk();
+});
+
+it('computes secondsUntilEndOfWeek as a positive value inside one week', function () {
+    // Mid-week probe: Wednesday noon should be roughly 4.5 days away from
+    // the next Monday 00:00. The exact value isn't the point - the bounds
+    // are: positive, under one full week, and shrinks as time advances.
+    Carbon::setTestNow('2026-06-03 12:00:00'); // Wednesday
+    $wednesdayTtl = TrackProfileView::secondsUntilEndOfWeek();
+
+    Carbon::setTestNow('2026-06-07 23:59:59'); // Sunday just before reset
+    $sundayTtl = TrackProfileView::secondsUntilEndOfWeek();
+
+    Carbon::setTestNow(null);
+
+    expect($wednesdayTtl)->toBeGreaterThan(0)
+        ->and($wednesdayTtl)->toBeLessThanOrEqual(7 * 24 * 3600)
+        ->and($sundayTtl)->toBeGreaterThan(0)
+        ->and($sundayTtl)->toBeLessThan($wednesdayTtl);
+});
+
+it('reset-weekly command zeros the weekly counter but leaves the all-time count alone', function () {
+    $owner = User::factory()->designer()->create();
+    $profile = DesignerProfile::factory()->searchable()->create([
+        'user_id' => $owner->id,
+        'display_name' => 'Reset Target',
+        'profile_views_count' => 240,
+        'profile_views_this_week' => 12,
+    ]);
+
+    test()->artisan('profile-views:reset-weekly')
+        ->expectsOutputToContain('Reset profile_views_this_week on 1 profile(s).')
+        ->assertExitCode(0);
+
+    $profile->refresh();
+    expect($profile->profile_views_this_week)->toBe(0)
+        ->and($profile->profile_views_count)->toBe(240); // all-time untouched
 });
