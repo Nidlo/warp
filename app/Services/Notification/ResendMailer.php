@@ -10,7 +10,7 @@ use Resend\Exceptions\ErrorException;
 use Throwable;
 
 /**
- * BE-NIDLO-NOTIF-08 — Thin wrapper over the Resend SDK. Sits below
+ * BE-NIDLO-NOTIF-08 - Thin wrapper over the Resend SDK. Sits below
  * NotificationService::send() so the channel router (push / sms /
  * email) stays one level of indirection thick.
  *
@@ -19,7 +19,7 @@ use Throwable;
  * normally and the email path safely logging "skipped: no key".
  *
  * NOT a Laravel Mailable. We deliberately bypass `Mail::to(...)->send`
- * because NotificationService already routes channels — adding the
+ * because NotificationService already routes channels - adding the
  * Mail facade layer would just double-wrap our own dispatch. Direct
  * Resend client + Blade->render is one less abstraction.
  */
@@ -80,11 +80,20 @@ class ResendMailer
                 'headers' => $headers,
             ]);
 
-            return is_object($response) && property_exists($response, 'id')
-                ? (string) $response->id
-                : null;
+            // Resend\Email uses magic property access, so `property_exists`
+            // returns false even when `->id` is populated. We were silently
+            // reporting failure on every successful send. Use the magic
+            // accessor directly + null-coalesce so a real id surfaces and
+            // an unexpected response shape still null-returns cleanly.
+            if (! is_object($response)) {
+                return null;
+            }
+            /** @var mixed $id */
+            $id = $response->id ?? null;
+
+            return is_string($id) || is_int($id) ? (string) $id : null;
         } catch (ErrorException|Throwable $e) {
-            // S-13 — log the technical detail, never let it bubble to a
+            // S-13 - log the technical detail, never let it bubble to a
             // user-facing surface. Notification dispatch is fire-and-forget;
             // a failed email shouldn't kill the in-app row.
             Log::warning('ResendMailer send failed', [
