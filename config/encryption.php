@@ -37,5 +37,20 @@ return [
 
     'drivers' => [
         'app_key' => App\Services\Security\AppKeyKekProvider::class,
+        'file' => App\Services\Security\FileKekProvider::class,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | File driver: path to the 32-byte raw KEK
+    |--------------------------------------------------------------------------
+    |
+    | Only consulted when `driver` is `file`. The file must hold exactly
+    | 32 raw bytes (head -c 32 /dev/urandom > /etc/nidlo/kek.bin).
+    | Keep the file mode 0400 and the owner the same UID php-fpm runs
+    | as so a foothold via another service can't read it.
+    |
+    */
+
+    'kek_file_path' => env('ENCRYPTION_KEK_PATH', '/etc/nidlo/kek.bin'),
 ];

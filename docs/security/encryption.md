@@ -60,12 +60,32 @@ Still plaintext (tracked for later increments):
 ```
 
 - **KEK** (Key Encryption Key): sourced through a `KekProvider` since
-  Inc 1B. Default `AppKeyKekProvider` returns `sha256(APP_KEY)`. The
-  driver-class map in [config/encryption.php](../../config/encryption.php)
-  selects which provider the container wires up. To swap to KMS:
-  add an `AwsKmsKekProvider` (or Vault, GCP KMS, etc.) implementing
-  `KekProvider`, register the class in the driver map, set
-  `ENCRYPTION_KEK_DRIVER` in env. No service rewrite, no row rewrap.
+  Inc 1B. The driver-class map in
+  [config/encryption.php](../../config/encryption.php) selects which
+  provider the container wires up. Two providers ship today:
+  - `app_key` (default, `AppKeyKekProvider`): `sha256(APP_KEY)`. Same
+    behaviour Inc 1A had. KEK rotation = APP_KEY rotation.
+  - `file` (`FileKekProvider`, Inc 1C-b): reads 32 raw bytes from the
+    path in `ENCRYPTION_KEK_PATH`. The KEK lives outside the `.env` and
+    therefore outside `php artisan config:show`, `config:cache`
+    snapshots, and the env-var dumps Sentry occasionally surfaces.
+    Generate the file once:
+
+    ```bash
+    head -c 32 /dev/urandom > /etc/nidlo/kek.bin
+    chmod 0400 /etc/nidlo/kek.bin
+    chown deploy:deploy /etc/nidlo/kek.bin
+    ```
+
+    Then in the env: `ENCRYPTION_KEK_DRIVER=file`,
+    `ENCRYPTION_KEK_PATH=/etc/nidlo/kek.bin`. Still trusts the host
+    filesystem - a compromise of the deploy user reads both APP_KEY
+    and the KEK file. Defence in depth requires a real KMS where the
+    host never sees raw key bytes.
+
+  To swap to KMS: add an `AwsKmsKekProvider` (or Vault, GCP KMS, etc.)
+  implementing `KekProvider`, register the class in the driver map,
+  set `ENCRYPTION_KEK_DRIVER` in env. No service rewrite, no row rewrap.
 - **DEK** (Data Encryption Key): one row per (scope, version) in
   `data_encryption_keys`. The DEK is `sodium_crypto_secretbox` 32 bytes
   random, sealed under the KEK with a fresh nonce.

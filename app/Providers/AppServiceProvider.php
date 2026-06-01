@@ -55,8 +55,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Encryption KEK provider. Driver-class map lives in
         // config/encryption.php so swapping to KMS / Vault later is
-        // one config change. AppKeyKekProvider receives APP_KEY
-        // explicitly so it never reads env() at runtime.
+        // one config change. Providers receive their constructor args
+        // explicitly from config so they never read env() at runtime.
         $this->app->singleton(\App\Services\Security\KekProvider::class, function () {
             $driver = config('encryption.driver', 'app_key');
             $map = config('encryption.drivers', []);
@@ -66,6 +66,9 @@ class AppServiceProvider extends ServiceProvider
             }
             if ($class === \App\Services\Security\AppKeyKekProvider::class) {
                 return new \App\Services\Security\AppKeyKekProvider((string) config('app.key'));
+            }
+            if ($class === \App\Services\Security\FileKekProvider::class) {
+                return new \App\Services\Security\FileKekProvider((string) config('encryption.kek_file_path'));
             }
 
             return $this->app->make($class);
