@@ -18,12 +18,12 @@ it('sends an OTP and stores it in Redis', function () {
         ->withArgs(fn (string $phone, string $message) => str_contains($message, 'verification code'))
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $result = $otpService->requestOtp('+233241234567');
 
     expect($result['success'])->toBeTrue();
     expect($result['message'])->toBe('Verification code sent.');
-    expect(Redis::get('otp:+233241234567'))->not()->toBeNull();
+    expect(Redis::get('otp:phone:+233241234567'))->not()->toBeNull();
 });
 
 it('normalizes Ghana phone numbers', function () {
@@ -32,13 +32,13 @@ it('normalizes Ghana phone numbers', function () {
         ->once()
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
 
     // Local format (0241234567) should normalize to +233241234567
     $result = $otpService->requestOtp('0241234567');
 
     expect($result['success'])->toBeTrue();
-    expect(Redis::get('otp:+233241234567'))->not()->toBeNull();
+    expect(Redis::get('otp:phone:+233241234567'))->not()->toBeNull();
 });
 
 it('verifies a valid OTP', function () {
@@ -55,21 +55,21 @@ it('verifies a valid OTP', function () {
         })
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233241234567');
 
     $result = $otpService->verifyOtp('+233241234567', (string) $capturedCode);
 
     expect($result['success'])->toBeTrue();
     expect($result['message'])->toBe('Phone verified successfully.');
-    expect(Redis::get('otp:+233241234567'))->toBeNull();
+    expect(Redis::get('otp:phone:+233241234567'))->toBeNull();
 });
 
 it('rejects an invalid OTP code', function () {
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233241111111');
 
     $result = $otpService->verifyOtp('+233241111111', '000000');
@@ -81,9 +81,9 @@ it('rejects an invalid OTP code', function () {
 it('rejects expired OTP', function () {
     $smsService = Mockery::mock(SmsService::class);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
 
-    // No OTP stored — simulates expiration
+    // No OTP stored - simulates expiration
     $result = $otpService->verifyOtp('+233242222222', '123456');
 
     expect($result['success'])->toBeFalse();
@@ -91,9 +91,9 @@ it('rejects expired OTP', function () {
 });
 
 it('accepts the correct code after a single wrong attempt within TTL', function () {
-    // SMS OTPs are paid (Arkesel). A single mistype must NOT burn the code —
+    // SMS OTPs are paid (Arkesel). A single mistype must NOT burn the code -
     // the user should be able to enter the correct one without resending.
-    // (BE-NIDLO-AUTH — wrong→right retry within 5-min TTL must succeed.)
+    // (BE-NIDLO-AUTH - wrong→right retry within 5-min TTL must succeed.)
     $capturedCode = null;
 
     $smsService = Mockery::mock(SmsService::class);
@@ -107,7 +107,7 @@ it('accepts the correct code after a single wrong attempt within TTL', function 
         })
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233557560032');
 
     // First attempt: wrong code (a mistype)
@@ -115,8 +115,8 @@ it('accepts the correct code after a single wrong attempt within TTL', function 
     expect($wrongResult['success'])->toBeFalse();
     expect($wrongResult['message'])->toContain('Invalid code');
 
-    // The original code must still be in Redis — wrong attempts don't burn it
-    expect(Redis::get('otp:+233557560032'))->not()->toBeNull();
+    // The original code must still be in Redis - wrong attempts don't burn it
+    expect(Redis::get('otp:phone:+233557560032'))->not()->toBeNull();
 
     // Second attempt: the correct code, within TTL
     $rightResult = $otpService->verifyOtp('+233557560032', (string) $capturedCode);
@@ -146,15 +146,15 @@ it('accepts the correct code 4 minutes after a wrong attempt (within TTL)', func
         })
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233557560032');
 
     $otpService->verifyOtp('+233557560032', '000000');
 
     // Simulate ~4 minutes elapsed by re-stamping the otpKey TTL down to
-    // 60s — still positive, still within the original 5-min window.
-    Redis::expire('otp:+233557560032', 60);
-    expect((int) Redis::ttl('otp:+233557560032'))->toBeGreaterThan(0);
+    // 60s - still positive, still within the original 5-min window.
+    Redis::expire('otp:phone:+233557560032', 60);
+    expect((int) Redis::ttl('otp:phone:+233557560032'))->toBeGreaterThan(0);
 
     $result = $otpService->verifyOtp('+233557560032', (string) $capturedCode);
     expect($result['success'])->toBeTrue();
@@ -177,7 +177,7 @@ it('accepts the correct code after two wrong attempts (still under lockout)', fu
         })
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233557560032');
 
     $otpService->verifyOtp('+233557560032', '000000');
@@ -189,7 +189,7 @@ it('accepts the correct code after two wrong attempts (still under lockout)', fu
 
 it('clears the failed-attempt counter on successful verification', function () {
     // After a wrong→right cycle, the counter must reset so the user has the
-    // full 3-fail budget on their NEXT login session — not 2 leftover fails.
+    // full 3-fail budget on their NEXT login session - not 2 leftover fails.
     $capturedCode = null;
 
     $smsService = Mockery::mock(SmsService::class);
@@ -203,23 +203,23 @@ it('clears the failed-attempt counter on successful verification', function () {
         })
         ->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233557560032');
 
     $otpService->verifyOtp('+233557560032', '000000');
-    expect((int) Redis::get('otp_failed:+233557560032'))->toBe(1);
+    expect((int) Redis::get('otp_failed:phone:+233557560032'))->toBe(1);
 
     $otpService->verifyOtp('+233557560032', (string) $capturedCode);
 
-    expect(Redis::get('otp_failed:+233557560032'))->toBeNull();
-    expect(Redis::get('otp:+233557560032'))->toBeNull();
+    expect(Redis::get('otp_failed:phone:+233557560032'))->toBeNull();
+    expect(Redis::get('otp:phone:+233557560032'))->toBeNull();
 });
 
 it('locks out after 3 failed attempts', function () {
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $otpService->requestOtp('+233243333333');
 
     // 3 wrong attempts
@@ -240,7 +240,7 @@ it('rate limits OTP requests to 3 per hour', function () {
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->times(3)->andReturn(true);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
 
     $otpService->requestOtp('+233244444444');
     $otpService->requestOtp('+233244444444');
@@ -249,14 +249,14 @@ it('rate limits OTP requests to 3 per hour', function () {
     $result = $otpService->requestOtp('+233244444444');
 
     expect($result['success'])->toBeFalse();
-    expect($result['message'])->toContain('Too many OTP requests');
+    expect($result['message'])->toContain('Too many code requests');
 });
 
 it('returns failure when SMS fails to send', function () {
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(false);
 
-    $otpService = new OtpService($smsService);
+    $otpService = new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class));
     $result = $otpService->requestOtp('+233245555555');
 
     expect($result['success'])->toBeFalse();
