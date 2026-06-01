@@ -111,3 +111,39 @@ it('leaves null PII columns null without trying to encrypt', function (): void {
     expect($row->address_line)->toBeNull()
         ->and($row->postal_code)->toBeNull();
 });
+
+it('encrypts the three measurement columns at rest while the cast surfaces arrays', function (): void {
+    $user = User::factory()->create();
+
+    $aiBaseline = ['upper_body' => ['bust' => 920, 'waist' => 720]];
+    $finalData = ['upper_body' => ['bust' => 905, 'waist' => 720]];
+    $overrides = ['upper_body' => ['bust' => -15]];
+
+    $measurement = $user->measurements()->create([
+        'label' => 'Wedding fit',
+        'data_mm' => $finalData,
+        'manual_overrides_mm' => $overrides,
+        'source' => 'ai_photo',
+        'is_default' => false,
+        'confirmed_at' => now(),
+    ]);
+    // ai_baseline_mm is intentionally not fillable - assign through
+    // the property so the cast still fires.
+    $measurement->ai_baseline_mm = $aiBaseline;
+    $measurement->save();
+
+    $raw = DB::table('measurements')
+        ->where('id', $measurement->id)
+        ->first(['data_mm', 'manual_overrides_mm', 'ai_baseline_mm']);
+
+    foreach (['data_mm', 'manual_overrides_mm', 'ai_baseline_mm'] as $col) {
+        expect($raw->{$col})->toStartWith('v1:')
+            ->and($raw->{$col})->not->toContain('bust')
+            ->and($raw->{$col})->not->toContain('920');
+    }
+
+    $reloaded = $measurement->fresh();
+    expect($reloaded->data_mm)->toBe($finalData)
+        ->and($reloaded->ai_baseline_mm)->toBe($aiBaseline)
+        ->and($reloaded->manual_overrides_mm)->toBe($overrides);
+});

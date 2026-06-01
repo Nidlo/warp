@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\EnvelopeEncrypted;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -34,22 +35,28 @@ class Measurement extends Model
     ];
 
     /**
-     * `ai_baseline_mm` is intentionally excluded from `$fillable` — it is the
+     * `ai_baseline_mm` is intentionally excluded from `$fillable` , it is the
      * frozen AI snapshot at extraction time and must be set server-side via
      * `MeasurementService`, never via mass-assignment from a mutation input.
      * (B-LV-05)
      *
      * The legacy `data` (cm/inches per profile) and `unit` columns were
-     * dropped in S1c — the canonical store is now `data_mm` (integer mm).
+     * dropped in S1c , the canonical store is now `data_mm` (integer mm).
      * Mutation inputs still carry `unit` to signal the user's input unit;
      * the service converts to mm at the boundary.
      */
     protected function casts(): array
     {
         return [
-            'data_mm' => 'array',
-            'ai_baseline_mm' => 'array',
-            'manual_overrides_mm' => 'array',
+            // Body measurements are the single most sensitive D-01 PII
+            // in the system. Envelope-encrypted under the 'measurements'
+            // DEK by Inc 1C-a. The correction_examples SQL view was
+            // dropped in the same migration; CorrectionExportService
+            // now explodes per-field training rows in PHP after the
+            // cast decrypts each measurement.
+            'data_mm' => EnvelopeEncrypted::class.':measurements,array',
+            'ai_baseline_mm' => EnvelopeEncrypted::class.':measurements,array',
+            'manual_overrides_mm' => EnvelopeEncrypted::class.':measurements,array',
             'landmarks_normalized' => 'array',
             'confirmed_at' => 'datetime',
             'pending_invite_sent_at' => 'datetime',
@@ -72,7 +79,7 @@ class Measurement extends Model
     }
 
     /**
-     * Walk-in measurements awaiting account creation — `user_id` is null and
+     * Walk-in measurements awaiting account creation , `user_id` is null and
      * the row is keyed by `pending_client_phone`. Claimed at signup via
      * AuthService::claimMeasurementsByPhone().
      */

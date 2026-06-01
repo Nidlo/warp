@@ -22,7 +22,7 @@ The threats we have **not** closed yet:
 | Compromised admin reads disputed messages | Mediated dispute model is by design | Out of scope until product redesign |
 | Side-channel via Sentry, structured logs, push notification body | Sentry + logger scrubbers not landed | Inc 1B |
 
-## What is encrypted today (after Inc 1B)
+## What is encrypted today (after Inc 1C-a)
 
 | Table | Column | Scope | Cast |
 |---|---|---|---|
@@ -31,12 +31,23 @@ The threats we have **not** closed yet:
 | `users` | `address_line` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
 | `users` | `postal_code` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
 | `verification_documents` | `rejection_reason` | `verification` | `EnvelopeEncrypted::class.':verification'` |
+| `measurements` | `data_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
+| `measurements` | `ai_baseline_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
+| `measurements` | `manual_overrides_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
 
-Still plaintext (tracked for Inc 1C+):
+Inc 1C-a also dropped the `correction_examples` Postgres view (Fitscan
+training-data export). The view used `jsonb_each()` against now-encrypted
+columns and cannot survive the encryption. `CorrectionExportService` was
+rewritten to do the per-field explosion in PHP after the cast decrypts
+each row. JSONL output shape is unchanged; the training pipeline does
+not need to know.
+
+Still plaintext (tracked for later increments):
 
 - `users.phone`, `users.email` (lookup keys; require hash-and-lookup)
-- `measurements.data_mm` and friends (require `correction_examples` SQL view rewrite, tracked separately)
-- File contents on ImageKit / Backblaze (object-level encryption is one Backblaze SSE-S3 switch + signed URL review)
+- File contents on ImageKit (third-party storage; out of scope here)
+- File contents on Backblaze (covered by 1C-c: SSE-S3 server-side
+  encryption + signed URL audit)
 
 ## Architecture
 
