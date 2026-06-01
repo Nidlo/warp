@@ -22,18 +22,21 @@ The threats we have **not** closed yet:
 | Compromised admin reads disputed messages | Mediated dispute model is by design | Out of scope until product redesign |
 | Side-channel via Sentry, structured logs, push notification body | Sentry + logger scrubbers not landed | Inc 1B |
 
-## What is encrypted today (after Inc 1A)
+## What is encrypted today (after Inc 1B)
 
 | Table | Column | Scope | Cast |
 |---|---|---|---|
 | `messages` | `body` | `messages` | `EnvelopeEncrypted::class.':messages'` |
+| `payments` | `metadata` | `payments` | `EnvelopeEncrypted::class.':payments,array'` |
+| `users` | `address_line` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
+| `users` | `postal_code` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
+| `verification_documents` | `rejection_reason` | `verification` | `EnvelopeEncrypted::class.':verification'` |
 
-That's it. Everything else is still plaintext. Inc 1B fans out to:
+Still plaintext (tracked for Inc 1C+):
 
-- `verification_documents.rejection_reason`
-- `payments.gateway_response`
-- `users.address_line`, `users.postal_code`
-- `measurements.data_mm` and friends (requires `correction_examples` SQL view rewrite, tracked in Inc 1B)
+- `users.phone`, `users.email` (lookup keys; require hash-and-lookup)
+- `measurements.data_mm` and friends (require `correction_examples` SQL view rewrite, tracked separately)
+- File contents on ImageKit / Backblaze (object-level encryption is one Backblaze SSE-S3 switch + signed URL review)
 
 ## Architecture
 
@@ -45,9 +48,13 @@ That's it. Everything else is still plaintext. Inc 1B fans out to:
    (-> KMS later)      per scope             nonce + AEAD tag
 ```
 
-- **KEK** (Key Encryption Key): derived as `sha256(APP_KEY)`. Today
-  APP_KEY is a base64 env var on the Contabo VPS. Will be swapped to a
-  KMS / Vault unwrap call in Inc 1B without touching row data.
+- **KEK** (Key Encryption Key): sourced through a `KekProvider` since
+  Inc 1B. Default `AppKeyKekProvider` returns `sha256(APP_KEY)`. The
+  driver-class map in [config/encryption.php](../../config/encryption.php)
+  selects which provider the container wires up. To swap to KMS:
+  add an `AwsKmsKekProvider` (or Vault, GCP KMS, etc.) implementing
+  `KekProvider`, register the class in the driver map, set
+  `ENCRYPTION_KEK_DRIVER` in env. No service rewrite, no row rewrap.
 - **DEK** (Data Encryption Key): one row per (scope, version) in
   `data_encryption_keys`. The DEK is `sodium_crypto_secretbox` 32 bytes
   random, sealed under the KEK with a fresh nonce.

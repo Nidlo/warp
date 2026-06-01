@@ -52,6 +52,24 @@ class AppServiceProvider extends ServiceProvider
 
             return new ImageKitService($imageKit);
         });
+
+        // Encryption KEK provider. Driver-class map lives in
+        // config/encryption.php so swapping to KMS / Vault later is
+        // one config change. AppKeyKekProvider receives APP_KEY
+        // explicitly so it never reads env() at runtime.
+        $this->app->singleton(\App\Services\Security\KekProvider::class, function () {
+            $driver = config('encryption.driver', 'app_key');
+            $map = config('encryption.drivers', []);
+            $class = $map[$driver] ?? null;
+            if ($class === null) {
+                throw new \RuntimeException("encryption: unknown KEK driver '{$driver}'");
+            }
+            if ($class === \App\Services\Security\AppKeyKekProvider::class) {
+                return new \App\Services\Security\AppKeyKekProvider((string) config('app.key'));
+            }
+
+            return $this->app->make($class);
+        });
     }
 
     /**

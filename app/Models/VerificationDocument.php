@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\EnvelopeEncrypted;
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -33,6 +34,11 @@ class VerificationDocument extends Model
             'type' => DocumentType::class,
             'status' => DocumentStatus::class,
             'reviewed_at' => 'datetime',
+            // Admin reasoning about why a KYC document was rejected.
+            // Typically paraphrases identity-document features so it
+            // carries D-01 PII even though the underlying image is
+            // out of scope this increment.
+            'rejection_reason' => EnvelopeEncrypted::class.':verification',
         ];
     }
 

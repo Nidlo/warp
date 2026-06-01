@@ -39,6 +39,10 @@ class EnvelopeEncryptionService
     /** @var array<string, int> scope => current version */
     private array $currentVersionCache = [];
 
+    public function __construct(
+        private readonly ?KekProvider $kekProvider = null,
+    ) {}
+
     public function encrypt(string $scope, string $plaintext): string
     {
         [$version, $dek] = $this->currentDek($scope);
@@ -185,26 +189,22 @@ class EnvelopeEncryptionService
     }
 
     /**
-     * Today the KEK is sha256(APP_KEY). When this swaps to KMS / Vault,
-     * the new implementation goes in this method and nothing else in
-     * the codebase changes. The mid-transition runbook will rotate
-     * every wrapped_dek through unwrap-with-old-KEK then
-     * wrap-with-new-KEK without re-encrypting row data.
+     * Delegates to the configured KekProvider (see config/encryption.php).
+     * Inc 1B made this swappable so dropping in an AWS KMS or Vault
+     * provider in Inc 1C is one config line, not a service rewrite.
+     *
+     * The mid-transition runbook for changing KEK source (or APP_KEY
+     * value) is in docs/security/encryption.md: unwrap every row in
+     * data_encryption_keys under the OLD KEK and re-wrap under the
+     * NEW one. Row payloads are untouched.
+     *
+     * Nullable provider keeps backwards-compatibility with code paths
+     * (including a few tests) that new up the service directly.
      */
     private function kek(): string
     {
-        $appKey = (string) config('app.key');
-        if ($appKey === '') {
-            throw new RuntimeException('envelope: APP_KEY is not set');
-        }
-        if (str_starts_with($appKey, 'base64:')) {
-            $decoded = base64_decode(substr($appKey, 7), true);
-            if ($decoded === false) {
-                throw new RuntimeException('envelope: APP_KEY is not valid base64');
-            }
-            $appKey = $decoded;
-        }
+        $provider = $this->kekProvider ?? app(KekProvider::class);
 
-        return hash('sha256', $appKey, true);
+        return $provider->key();
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\EnvelopeEncrypted;
 use App\Enums\NotificationType;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
@@ -107,6 +108,11 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'tour_progress' => 'array',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
+            // Address PII (D-01). Encrypted under the 'users_pii' DEK.
+            // Phone + email are NOT here - they are lookup keys and
+            // need hash-and-lookup architecture (Inc 1C+).
+            'address_line' => EnvelopeEncrypted::class.':users_pii',
+            'postal_code' => EnvelopeEncrypted::class.':users_pii',
             'two_factor_confirmed_at' => 'datetime',
             'admin_email_otp_enabled' => 'boolean',
             'admin_sms_otp_enabled' => 'boolean',

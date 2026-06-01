@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\EnvelopeEncrypted;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
@@ -58,7 +59,10 @@ class Payment extends Model
             'provider' => PaymentProvider::class,
             'paid_at' => 'datetime',
             'refunded_at' => 'datetime',
-            'metadata' => 'array',
+            // Raw Paystack/Moolre response. Encrypted at rest under
+            // the 'payments' DEK (D-01) - the array surfaces to PHP
+            // transparently for FE/admin reads.
+            'metadata' => EnvelopeEncrypted::class.':payments,array',
         ];
     }
 
