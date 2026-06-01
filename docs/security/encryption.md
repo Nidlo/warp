@@ -46,8 +46,48 @@ Still plaintext (tracked for later increments):
 
 - `users.phone`, `users.email` (lookup keys; require hash-and-lookup)
 - File contents on ImageKit (third-party storage; out of scope here)
-- File contents on Backblaze (covered by 1C-c: SSE-S3 server-side
-  encryption + signed URL audit)
+
+## Object storage encryption (Backblaze B2 / S3)
+
+Inc 1C-c enabled server-side encryption on the `s3` filesystem disk.
+Every `PutObject` request now sends the
+`x-amz-server-side-encryption: AES256` header so the bucket stores
+the object encrypted under the provider's managed keys (Backblaze
+calls this SSE-B2; AWS calls it SSE-S3). Configured via:
+
+```ini
+S3_SSE=AES256   # default; set empty to opt out
+```
+
+This is **transparent encryption**: the provider holds the key, so
+a leaked bucket dump alone is useless. It does NOT defend against a
+compromised AWS / Backblaze account API key, which is why the
+matching bucket-side configuration matters:
+
+1. In Backblaze console, the bucket Default Server-Side Encryption
+   should be set to **SSE-B2 with AES-256** so requests that somehow
+   omit the header still encrypt.
+2. Bucket lifecycle policy should require encryption for new objects
+   (Backblaze: Bucket Settings -> Default Encryption: SSE-B2).
+3. Application Key scope: the key the app uses must be restricted to
+   a single bucket, not the whole account.
+
+ImageKit attachments are NOT covered by this. The ImageKit roadmap
+section in the threat model lists the ImageKit-side decisions
+required to extend encryption there.
+
+## Signed URL TTLs
+
+Signed (temporary) URLs are issued in one place today:
+
+- `MeasurementPhotoStorage::urlFor` for body-measurement photos.
+  TTL is `MEASUREMENTS_PHOTO_TTL_MINUTES` (env, default **30
+  minutes**). Photos are PII; the short TTL bounds the
+  share-by-accident blast radius.
+
+Any future signed-URL surface should use a comparable TTL bound:
+under 60 minutes for PII, 24 hours absolute maximum. Track new
+sites in this section so the audit posture stays current.
 
 ## Architecture
 
