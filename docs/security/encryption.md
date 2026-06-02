@@ -22,62 +22,27 @@ The threats we have **not** closed yet:
 | Compromised admin reads disputed messages | Mediated dispute model is by design | Out of scope until product redesign |
 | Side-channel via Sentry, structured logs, push notification body | Sentry + logger scrubbers not landed | Inc 1B |
 
-## What is encrypted today (after Inc 1C-a)
+## What is encrypted today
 
 | Table | Column | Scope | Cast |
 |---|---|---|---|
 | `messages` | `body` | `messages` | `EnvelopeEncrypted::class.':messages'` |
-| `payments` | `metadata` | `payments` | `EnvelopeEncrypted::class.':payments,array'` |
-| `users` | `address_line` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
-| `users` | `postal_code` | `users_pii` | `EnvelopeEncrypted::class.':users_pii'` |
-| `verification_documents` | `rejection_reason` | `verification` | `EnvelopeEncrypted::class.':verification'` |
-| `measurements` | `data_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
-| `measurements` | `ai_baseline_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
-| `measurements` | `manual_overrides_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
-| `users` | `phone` | `users_lookup` | `EnvelopeEncrypted::class.':users_lookup'` + `phone_hash` HMAC |
-| `users` | `email` | `users_lookup` | `EnvelopeEncrypted::class.':users_lookup'` + `email_hash` HMAC |
 
-Inc 1C-a also dropped the `correction_examples` Postgres view (Fitscan
-training-data export). The view used `jsonb_each()` against now-encrypted
-columns and cannot survive the encryption. `CorrectionExportService` was
-rewritten to do the per-field explosion in PHP after the cast decrypts
-each row. JSONL output shape is unchanged; the training pipeline does
-not need to know.
+That is the only column-level encryption shipped. The broader fan-out
+(Inc 1B / 1C-a / 1D) was deliberately rolled back so the admin panel
+keeps full partial substring search on phone / email / address /
+payment metadata / KYC notes / measurements. The DB-dump threat for
+those columns is accepted as an operational risk in exchange for
+admin search UX.
 
-## Hash-and-lookup for `users.phone` + `users.email` (Inc 1D)
-
-Phone and email are lookup keys (login, signup dedupe, walk-in claim,
-admin search). Envelope encryption alone breaks every `WHERE phone = ?`
-because every encrypt produces a different nonce, so the standard
-hash-and-lookup pattern from Signal / WhatsApp applies:
-
-- Each row stores a 64-char hex HMAC-SHA256 in `phone_hash` /
-  `email_hash`. The HMAC is keyed by a pepper derived from
-  `KekProvider::key()` via a domain-separated SHA-256
-  (`PiiLookupService`).
-- The unique constraint moved from `phone` / `email` to
-  `phone_hash` / `email_hash`. Plaintext columns are now TEXT
-  ciphertext.
-- Code lookups go through `User::lookupByPhone($e164)` and
-  `User::lookupByEmail($any_case)` which hash the input first.
-- Auth + Filament login work because the `HashLookupUserProvider`
-  rewrites `'email' => $value` credentials into
-  `'email_hash' => $hashed` before delegating to the stock
-  Eloquent provider.
-
-**UX trade-off, documented and accepted**: substring search on
-phone/email is gone. `SearchClients` and the two Filament admin
-search surfaces now exact-match when the operator pastes an E.164
-phone or a full email, and fall back to name substring otherwise.
-This is the same model WhatsApp / Telegram use for support search.
-
-Threat coverage gained:
-- DB leak alone: phone + email ciphertext is meaningless; the
-  pepper for the hash lookup is not stored on disk.
-- KEK + DB leak: pepper is recoverable so a brute-force of the
-  ~10^9 valid phone-number space becomes feasible. That blast
-  radius equals the rest of the envelope work and is the same
-  failure mode the existing column casts inherit.
+Bridge state for chat: server-side at-rest encryption is in place
+so a leaked Postgres dump exposes ciphertext only. The server still
+reads message bodies through the model cast, which means admin
+dispute viewing, push notification previews, and Reverb broadcasting
+all keep working. **This is not end-to-end encryption.** True E2EE
+on chat (the WhatsApp model where only the two clients can read)
+is tracked as a separate multi-sprint project (Option D in the
+strategy contract) and has not been started.
 
 ## Object storage encryption (Backblaze B2 / S3)
 

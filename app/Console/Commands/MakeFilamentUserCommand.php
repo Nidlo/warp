@@ -46,7 +46,7 @@ class MakeFilamentUserCommand extends BaseMakeUserCommand
                 required: true,
                 validate: fn (string $email): ?string => match (true) {
                     ! filter_var($email, FILTER_VALIDATE_EMAIL) => 'The email address must be valid.',
-                    \App\Models\User::lookupByEmail($email)->exists() => 'A user with this email address already exists.',
+                    static::getUserModel()::where('email', $email)->exists() => 'A user with this email address already exists.',
                     default => null,
                 },
             ),

@@ -58,17 +58,15 @@ function seedAiMeasurement(
     return $measurement;
 }
 
-it('explodeRows produces per-field training examples with the right deltas', function () {
+it('correction_examples view explodes per-field rows with the right deltas', function () {
     $user = User::factory()->client()->create();
-    $measurement = seedAiMeasurement(
+    seedAiMeasurement(
         $user,
         aiBaseline: ['upper_body' => ['bust' => 920, 'waist' => 720]],
         finalData: ['upper_body' => ['bust' => 905, 'waist' => 720]],
     );
 
-    $rows = collect(app(CorrectionExportService::class)->explodeRows($measurement))
-        ->sortBy('field')
-        ->values();
+    $rows = DB::table('correction_examples')->orderBy('field')->get();
 
     expect($rows)->toHaveCount(2);
 
@@ -76,19 +74,18 @@ it('explodeRows produces per-field training examples with the right deltas', fun
     expect($bust->ai_value_mm)->toBe(920);
     expect($bust->final_value_mm)->toBe(905);
     expect($bust->delta_mm)->toBe(-15);
-    expect($bust->was_corrected)->toBeTrue();
+    expect((bool) $bust->was_corrected)->toBeTrue();
 
     $waist = $rows->firstWhere('field', 'waist');
     expect($waist->ai_value_mm)->toBe(720);
     expect($waist->final_value_mm)->toBe(720);
     expect($waist->delta_mm)->toBe(0);
-    // Un-corrected rows are still valid training signal (evidence the
-    // AI was right) so the service emits them too; was_corrected
-    // distinguishes the two cases for downstream weighting.
-    expect($waist->was_corrected)->toBeFalse();
+    // No correction applied , un-corrected rows are valid training
+    // signal too (evidence the AI was right).
+    expect((bool) $waist->was_corrected)->toBeFalse();
 });
 
-it('export skips manual measurements (no AI baseline to correct)', function () {
+it('view excludes manual measurements (no AI baseline to correct)', function () {
     $user = User::factory()->client()->create();
     $user->measurements()->create([
         'label' => 'Manual entry',
@@ -99,11 +96,11 @@ it('export skips manual measurements (no AI baseline to correct)', function () {
         'confirmed_at' => now(),
     ]);
 
-    $result = app(CorrectionExportService::class)->export();
-    expect($result['rows'])->toBe(0);
+    $rows = DB::table('correction_examples')->get();
+    expect($rows)->toBeEmpty();
 });
 
-it('export skips soft-deleted measurements (RTBF privacy)', function () {
+it('view excludes soft-deleted measurements (RTBF privacy)', function () {
     $user = User::factory()->client()->create();
     $measurement = seedAiMeasurement(
         $user,
@@ -112,8 +109,8 @@ it('export skips soft-deleted measurements (RTBF privacy)', function () {
     );
     $measurement->delete();  // soft delete
 
-    $result = app(CorrectionExportService::class)->export();
-    expect($result['rows'])->toBe(0);
+    $rows = DB::table('correction_examples')->get();
+    expect($rows)->toBeEmpty();
 });
 
 it('export writes one JSONL line per row with the documented schema', function () {

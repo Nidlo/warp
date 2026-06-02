@@ -71,7 +71,7 @@ class InitialSuperAdminSeeder extends Seeder
             $password = 'change-me-now';
         }
 
-        $existing = User::lookupByEmail($email)->first();
+        $existing = User::query()->where('email', $email)->first();
 
         if ($existing === null) {
             $user = User::query()->create([

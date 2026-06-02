@@ -87,15 +87,6 @@ class AppServiceProvider extends ServiceProvider
         // catches anything that slips through in prod.
         Model::preventLazyLoading(! app()->isProduction());
 
-        // Auth provider that hashes email / phone credentials before
-        // the database lookup. Without this, every Auth::attempt(['email'
-        // => ...]) and every Filament login hits the encrypted plaintext
-        // column and matches nothing (Inc 1D made phone / email
-        // ciphertext at rest).
-        \Illuminate\Support\Facades\Auth::provider('eloquent', function ($app, array $config) {
-            return new \App\Auth\HashLookupUserProvider($app['hash'], $config['model']);
-        });
-
         // super-admin bypasses all permission checks
         Gate::before(function (User $user, string $ability): ?bool {
             return $user->hasRole('super-admin') ? true : null;

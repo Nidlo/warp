@@ -72,7 +72,7 @@ it('promotes the configured email to super-admin on first run', function (): voi
 
     $this->seed(InitialSuperAdminSeeder::class);
 
-    $user = User::lookupByEmail('first@nidlo.test')->firstOrFail();
+    $user = User::query()->where('email', 'first@nidlo.test')->firstOrFail();
     expect($user->hasRole('super-admin'))->toBeTrue();
 });
 
@@ -82,12 +82,12 @@ it('is a no-op when re-seeded with the same email and reset_password disabled', 
     config()->set('admin.bootstrap.reset_password', false);
 
     $this->seed(InitialSuperAdminSeeder::class);
-    $userBefore = User::lookupByEmail('first@nidlo.test')->firstOrFail();
+    $userBefore = User::query()->where('email', 'first@nidlo.test')->firstOrFail();
     $passwordBefore = $userBefore->password;
 
     $this->seed(InitialSuperAdminSeeder::class);
 
-    $countWithEmail = User::lookupByEmail('first@nidlo.test')->count();
+    $countWithEmail = User::query()->where('email', 'first@nidlo.test')->count();
     expect($countWithEmail)->toBe(1)
         ->and($userBefore->fresh()->password)->toBe($passwordBefore);
 });
@@ -103,8 +103,8 @@ it('promotes a NEW configured email without demoting the existing super-admin', 
     config()->set('admin.bootstrap.password', 'new-password');
     $this->seed(InitialSuperAdminSeeder::class);
 
-    $old = User::lookupByEmail('old@nidlo.test')->firstOrFail();
-    $new = User::lookupByEmail('new@nidlo.test')->firstOrFail();
+    $old = User::query()->where('email', 'old@nidlo.test')->firstOrFail();
+    $new = User::query()->where('email', 'new@nidlo.test')->firstOrFail();
 
     expect($old->hasRole('super-admin'))->toBeTrue()
         ->and($new->hasRole('super-admin'))->toBeTrue();

@@ -54,19 +54,9 @@ class EditMeasurement extends EditRecord
                     ->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => User::query()
                         ->where(function ($q) use ($search) {
-                            // Inc 1D encrypted phone + email. Substring
-                            // search is gone; exact-match by E.164 phone
-                            // or full email, else fall back to name.
-                            $lookup = app(\App\Services\Security\PiiLookupService::class);
-                            $trimmed = trim($search);
-
-                            if ($trimmed !== '' && str_starts_with($trimmed, '+')) {
-                                $q->orWhere('phone_hash', $lookup->forPhone($trimmed));
-                            }
-                            if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) {
-                                $q->orWhere('email_hash', $lookup->forEmail(mb_strtolower($trimmed)));
-                            }
-                            $q->orWhere('first_name', 'ilike', "%{$search}%")
+                            $q->where('phone', 'ilike', "%{$search}%")
+                                ->orWhere('email', 'ilike', "%{$search}%")
+                                ->orWhere('first_name', 'ilike', "%{$search}%")
                                 ->orWhere('last_name', 'ilike', "%{$search}%");
                         })
                         ->limit(20)

@@ -111,8 +111,7 @@ it('verifies OTP and returns auth payload with new user', function () {
     expect($data['isNew'])->toBeTrue();
     expect($data['user']['phone'])->toBe('+233241234567');
 
-    // phone is encrypted at rest; assert via the hash column instead.
-    expect(\App\Models\User::lookupByPhone('+233241234567')->exists())->toBeTrue();
+    $this->assertDatabaseHas('users', ['phone' => '+233241234567']);
 });
 
 it('verifies OTP for existing user returns isNew false', function () {

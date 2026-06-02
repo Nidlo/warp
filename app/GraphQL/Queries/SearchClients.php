@@ -91,22 +91,9 @@ final readonly class SearchClients
                     ->whereNotNull('client_id');
             })
             ->where(function ($q) use ($search) {
-                // Phone + email are encrypted at rest after Inc 1D - the
-                // ciphertext is non-deterministic so substring search no
-                // longer works against either column. Exact-match the
-                // search term as a phone (when it parses as E.164) or as
-                // an email; fall back to name substring otherwise.
-                $lookup = app(\App\Services\Security\PiiLookupService::class);
-                $trimmed = trim($search);
-
-                if ($trimmed !== '' && str_starts_with($trimmed, '+')) {
-                    $q->orWhere('phone_hash', $lookup->forPhone($trimmed));
-                }
-                if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) {
-                    $q->orWhere('email_hash', $lookup->forEmail(mb_strtolower($trimmed)));
-                }
-
-                $q->orWhere('first_name', 'ILIKE', "%{$search}%")
+                $q->where('phone', 'ILIKE', "%{$search}%")
+                    ->orWhere('email', 'ILIKE', "%{$search}%")
+                    ->orWhere('first_name', 'ILIKE', "%{$search}%")
                     ->orWhere('last_name', 'ILIKE', "%{$search}%")
                     ->orWhereRaw(
                         "CONCAT(first_name, ' ', last_name) ILIKE ?",

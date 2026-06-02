@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Casts\EnvelopeEncrypted;
 use App\Enums\NotificationType;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
@@ -108,76 +107,10 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'tour_progress' => 'array',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
-            // Lookup PII (D-01). Hash-and-encrypt pattern: the
-            // matching phone_hash / email_hash columns are
-            // auto-populated by the boot() hook below from the
-            // plaintext on every save, so WHERE phone = ? still
-            // works via User::lookupByPhone($e164).
-            'phone' => EnvelopeEncrypted::class.':users_lookup',
-            'email' => EnvelopeEncrypted::class.':users_lookup',
-            // Address PII (D-01). Encrypted under the 'users_pii' DEK.
-            'address_line' => EnvelopeEncrypted::class.':users_pii',
-            'postal_code' => EnvelopeEncrypted::class.':users_pii',
             'two_factor_confirmed_at' => 'datetime',
             'admin_email_otp_enabled' => 'boolean',
             'admin_sms_otp_enabled' => 'boolean',
         ];
-    }
-
-    /**
-     * Keep phone_hash / email_hash in sync with the (encrypted)
-     * phone / email columns on every save. The hash columns are the
-     * only thing WHERE clauses can match against now that the
-     * plaintext is non-deterministically ciphertext, so missing this
-     * hook would silently break login + signup dedupe.
-     *
-     * Recomputes when isDirty('phone'|'email') flips - and on initial
-     * insert when isDirty returns true for any non-null column.
-     */
-    protected static function booted(): void
-    {
-        static::saving(function (self $user): void {
-            $lookup = app(\App\Services\Security\PiiLookupService::class);
-
-            if ($user->isDirty('phone')) {
-                $user->phone_hash = $user->phone !== null && $user->phone !== ''
-                    ? $lookup->forPhone((string) $user->phone)
-                    : null;
-            }
-            if ($user->isDirty('email')) {
-                $user->email_hash = $user->email !== null && $user->email !== ''
-                    ? $lookup->forEmail(mb_strtolower(trim((string) $user->email)))
-                    : null;
-            }
-        });
-    }
-
-    /**
-     * Exact-match lookup by phone. Caller normalises to E.164 before
-     * calling; PiiLookupService will throw if the value is not E.164.
-     *
-     * @return \Illuminate\Database\Eloquent\Builder<self>
-     */
-    public static function lookupByPhone(string $e164): \Illuminate\Database\Eloquent\Builder
-    {
-        $hash = app(\App\Services\Security\PiiLookupService::class)->forPhone($e164);
-
-        return static::query()->where('phone_hash', $hash);
-    }
-
-    /**
-     * Exact-match lookup by email. Caller may pass any case; this
-     * helper normalises before hashing so the caller does not have
-     * to know about the case rule.
-     *
-     * @return \Illuminate\Database\Eloquent\Builder<self>
-     */
-    public static function lookupByEmail(string $email): \Illuminate\Database\Eloquent\Builder
-    {
-        $normalised = mb_strtolower(trim($email));
-        $hash = app(\App\Services\Security\PiiLookupService::class)->forEmail($normalised);
-
-        return static::query()->where('email_hash', $hash);
     }
 
     /**

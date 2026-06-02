@@ -184,7 +184,7 @@ it('findOrCreateByEmail returns an existing user without creating a new one', fu
 
     expect($result['is_new'])->toBeFalse();
     expect($result['user']->id)->toBe($existing->id);
-    expect(User::lookupByEmail('reuse@example.com')->count())->toBe(1);
+    expect(User::query()->where('email', 'reuse@example.com')->count())->toBe(1);
 });
 
 it('findOrCreateByEmail flags pending_restore for a soft-deleted account', function () {

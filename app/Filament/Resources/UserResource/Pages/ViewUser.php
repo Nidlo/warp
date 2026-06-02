@@ -99,22 +99,9 @@ class ViewUser extends ViewRecord
                         return User::query()
                             ->where('id', '!=', $user->getKey())
                             ->where(function ($q) use ($search): void {
-                                // Phone + email are encrypted after Inc 1D.
-                                // Substring search is incompatible with the
-                                // non-deterministic ciphertext; exact-match by
-                                // phone (E.164) or email when the operator
-                                // pastes a recognisable value, otherwise fall
-                                // back to name search.
-                                $lookup = app(\App\Services\Security\PiiLookupService::class);
-                                $trimmed = trim($search);
-
-                                if ($trimmed !== '' && str_starts_with($trimmed, '+')) {
-                                    $q->orWhere('phone_hash', $lookup->forPhone($trimmed));
-                                }
-                                if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) {
-                                    $q->orWhere('email_hash', $lookup->forEmail(mb_strtolower($trimmed)));
-                                }
-                                $q->orWhere('first_name', 'ilike', "%{$search}%")
+                                $q->where('email', 'ilike', "%{$search}%")
+                                    ->orWhere('phone', 'ilike', "%{$search}%")
+                                    ->orWhere('first_name', 'ilike', "%{$search}%")
                                     ->orWhere('last_name', 'ilike', "%{$search}%");
                             })
                             ->limit(20)

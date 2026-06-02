@@ -224,7 +224,7 @@ final readonly class UpdateOrder
 
             // Auto-link if phone matches an existing user
             if ($order->client_id === null && $normalizedPhone !== null) {
-                $matchedUser = User::lookupByPhone($normalizedPhone)->first();
+                $matchedUser = User::where('phone', $normalizedPhone)->first();
                 if ($matchedUser !== null) {
                     $order->client_id = $matchedUser->id;
                     $changes[] = 'Client auto-linked by phone number';

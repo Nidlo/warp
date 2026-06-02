@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Casts\EnvelopeEncrypted;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -48,15 +47,9 @@ class Measurement extends Model
     protected function casts(): array
     {
         return [
-            // Body measurements are the single most sensitive D-01 PII
-            // in the system. Envelope-encrypted under the 'measurements'
-            // DEK by Inc 1C-a. The correction_examples SQL view was
-            // dropped in the same migration; CorrectionExportService
-            // now explodes per-field training rows in PHP after the
-            // cast decrypts each measurement.
-            'data_mm' => EnvelopeEncrypted::class.':measurements,array',
-            'ai_baseline_mm' => EnvelopeEncrypted::class.':measurements,array',
-            'manual_overrides_mm' => EnvelopeEncrypted::class.':measurements,array',
+            'data_mm' => 'array',
+            'ai_baseline_mm' => 'array',
+            'manual_overrides_mm' => 'array',
             'landmarks_normalized' => 'array',
             'confirmed_at' => 'datetime',
             'pending_invite_sent_at' => 'datetime',

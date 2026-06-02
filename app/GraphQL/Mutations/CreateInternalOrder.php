@@ -90,7 +90,7 @@ final readonly class CreateInternalOrder
                 ]);
             }
 
-            $existingUser = User::lookupByPhone($clientPhone)->first();
+            $existingUser = User::where('phone', $clientPhone)->first();
             if ($existingUser) {
                 $clientId = $existingUser->id;
                 $clientEmail = $clientEmail ?? $existingUser->email;
@@ -112,7 +112,7 @@ final readonly class CreateInternalOrder
                     // "Ama@Example.com" must still match a designer
                     // entering "ama@example.com" - Postgres is otherwise
                     // case-sensitive on equality.
-                    $existingUser = User::lookupByEmail($clientEmail)->first();
+                    $existingUser = User::whereRaw('LOWER(email) = ?', [$clientEmail])->first();
                     if ($existingUser) {
                         $clientId = $existingUser->id;
                         $clientPhone = $clientPhone ?? $existingUser->phone;
