@@ -57,7 +57,7 @@ class AuthService
     {
         $phone = PhoneValidationService::normalize($phone);
 
-        $user = User::where('phone', $phone)->first();
+        $user = User::lookupByPhone($phone)->first();
 
         if ($user) {
             $user->update([
@@ -76,7 +76,7 @@ class AuthService
         // so the resolver can surface the restore prompt to the client
         // instead of creating a parallel account (which the unique
         // constraint on `users.phone` would reject anyway).
-        $trashed = User::onlyTrashed()->where('phone', $phone)->first();
+        $trashed = User::lookupByPhone($phone)->onlyTrashed()->first();
         if ($trashed !== null) {
             return ['user' => $trashed, 'is_new' => false, 'claimed' => ['orders' => 0, 'measurements' => 0], 'pending_restore' => true];
         }
@@ -117,7 +117,7 @@ class AuthService
     {
         $email = mb_strtolower(trim($email));
 
-        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $user = User::lookupByEmail($email)->first();
 
         if ($user) {
             $user->update([
@@ -138,7 +138,7 @@ class AuthService
         // 30-day recovery window. Same shape as the phone path so the
         // resolver can surface pendingRestore instead of trying to mint
         // a parallel account (which the unique index would reject).
-        $trashed = User::onlyTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
+        $trashed = User::lookupByEmail($email)->onlyTrashed()->first();
         if ($trashed !== null) {
             return ['user' => $trashed, 'is_new' => false, 'claimed' => ['orders' => 0, 'measurements' => 0], 'pending_restore' => true];
         }
@@ -191,7 +191,7 @@ class AuthService
         }
 
         if ($email) {
-            $user = User::where('email', $email)->first();
+            $user = User::lookupByEmail($email)->first();
 
             if ($user) {
                 $user->update([
@@ -248,7 +248,7 @@ class AuthService
      */
     private function guardAgainstSoftDeletedPhone(string $phone): void
     {
-        $exists = User::onlyTrashed()->where('phone', $phone)->exists();
+        $exists = User::lookupByPhone($phone)->onlyTrashed()->exists();
 
         if ($exists) {
             throw ValidationException::withMessages([
@@ -265,7 +265,7 @@ class AuthService
      */
     private function guardAgainstSoftDeletedEmail(string $email): void
     {
-        $exists = User::onlyTrashed()->where('email', $email)->exists();
+        $exists = User::lookupByEmail($email)->onlyTrashed()->exists();
 
         if ($exists) {
             throw ValidationException::withMessages([

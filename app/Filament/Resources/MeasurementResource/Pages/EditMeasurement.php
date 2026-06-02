@@ -40,13 +40,13 @@ class EditMeasurement extends EditRecord
     private function forceClaimAction(): Action
     {
         return Action::make('force_claim')
-            ->label('Force-claim to user…')
+            ->label('Force-claim to user...')
             ->icon('heroicon-o-arrow-right-on-rectangle')
             ->color('warning')
             ->visible(fn (Measurement $record): bool => $record->user_id === null)
             ->requiresConfirmation()
             ->modalHeading('Force-claim this measurement to a user')
-            ->modalDescription("Use this when a designer typed the wrong phone for a walk-in client. The measurement's user_id is set to the chosen user, pending_client_phone is cleared, and it appears in that user's Body Vault. Irreversible from the panel without manual SQL — verify the target.")
+            ->modalDescription("Use this when a designer typed the wrong phone for a walk-in client. The measurement's user_id is set to the chosen user, pending_client_phone is cleared, and it appears in that user's Body Vault. Irreversible from the panel without manual SQL - verify the target.")
             ->form([
                 Select::make('user_id')
                     ->label('Target user')
@@ -54,16 +54,26 @@ class EditMeasurement extends EditRecord
                     ->searchable()
                     ->getSearchResultsUsing(fn (string $search): array => User::query()
                         ->where(function ($q) use ($search) {
-                            $q->where('phone', 'ilike', "%{$search}%")
-                                ->orWhere('email', 'ilike', "%{$search}%")
-                                ->orWhere('first_name', 'ilike', "%{$search}%")
+                            // Inc 1D encrypted phone + email. Substring
+                            // search is gone; exact-match by E.164 phone
+                            // or full email, else fall back to name.
+                            $lookup = app(\App\Services\Security\PiiLookupService::class);
+                            $trimmed = trim($search);
+
+                            if ($trimmed !== '' && str_starts_with($trimmed, '+')) {
+                                $q->orWhere('phone_hash', $lookup->forPhone($trimmed));
+                            }
+                            if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) {
+                                $q->orWhere('email_hash', $lookup->forEmail(mb_strtolower($trimmed)));
+                            }
+                            $q->orWhere('first_name', 'ilike', "%{$search}%")
                                 ->orWhere('last_name', 'ilike', "%{$search}%");
                         })
                         ->limit(20)
                         ->get()
                         ->mapWithKeys(fn (User $u): array => [
                             $u->id => sprintf(
-                                '%s — %s',
+                                '%s - %s',
                                 $u->getFilamentName(),
                                 $u->phone ?? $u->email ?? '(no contact)',
                             ),
@@ -73,7 +83,7 @@ class EditMeasurement extends EditRecord
                     ->getOptionLabelUsing(function ($value): ?string {
                         $u = User::find($value);
 
-                        return $u ? sprintf('%s — %s', $u->getFilamentName(), $u->phone ?? $u->email ?? '(no contact)') : null;
+                        return $u ? sprintf('%s - %s', $u->getFilamentName(), $u->phone ?? $u->email ?? '(no contact)') : null;
                     }),
             ])
             ->action(function (Measurement $record, array $data): void {

@@ -135,7 +135,9 @@ it('matches a client by email (within the designer-scoped set)', function (): vo
                 searchClients(query: $query) { id email }
             }
         ',
-        'variables' => ['query' => 'akua.owusu@ex'],
+        // After Inc 1D, email substring search is gone; the FE pastes a
+        // full email, which exact-matches via the email_hash column.
+        'variables' => ['query' => 'akua.owusu@example.com'],
     ]);
 
     $response->assertOk()->assertJsonMissingPath('errors');
@@ -157,7 +159,9 @@ it('does NOT match a strangers email (designer scope still enforced)', function 
 
     $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
         'query' => SEARCH_QUERY,
-        'variables' => ['query' => 'stranger@ex'],
+        // Exact-match-only since Inc 1D. Even a full email should not
+        // match a stranger because the designer scope is still applied.
+        'variables' => ['query' => 'stranger@example.com'],
     ]);
 
     $response->assertOk()->assertJsonMissingPath('errors');

@@ -112,6 +112,33 @@ it('leaves null PII columns null without trying to encrypt', function (): void {
         ->and($row->postal_code)->toBeNull();
 });
 
+it('encrypts users.phone and users.email at rest while keeping lookups working via the hash columns', function (): void {
+    $user = User::factory()->create([
+        'phone' => '+233244567890',
+        'email' => 'Hashed@Example.test',
+    ]);
+
+    $raw = DB::table('users')
+        ->where('id', $user->id)
+        ->first(['phone', 'email', 'phone_hash', 'email_hash']);
+
+    expect($raw->phone)->toStartWith('v1:')
+        ->and($raw->phone)->not->toContain('+233244')
+        ->and($raw->email)->toStartWith('v1:')
+        ->and($raw->email)->not->toContain('Hashed')
+        ->and($raw->phone_hash)->toMatch('/^[a-f0-9]{64}$/')
+        ->and($raw->email_hash)->toMatch('/^[a-f0-9]{64}$/');
+
+    expect(User::lookupByPhone('+233244567890')->first()?->id)->toBe($user->id);
+    expect(User::lookupByEmail('hashed@example.test')->first()?->id)->toBe($user->id);
+    expect(User::lookupByEmail('HASHED@EXAMPLE.test')->first()?->id)->toBe($user->id);
+
+    // Cast surfaces plaintext via the model.
+    $reloaded = $user->fresh();
+    expect($reloaded->phone)->toBe('+233244567890')
+        ->and($reloaded->email)->toBe('Hashed@Example.test');
+});
+
 it('encrypts the three measurement columns at rest while the cast surfaces arrays', function (): void {
     $user = User::factory()->create();
 

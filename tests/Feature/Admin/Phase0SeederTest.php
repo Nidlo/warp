@@ -18,7 +18,7 @@ it('creates a super-admin user via the seeder when none exists', function (): vo
 
     $this->seed(InitialSuperAdminSeeder::class);
 
-    $user = User::query()->where('email', 'bootstrap@nidlo.test')->first();
+    $user = User::lookupByEmail('bootstrap@nidlo.test')->first();
     expect($user)->not->toBeNull();
     expect($user->first_name)->toBe('Snad');
     expect($user->hasRole('super-admin'))->toBeTrue();
@@ -60,6 +60,6 @@ it('is a no-op when the super-admin role does not yet exist', function (): void 
 
     $this->seed(InitialSuperAdminSeeder::class);
 
-    expect(User::query()->where('email', 'norole@nidlo.test')->exists())->toBeFalse();
+    expect(User::lookupByEmail('norole@nidlo.test')->exists())->toBeFalse();
     expect(AuditLog::query()->where('action', 'admin_user.seeded_initial')->exists())->toBeFalse();
 });

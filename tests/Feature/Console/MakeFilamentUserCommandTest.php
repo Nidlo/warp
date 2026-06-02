@@ -30,7 +30,7 @@ it('creates a user, assigns a role, and audit-logs the console invocation', func
         ->expectsQuestion('Assign which role?', 'support')
         ->assertSuccessful();
 
-    $user = User::query()->where('email', 'ada@nidlo.test')->first();
+    $user = User::lookupByEmail('ada@nidlo.test')->first();
     expect($user)->not->toBeNull();
     expect($user->first_name)->toBe('Ada');
     expect($user->last_name)->toBe('Lovelace');
@@ -54,7 +54,7 @@ it('splits a single-word name into first_name with empty last_name', function ()
         ->expectsQuestion('Assign which role?', 'finance')
         ->assertSuccessful();
 
-    $user = User::query()->where('email', 'mono@nidlo.test')->first();
+    $user = User::lookupByEmail('mono@nidlo.test')->first();
     expect($user->first_name)->toBe('Mononym');
     expect($user->last_name)->toBe('');
     expect($user->hasRole('finance'))->toBeTrue();

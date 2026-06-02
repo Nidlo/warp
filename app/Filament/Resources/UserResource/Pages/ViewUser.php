@@ -71,7 +71,7 @@ class ViewUser extends ViewRecord
     }
 
     /**
-     * QA-AD-USER-005 / BE-NIDLO-AUTH-05 — Merge a duplicate account into
+     * QA-AD-USER-005 / BE-NIDLO-AUTH-05 - Merge a duplicate account into
      * the user currently being viewed (the WINNER). Super-admin only.
      * Loser is picked via Select-with-search; the merge cascades all
      * data the loser owns (orders / payments / payouts / messages /
@@ -99,22 +99,35 @@ class ViewUser extends ViewRecord
                         return User::query()
                             ->where('id', '!=', $user->getKey())
                             ->where(function ($q) use ($search): void {
-                                $q->where('email', 'ilike', "%{$search}%")
-                                    ->orWhere('phone', 'ilike', "%{$search}%")
-                                    ->orWhere('first_name', 'ilike', "%{$search}%")
+                                // Phone + email are encrypted after Inc 1D.
+                                // Substring search is incompatible with the
+                                // non-deterministic ciphertext; exact-match by
+                                // phone (E.164) or email when the operator
+                                // pastes a recognisable value, otherwise fall
+                                // back to name search.
+                                $lookup = app(\App\Services\Security\PiiLookupService::class);
+                                $trimmed = trim($search);
+
+                                if ($trimmed !== '' && str_starts_with($trimmed, '+')) {
+                                    $q->orWhere('phone_hash', $lookup->forPhone($trimmed));
+                                }
+                                if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false) {
+                                    $q->orWhere('email_hash', $lookup->forEmail(mb_strtolower($trimmed)));
+                                }
+                                $q->orWhere('first_name', 'ilike', "%{$search}%")
                                     ->orWhere('last_name', 'ilike', "%{$search}%");
                             })
                             ->limit(20)
                             ->get()
                             ->mapWithKeys(fn (User $u) => [
-                                $u->id => sprintf('%s — %s / %s', $u->getFilamentName(), $u->email ?? '—', $u->phone ?? '—'),
+                                $u->id => sprintf('%s - %s / %s', $u->getFilamentName(), $u->email ?? '-', $u->phone ?? '-'),
                             ])
                             ->toArray();
                     })
                     ->getOptionLabelUsing(function ($value): ?string {
                         $u = User::query()->find($value);
 
-                        return $u ? sprintf('%s — %s', $u->getFilamentName(), $u->email ?? $u->phone ?? '—') : null;
+                        return $u ? sprintf('%s - %s', $u->getFilamentName(), $u->email ?? $u->phone ?? '-') : null;
                     }),
             ])
             ->action(function (array $data) use ($user): void {
@@ -159,11 +172,11 @@ class ViewUser extends ViewRecord
     }
 
     /**
-     * QA-AD-USER-012 — Audit-logged impersonation. Hidden when:
+     * QA-AD-USER-012 - Audit-logged impersonation. Hidden when:
      *   - the actor is not super-admin (canImpersonate returns false), OR
      *   - the target is the actor themselves, OR
      *   - the target cannot be impersonated (admin role / deactivated).
-     * The controller re-validates all of these — the visible() filter is
+     * The controller re-validates all of these - the visible() filter is
      * UX, not authorization.
      */
     private function impersonateAction(User $user): Action
@@ -264,7 +277,7 @@ class ViewUser extends ViewRecord
                 && Auth::user()?->can('deactivate', $user) === true)
             ->requiresConfirmation()
             ->modalHeading('Send notification to user')
-            ->modalDescription('Manually dispatches a notification via NotificationService — writes to the in-app feed unconditionally; push + SMS depend on the user\'s preferences and quiet hours. Audit-logged.')
+            ->modalDescription('Manually dispatches a notification via NotificationService - writes to the in-app feed unconditionally; push + SMS depend on the user\'s preferences and quiet hours. Audit-logged.')
             ->form([
                 \Filament\Forms\Components\Select::make('type')
                     ->label('Notification type')
@@ -447,7 +460,7 @@ class ViewUser extends ViewRecord
             ->visible(fn (): bool => $user->deleted_at === null
                 && Auth::user()?->can('rtbf', $user) === true)
             ->requiresConfirmation()
-            ->modalHeading('Right-to-be-forgotten — irreversible after 30 days')
+            ->modalHeading('Right-to-be-forgotten - irreversible after 30 days')
             ->modalDescription('Soft-deletes the user immediately and dispatches a cascade job that will (once Fitscan + ImageKit clients ship) purge body scans and uploaded media. Until those clients exist, the daily orphan-cleanup cron handles it. Super-admin only.')
             ->form([
                 Textarea::make('reason')
@@ -634,7 +647,7 @@ class ViewUser extends ViewRecord
 
             FilamentNotification::make()
                 ->title('User restored')
-                ->body('Account is active again. Tokens were not re-issued — the user will sign in normally on their next request.')
+                ->body('Account is active again. Tokens were not re-issued - the user will sign in normally on their next request.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -662,7 +675,7 @@ class ViewUser extends ViewRecord
 
             // Soft-delete the user; the existing 30-day recovery window
             // applies. Real cascade lands once Fitscan + ImageKit clients
-            // ship — until then the queued job logs intent.
+            // ship - until then the queued job logs intent.
             $user->delete();
             app(AuthService::class)->signOutAllDevices($user);
             PurgeUserCascadeJob::dispatch($user->id);

@@ -34,6 +34,8 @@ The threats we have **not** closed yet:
 | `measurements` | `data_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
 | `measurements` | `ai_baseline_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
 | `measurements` | `manual_overrides_mm` | `measurements` | `EnvelopeEncrypted::class.':measurements,array'` |
+| `users` | `phone` | `users_lookup` | `EnvelopeEncrypted::class.':users_lookup'` + `phone_hash` HMAC |
+| `users` | `email` | `users_lookup` | `EnvelopeEncrypted::class.':users_lookup'` + `email_hash` HMAC |
 
 Inc 1C-a also dropped the `correction_examples` Postgres view (Fitscan
 training-data export). The view used `jsonb_each()` against now-encrypted
@@ -42,10 +44,44 @@ rewritten to do the per-field explosion in PHP after the cast decrypts
 each row. JSONL output shape is unchanged; the training pipeline does
 not need to know.
 
-Still plaintext (tracked for later increments):
+## Hash-and-lookup for `users.phone` + `users.email` (Inc 1D)
 
-- `users.phone`, `users.email` (lookup keys; require hash-and-lookup)
-- File contents on ImageKit (third-party storage; out of scope here)
+Phone and email are lookup keys (login, signup dedupe, walk-in claim,
+admin search). Envelope encryption alone breaks every `WHERE phone = ?`
+because every encrypt produces a different nonce, so the standard
+hash-and-lookup pattern from Signal / WhatsApp applies:
+
+- Each row stores a 64-char hex HMAC-SHA256 in `phone_hash` /
+  `email_hash`. The HMAC is keyed by a pepper derived from
+  `KekProvider::key()` via a domain-separated SHA-256
+  (`PiiLookupService`).
+- The unique constraint moved from `phone` / `email` to
+  `phone_hash` / `email_hash`. Plaintext columns are now TEXT
+  ciphertext.
+- Code lookups go through `User::lookupByPhone($e164)` and
+  `User::lookupByEmail($any_case)` which hash the input first.
+- Auth + Filament login work because the `HashLookupUserProvider`
+  rewrites `'email' => $value` credentials into
+  `'email_hash' => $hashed` before delegating to the stock
+  Eloquent provider.
+
+**UX trade-off, documented and accepted**: substring search on
+phone/email is gone. `SearchClients` and the two Filament admin
+search surfaces now exact-match when the operator pastes an E.164
+phone or a full email, and fall back to name substring otherwise.
+This is the same model WhatsApp / Telegram use for support search.
+
+Threat coverage gained:
+- DB leak alone: phone + email ciphertext is meaningless; the
+  pepper for the hash lookup is not stored on disk.
+- KEK + DB leak: pepper is recoverable so a brute-force of the
+  ~10^9 valid phone-number space becomes feasible. That blast
+  radius equals the rest of the envelope work and is the same
+  failure mode the existing column casts inherit.
+
+## Object storage encryption (Backblaze B2 / S3)
+
+Inc 1C-c enabled server-side encryption on the `s3` filesystem disk.
 
 ## Object storage encryption (Backblaze B2 / S3)
 
