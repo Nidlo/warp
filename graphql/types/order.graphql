@@ -100,6 +100,8 @@ type PaymentLinkType {
     surchargeAmountPesewas: Int! @rename(attribute: "surcharge_amount_pesewas")
     "Customer-facing total: amountPesewas + surchargeAmountPesewas."
     totalChargedPesewas: Int! @rename(attribute: "total_charged_pesewas")
+    "Display name of the designer who issued this link. Public so the shared /pay/:token landing page can render route-specific Open Graph metadata when the link is unfurled in WhatsApp / Telegram / SMS. Null only when the order chain is missing the designer."
+    designerDisplayName: String @method(name: "getDesignerDisplayName")
     "Random URL-safe token. The FE composes the public URL by joining this with the deployed base URL + /pay/{token}."
     token: String!
     "PaymentLinkStatus value: active, used, revoked."
