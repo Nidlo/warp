@@ -49,24 +49,33 @@ it('counts delivered orders into ordersCompleted', function () {
     expect($this->service->forUser($this->designer->id)->ordersCompleted)->toBe(3);
 });
 
-it('excludes terminal states from activeOrders', function () {
-    $terminal = [
+it('counts only Confirmed through Finishing as active (excludes Pending, Paused, terminal)', function () {
+    // Excluded: Pending (designer hasn't accepted), Paused (work on hold),
+    // Ready/Delivered (designer-done or client-confirmed), Cancelled,
+    // Declined. None of these are work currently in the designer's hands.
+    $notActive = [
+        OrderStatus::Pending,
+        OrderStatus::Paused,
+        OrderStatus::Ready,
         OrderStatus::Delivered,
         OrderStatus::Cancelled,
         OrderStatus::Declined,
     ];
-    foreach ($terminal as $status) {
+    foreach ($notActive as $status) {
         Order::factory()->create([
             'designer_id' => $this->designer->id,
             'client_id' => $this->client->id,
             'status' => $status->value,
         ]);
     }
+
+    // Included: every status between Confirmed and Finishing inclusive.
     $active = [
-        OrderStatus::Pending,
         OrderStatus::Confirmed,
+        OrderStatus::FabricReady,
         OrderStatus::Cutting,
         OrderStatus::Sewing,
+        OrderStatus::Finishing,
     ];
     foreach ($active as $status) {
         Order::factory()->create([
@@ -76,7 +85,42 @@ it('excludes terminal states from activeOrders', function () {
         ]);
     }
 
-    expect($this->service->forUser($this->designer->id)->activeOrders)->toBe(4);
+    expect($this->service->forUser($this->designer->id)->activeOrders)->toBe(5);
+});
+
+it('does not let cancelled, declined or paused orders affect onTimeRate', function () {
+    // Two orders that genuinely finished - one on time, one late.
+    $deadline = now()->subDays(3);
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Ready->value,
+        'deadline' => $deadline,
+        'ready_at' => $deadline->copy()->subDay(),
+    ]);
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'deadline' => $deadline,
+        'ready_at' => $deadline->copy()->addDay(),
+        'delivered_at' => $deadline->copy()->addDays(2),
+    ]);
+
+    // Noise that should NOT enter the rate. Each has a missed deadline,
+    // so if it slipped into the denominator the rate would drop.
+    foreach ([OrderStatus::Cancelled, OrderStatus::Declined, OrderStatus::Paused] as $status) {
+        Order::factory()->create([
+            'designer_id' => $this->designer->id,
+            'client_id' => $this->client->id,
+            'status' => $status->value,
+            'deadline' => $deadline,
+            'ready_at' => $deadline->copy()->addDays(7),
+        ]);
+    }
+
+    // 1 of 2 finished on time = 0.5. The 3 noise rows are ignored.
+    expect($this->service->forUser($this->designer->id)->onTimeRate)->toBe(0.5);
 });
 
 it('computes onTimeRate from ready_at vs deadline (designer punctuality, not client confirmation)', function () {

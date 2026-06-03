@@ -100,6 +100,67 @@ class AuthService
     }
 
     /**
+     * Email twin of findOrCreateByPhone. Used by the email-OTP sign-in
+     * path: the OTP itself proves the caller controls the inbox, so on
+     * a successful verify we mint the user (or sign in an existing one)
+     * the same way we do for SMS.
+     *
+     * Email comparisons are case-insensitive so a user who signed up
+     * with social-login as "Ama@Example.com" still matches a designer
+     * entering "ama@example.com".
+     *
+     * @param  string|null  $invitationToken  Curated-beta invite token consumed
+     *                                        on first signup. No-op for existing users. (BE-NIDLO-AUTH-21)
+     * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}, pending_restore: bool}
+     */
+    public function findOrCreateByEmail(string $email, ?string $invitationToken = null): array
+    {
+        $email = mb_strtolower(trim($email));
+
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if ($user) {
+            $user->update([
+                'email_verified_at' => $user->email_verified_at ?? now(),
+                'is_verified' => true,
+                'last_active_at' => now(),
+            ]);
+
+            // Same orphan-claim sweep as the phone path. linkOrphansByPhone
+            // now also runs the email twin internally, so a fresh sign-in
+            // picks up orders parked against either handle.
+            $claimed = $this->linkOrphansByPhone($user);
+
+            return ['user' => $user, 'is_new' => false, 'claimed' => $claimed, 'pending_restore' => false];
+        }
+
+        // Email might belong to a soft-deleted account still inside the
+        // 30-day recovery window. Same shape as the phone path so the
+        // resolver can surface pendingRestore instead of trying to mint
+        // a parallel account (which the unique index would reject).
+        $trashed = User::onlyTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
+        if ($trashed !== null) {
+            return ['user' => $trashed, 'is_new' => false, 'claimed' => ['orders' => 0, 'measurements' => 0], 'pending_restore' => true];
+        }
+
+        ['user' => $user, 'claimed' => $claimed] = DB::transaction(function () use ($email, $invitationToken) {
+            $newUser = User::create([
+                'email' => $email,
+                'email_verified_at' => now(),
+                'is_verified' => true,
+                'last_active_at' => now(),
+                'terms_accepted_at' => now(),
+                'terms_accepted_version' => config('legal.terms_version'),
+                'invitation_token' => $invitationToken,
+            ]);
+
+            return ['user' => $newUser, 'claimed' => $this->linkOrphansByPhone($newUser)];
+        });
+
+        return ['user' => $user, 'is_new' => true, 'claimed' => $claimed, 'pending_restore' => false];
+    }
+
+    /**
      * Find or create a user from a social provider (Google/Apple).
      *
      * @param  string|null  $invitationToken  Curated-beta invite token consumed

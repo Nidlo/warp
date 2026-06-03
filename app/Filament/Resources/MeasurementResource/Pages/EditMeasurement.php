@@ -40,13 +40,13 @@ class EditMeasurement extends EditRecord
     private function forceClaimAction(): Action
     {
         return Action::make('force_claim')
-            ->label('Force-claim to user…')
+            ->label('Force-claim to user...')
             ->icon('heroicon-o-arrow-right-on-rectangle')
             ->color('warning')
             ->visible(fn (Measurement $record): bool => $record->user_id === null)
             ->requiresConfirmation()
             ->modalHeading('Force-claim this measurement to a user')
-            ->modalDescription("Use this when a designer typed the wrong phone for a walk-in client. The measurement's user_id is set to the chosen user, pending_client_phone is cleared, and it appears in that user's Body Vault. Irreversible from the panel without manual SQL — verify the target.")
+            ->modalDescription("Use this when a designer typed the wrong phone for a walk-in client. The measurement's user_id is set to the chosen user, pending_client_phone is cleared, and it appears in that user's Body Vault. Irreversible from the panel without manual SQL - verify the target.")
             ->form([
                 Select::make('user_id')
                     ->label('Target user')
@@ -63,7 +63,7 @@ class EditMeasurement extends EditRecord
                         ->get()
                         ->mapWithKeys(fn (User $u): array => [
                             $u->id => sprintf(
-                                '%s — %s',
+                                '%s - %s',
                                 $u->getFilamentName(),
                                 $u->phone ?? $u->email ?? '(no contact)',
                             ),
@@ -73,7 +73,7 @@ class EditMeasurement extends EditRecord
                     ->getOptionLabelUsing(function ($value): ?string {
                         $u = User::find($value);
 
-                        return $u ? sprintf('%s — %s', $u->getFilamentName(), $u->phone ?? $u->email ?? '(no contact)') : null;
+                        return $u ? sprintf('%s - %s', $u->getFilamentName(), $u->phone ?? $u->email ?? '(no contact)') : null;
                     }),
             ])
             ->action(function (Measurement $record, array $data): void {

@@ -34,6 +34,8 @@ input CompleteClientOnboardingInput {
     firstName: String!
     lastName: String!
     email: String
+    "Optional phone for email-signup users who want to add one. Goes through PhoneValidationService::normalize; must belong to an active country."
+    phone: String
     city: String
     addressLine: String
     region: String

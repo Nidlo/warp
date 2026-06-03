@@ -116,7 +116,7 @@ it('returns live track-record metrics on the designer query', function () {
 
     $stats = $response->json('data.designer.designerProfile');
     expect($stats['ordersCompleted'])->toBe(3)
-        ->and($stats['activeOrders'])->toBe(2) // 1 cutting + the conv anchor order (pending by default)
+        ->and($stats['activeOrders'])->toBe(1) // only the Cutting order; the conv anchor is Pending and Pending is no longer active
         ->and($stats['totalReviews'])->toBe(2)
         ->and($stats['ratingAvg'])->toBe(4.5)
         ->and($stats['onTimeRate'])->toBeGreaterThanOrEqual(0.6666)

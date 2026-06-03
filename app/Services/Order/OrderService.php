@@ -139,7 +139,12 @@ class OrderService
     }
 
     /**
-     * Designer responds to a pending order: accept, counter, or decline.
+     * Designer responds to a pending order: accept (with an explicit
+     * price), counter (proposes a price for negotiation), or decline.
+     *
+     * `accept` REQUIRES `acceptedPrice` - the old behaviour of silently
+     * taking budget_max stripped the negotiation step the budget range
+     * was supposed to enable.
      *
      * @throws ValidationException
      */
@@ -150,12 +155,13 @@ class OrderService
         ?int $counterPrice = null,
         ?string $counterMessage = null,
         ?string $declineReason = null,
+        ?int $acceptedPrice = null,
     ): Order {
         $this->assertDesigner($order, $designer);
         $this->assertStatus($order, OrderStatus::Pending);
 
         return match ($action) {
-            'accept' => $this->acceptOrder($order, $designer),
+            'accept' => $this->acceptOrder($order, $designer, $acceptedPrice),
             'counter' => $this->counterOrder($order, $designer, $counterPrice, $counterMessage),
             'decline' => $this->declineOrder($order, $designer, $declineReason),
             default => throw ValidationException::withMessages([
@@ -165,28 +171,130 @@ class OrderService
     }
 
     /**
-     * Client confirms a counter-offered order.
+     * Either party puts a price on the table. Works at any non-terminal
+     * status up through Finishing - so a designer who hits unexpected
+     * material costs at Cutting can propose a higher price, or a client
+     * who scales back the spec at Confirmed can propose a lower one.
+     * Overwrites any prior outstanding proposal (latest wins). Does
+     * NOT change confirmed_price or order status - that only happens
+     * when the OTHER party accepts via acceptProposedPrice().
+     *
+     * @throws ValidationException
+     */
+    public function proposePrice(
+        Order $order,
+        User $actor,
+        int $amount,
+        ?string $message = null,
+    ): Order {
+        $this->assertParticipant($order, $actor);
+        $this->assertProposableStatus($order);
+
+        if ($amount <= 0) {
+            throw ValidationException::withMessages([
+                'amount' => ['Proposed price must be greater than zero.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($order, $actor, $amount, $message) {
+            $order->update([
+                'counter_price' => $amount,
+                'counter_message' => $message,
+                'counter_price_by' => $actor->id,
+                'counter_price_at' => now(),
+            ]);
+
+            // Audit row stays at the current status (no transition); the
+            // status column doesn't move until someone accepts.
+            $order->updates()->create([
+                'from_status' => $order->status,
+                'to_status' => $order->status,
+                'notes' => $message ?? "Price proposed: {$amount} pesewas.",
+                'updated_by' => $actor->id,
+            ]);
+
+            return $order->refresh();
+        });
+    }
+
+    /**
+     * The OTHER party accepts the outstanding proposal. confirmed_price
+     * flips to counter_price; the proposal columns clear. If the order
+     * was Pending, it advances to Confirmed; for renegotiations from
+     * Confirmed/FabricReady/Cutting/Sewing/Finishing the status stays
+     * put (only the agreed amount changes - the work continues).
+     *
+     * Self-acceptance is rejected: a designer who proposed cannot also
+     * be the one accepting. Legacy proposals with a null counter_price_by
+     * are treated as designer-initiated (the only origin pre-migration),
+     * so the client is the accepting party.
+     *
+     * @throws ValidationException
+     */
+    public function acceptProposedPrice(Order $order, User $actor): Order
+    {
+        $this->assertParticipant($order, $actor);
+        $this->assertProposableStatus($order);
+
+        if ($order->counter_price === null) {
+            throw ValidationException::withMessages([
+                'order' => ['No outstanding price proposal to accept.'],
+            ]);
+        }
+
+        $proposerId = $order->counter_price_by ?? $order->designer_id;
+        if ($proposerId === $actor->id) {
+            throw ValidationException::withMessages([
+                'authorization' => ['You cannot accept your own price proposal.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($order, $actor) {
+            $acceptedAmount = (int) $order->counter_price;
+
+            $order->update([
+                'confirmed_price' => $acceptedAmount,
+                'counter_price' => null,
+                'counter_message' => null,
+                'counter_price_by' => null,
+                'counter_price_at' => null,
+            ]);
+
+            if ($order->status === OrderStatus::Pending) {
+                return $this->transition(
+                    $order,
+                    OrderStatus::Confirmed,
+                    $actor,
+                    "Price agreed at {$acceptedAmount} pesewas.",
+                );
+            }
+
+            // Mid-flight renegotiation - status stays where it is; record
+            // the agreement on the audit log so the timeline shows the
+            // new price.
+            $order->updates()->create([
+                'from_status' => $order->status,
+                'to_status' => $order->status,
+                'notes' => "Price renegotiated to {$acceptedAmount} pesewas.",
+                'updated_by' => $actor->id,
+            ]);
+
+            return $order->refresh();
+        });
+    }
+
+    /**
+     * Back-compat alias: the client accepting the designer's counter is
+     * the same operation as either party accepting any proposal. Kept
+     * so older `confirmOrder(orderId)` callers (and the corresponding
+     * GraphQL mutation) keep working while the FE migrates to
+     * acceptProposedPrice.
      *
      * @throws ValidationException
      */
     public function confirmOrder(Order $order, User $client): Order
     {
-        $this->assertClient($order, $client);
-        $this->assertStatus($order, OrderStatus::Pending);
-
-        if ($order->counter_price === null) {
-            throw ValidationException::withMessages([
-                'order' => ['No counter offer to confirm.'],
-            ]);
-        }
-
-        return DB::transaction(function () use ($order, $client) {
-            $order->update([
-                'confirmed_price' => $order->counter_price,
-            ]);
-
-            return $this->transition($order, OrderStatus::Confirmed, $client, 'Client accepted counter offer.');
-        });
+        return $this->acceptProposedPrice($order, $client);
     }
 
     /**
@@ -436,20 +544,48 @@ class OrderService
     }
 
     /**
+     * Designer accepts at an explicit price. If the client's outstanding
+     * proposal matches what the designer is accepting, this is also a
+     * one-shot "accept the client's counter" path. The accepted amount
+     * is recorded as-is - it can be inside, below, or above the
+     * original [budget_min, budget_max] envelope; the budget was a
+     * starting point, not a ceiling.
+     *
      * @throws ValidationException
      */
-    private function acceptOrder(Order $order, User $designer): Order
+    private function acceptOrder(Order $order, User $designer, ?int $acceptedPrice): Order
     {
-        return DB::transaction(function () use ($order, $designer) {
+        if ($acceptedPrice === null || $acceptedPrice <= 0) {
+            throw ValidationException::withMessages([
+                'acceptedPrice' => ['A valid accepted price is required to confirm the order.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($order, $designer, $acceptedPrice) {
             $order->update([
-                'confirmed_price' => $order->budget_max,
+                'confirmed_price' => $acceptedPrice,
+                // Clear any prior outstanding proposal: it is now
+                // superseded by the agreed price.
+                'counter_price' => null,
+                'counter_message' => null,
+                'counter_price_by' => null,
+                'counter_price_at' => null,
             ]);
 
-            return $this->transition($order, OrderStatus::Confirmed, $designer, 'Designer accepted the order.');
+            return $this->transition(
+                $order,
+                OrderStatus::Confirmed,
+                $designer,
+                "Designer accepted at {$acceptedPrice} pesewas.",
+            );
         });
     }
 
     /**
+     * Designer-side counter, thin wrapper over proposePrice. Kept so
+     * the existing respondToOrder.counter action keeps its shape; the
+     * Generalised proposal flow lives behind proposePrice().
+     *
      * @throws ValidationException
      */
     private function counterOrder(Order $order, User $designer, ?int $counterPrice, ?string $counterMessage): Order
@@ -460,19 +596,7 @@ class OrderService
             ]);
         }
 
-        $order->update([
-            'counter_price' => $counterPrice,
-            'counter_message' => $counterMessage,
-        ]);
-
-        $order->updates()->create([
-            'from_status' => OrderStatus::Pending,
-            'to_status' => OrderStatus::Pending,
-            'notes' => $counterMessage ?? 'Designer sent a counter offer.',
-            'updated_by' => $designer->id,
-        ]);
-
-        return $order->refresh();
+        return $this->proposePrice($order, $designer, $counterPrice, $counterMessage);
     }
 
     /**
@@ -538,6 +662,36 @@ class OrderService
         if ($order->status !== $expected) {
             throw ValidationException::withMessages([
                 'status' => ["Order must be in '{$expected->value}' status. Current: '{$order->status->value}'."],
+            ]);
+        }
+    }
+
+    /**
+     * Statuses at which a price proposal is meaningful. Ready and later
+     * are excluded: the work is done, retroactive price changes would
+     * mess with payment reconciliation. Paused/Cancelled/Declined are
+     * also excluded - either the order is on hold (renegotiate via the
+     * draft) or it's terminal.
+     */
+    private const PROPOSABLE_STATUSES = [
+        OrderStatus::Pending,
+        OrderStatus::Confirmed,
+        OrderStatus::FabricReady,
+        OrderStatus::Cutting,
+        OrderStatus::Sewing,
+        OrderStatus::Finishing,
+    ];
+
+    /**
+     * @throws ValidationException
+     */
+    private function assertProposableStatus(Order $order): void
+    {
+        if (! in_array($order->status, self::PROPOSABLE_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'status' => [
+                    "Price cannot be (re)negotiated while the order is '{$order->status->value}'.",
+                ],
             ]);
         }
     }

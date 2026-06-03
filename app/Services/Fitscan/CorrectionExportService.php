@@ -12,25 +12,25 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Exports rows from the `correction_examples` view to JSONL files on
  * the local Laravel filesystem disk. JSONL because each row is
- * independently consumable — a Python training pipeline can stream the
+ * independently consumable - a Python training pipeline can stream the
  * file with `for line in open(path): json.loads(line)` instead of
  * loading the whole array into memory.
  *
  * The user_id is hashed (SHA-256 truncated to 16 chars) into
  * `subject_anon` so a downstream training set carries the per-subject
  * grouping signal needed for stratified train/test splits without
- * leaking real user identifiers. Same input → same hash, so the same
+ * leaking real user identifiers. Same input -> same hash, so the same
  * subject's measurements stay grouped across export runs.
  *
  * RTBF / privacy contract: the source view already filters
  * `deleted_at IS NULL`, so soft-deleted users' rows never leave the
  * box. When a user is hard-purged (post-recovery-window cron), the
  * next export naturally drops their rows. Models trained on snapshots
- * containing those rows must be retired separately — the doc at
+ * containing those rows must be retired separately - the doc at
  * `fitscan/training/README.md` covers that.
  *
  * Step 1 of the Fitscan continuous-learning roadmap. Pure data
- * plumbing — no model training here.
+ * plumbing - no model training here.
  */
 class CorrectionExportService
 {
@@ -108,7 +108,7 @@ class CorrectionExportService
      * worst-case "a user requested deletion but their rows still
      * sit in a cached export" window at the retention period.
      *
-     * Pairs with the daily user-purge cron — that one removes the
+     * Pairs with the daily user-purge cron , that one removes the
      * user from the live `correction_examples` view, so any export
      * regenerated post-purge is automatically clean. Combined with
      * this retention sweep, deleted users' rows leave the system
@@ -129,7 +129,7 @@ class CorrectionExportService
         $removed = 0;
 
         foreach ($disk->files(self::EXPORT_SUBDIR) as $relativePath) {
-            // Defence in depth — only act on .jsonl files, never
+            // Defence in depth , only act on .jsonl files, never
             // anything else that might end up in the directory.
             if (! str_ends_with($relativePath, '.jsonl')) {
                 continue;
@@ -145,7 +145,7 @@ class CorrectionExportService
 
     /**
      * Project a view row onto the JSONL line shape. Keeps the JSON
-     * compact (no pretty-print) — every byte saved multiplies across
+     * compact (no pretty-print) , every byte saved multiplies across
      * millions of training rows.
      */
     private function rowToJsonl(object $row): string
