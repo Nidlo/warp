@@ -34,13 +34,13 @@ class Measurement extends Model
     ];
 
     /**
-     * `ai_baseline_mm` is intentionally excluded from `$fillable` — it is the
+     * `ai_baseline_mm` is intentionally excluded from `$fillable` , it is the
      * frozen AI snapshot at extraction time and must be set server-side via
      * `MeasurementService`, never via mass-assignment from a mutation input.
      * (B-LV-05)
      *
      * The legacy `data` (cm/inches per profile) and `unit` columns were
-     * dropped in S1c — the canonical store is now `data_mm` (integer mm).
+     * dropped in S1c , the canonical store is now `data_mm` (integer mm).
      * Mutation inputs still carry `unit` to signal the user's input unit;
      * the service converts to mm at the boundary.
      */
@@ -72,7 +72,7 @@ class Measurement extends Model
     }
 
     /**
-     * Walk-in measurements awaiting account creation — `user_id` is null and
+     * Walk-in measurements awaiting account creation , `user_id` is null and
      * the row is keyed by `pending_client_phone`. Claimed at signup via
      * AuthService::claimMeasurementsByPhone().
      */

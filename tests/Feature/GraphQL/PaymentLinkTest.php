@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\PaymentScheduleStage;
+use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\PaymentLink;
 use App\Models\PaymentScheduleItem;
@@ -238,6 +239,54 @@ it('looks up an active link by its token', function () {
 
     expect($response->json('data.paymentLinkByToken.id'))->toBe($link->id)
         ->and($response->json('data.paymentLinkByToken.amountPesewas'))->toBe(75_000);
+});
+
+it('exposes the designer display name on the looked-up link (for /pay OG metadata)', function () {
+    $designer = designerWithWallet();
+    DesignerProfile::factory()->create([
+        'user_id' => $designer->id,
+        'display_name' => 'Adwoa Studio',
+    ]);
+    $order = linkOrder($designer);
+    $link = PaymentLink::factory()->create(['order_id' => $order->id]);
+
+    $response = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query L($t: String!) {
+                paymentLinkByToken(token: $t) { id designerDisplayName }
+            }
+        ',
+        'variables' => ['t' => $link->token],
+    ]);
+
+    expect($response->json('data.paymentLinkByToken.designerDisplayName'))
+        ->toBe('Adwoa Studio');
+});
+
+it('falls back to the designer first + last name when display_name is empty', function () {
+    $designer = User::factory()->designer()->create([
+        'first_name' => 'Ama',
+        'last_name' => 'Boateng',
+    ]);
+    WalletAccount::factory()->primary()->create(['user_id' => $designer->id]);
+    DesignerProfile::factory()->create([
+        'user_id' => $designer->id,
+        'display_name' => null,
+    ]);
+    $order = linkOrder($designer);
+    $link = PaymentLink::factory()->create(['order_id' => $order->id]);
+
+    $response = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query L($t: String!) {
+                paymentLinkByToken(token: $t) { designerDisplayName }
+            }
+        ',
+        'variables' => ['t' => $link->token],
+    ]);
+
+    expect($response->json('data.paymentLinkByToken.designerDisplayName'))
+        ->toBe('Ama Boateng');
 });
 
 it('returns null for unknown tokens', function () {

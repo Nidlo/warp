@@ -28,7 +28,7 @@ final class PiiScrubber
      * Field names (case-insensitive) treated as PII wherever they appear in
      * `request.data`, `extra`, breadcrumb data, or the user context.
      */
-    private const PII_KEYS = [
+    public const PII_KEYS = [
         'phone',
         'phone_number',
         'email',
@@ -39,6 +39,7 @@ final class PiiScrubber
         'name',
         'address',
         'address_line',
+        'postal_code',
         'date_of_birth',
         'dob',
         'password',
@@ -53,10 +54,19 @@ final class PiiScrubber
         'remember_token',
         'otp',
         'code',
+        // Encryption-at-rest payloads (Inc 1A/1B). These never have a
+        // legitimate reason to appear in a Sentry payload - if they
+        // do, it is a leak.
+        'body',
+        'message_body',
+        'metadata',
+        'gateway_response',
+        'rejection_reason',
+        'wrapped_dek',
     ];
 
     /**
-     * Sentry SDK entry point — registered as the `before_send` callback in
+     * Sentry SDK entry point. Registered as the `before_send` callback in
      * config/sentry.php. Static so the `[Class, 'method']` callable array
      * works without container resolution.
      */

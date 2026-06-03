@@ -159,7 +159,7 @@ it('verifies OTP for existing user returns isNew false', function () {
 
 it('verifies OTP after a wrong attempt within TTL (no resend needed)', function () {
     // SMS OTPs cost real money. Bug B: a single mistype must not invalidate
-    // the still-valid code — the user should be able to retry without
+    // the still-valid code - the user should be able to retry without
     // burning a fresh SMS. This test covers the end-to-end GraphQL path.
     $capturedCode = null;
 
@@ -187,7 +187,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     ]);
     expect($wrong->json('errors.0.message'))->toContain('Invalid code');
 
-    // Correct attempt — same TTL window, no resend
+    // Correct attempt - same TTL window, no resend
     $right = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
             verifyOtp(phone: $phone, code: $code) { token isNew user { id phone } }
@@ -233,7 +233,7 @@ it('persists the session cookie so a follow-up Me query authenticates', function
     $verify->assertJsonMissingPath('errors');
     $userId = $verify->json('data.verifyOtp.user.id');
 
-    // Same test client = same session — Me must return the same user
+    // Same test client = same session - Me must return the same user
     $me = $this->postJson('/graphql', [
         'query' => '{ me { id phone isOnboarded isDesigner } }',
     ]);
@@ -305,7 +305,7 @@ it('lets a new user immediately call becomeDesigner after verifyOtp', function (
 });
 
 it('lets an onboarded user reach Me without bouncing to login', function () {
-    // Returning onboarded user — phone+OTP verify → expects clean session,
+    // Returning onboarded user - phone+OTP verify → expects clean session,
     // isOnboarded=true so the FE routes them to /dashboard.
     $capturedCode = null;
 
@@ -515,7 +515,7 @@ it('logs out and revokes all tokens', function () {
     expect($user->tokens()->count())->toBe(0);
 });
 
-it('signs out of all devices — revokes every token and deletes every session row', function () {
+it('signs out of all devices - revokes every token and deletes every session row', function () {
     $user = User::create([
         'phone' => '+233241234568',
         'is_verified' => true,
@@ -593,7 +593,7 @@ it('does NOT reset terms_accepted_version on returning phone login', function ()
     $result = $authService->findOrCreateByPhone('+233241234600');
 
     expect($result['is_new'])->toBeFalse();
-    // Existing acceptance stays — the FE is responsible for prompting re-accept.
+    // Existing acceptance stays - the FE is responsible for prompting re-accept.
     expect($result['user']->terms_accepted_version)->toBe('2024-01-01');
 });
 

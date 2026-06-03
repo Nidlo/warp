@@ -42,6 +42,22 @@ final readonly class DesignerStatsService
         OrderStatus::Delivered,
     ];
 
+    /**
+     * Orders the designer is ACTIVELY working on - Confirmed up to (and
+     * including) Finishing. Pending is excluded because the designer
+     * hasn't accepted yet, and Paused is excluded because work is on
+     * hold and shouldn't count toward an in-flight workload tile.
+     * Cancelled / Declined / Ready / Delivered are naturally excluded
+     * by the whitelist.
+     */
+    private const IN_PROGRESS_STATUSES = [
+        OrderStatus::Confirmed,
+        OrderStatus::FabricReady,
+        OrderStatus::Cutting,
+        OrderStatus::Sewing,
+        OrderStatus::Finishing,
+    ];
+
     private function ordersCompleted(string $userId): int
     {
         return Order::query()
@@ -57,22 +73,24 @@ final readonly class DesignerStatsService
     {
         return Order::query()
             ->where('designer_id', $userId)
-            ->whereNotIn('status', [
-                OrderStatus::Ready->value,
-                OrderStatus::Delivered->value,
-                OrderStatus::Cancelled->value,
-                OrderStatus::Declined->value,
-            ])
+            ->whereIn('status', array_map(
+                fn (OrderStatus $s) => $s->value,
+                self::IN_PROGRESS_STATUSES,
+            ))
             ->count();
     }
 
     /**
      * Fraction (0.0-1.0) of finished orders whose `ready_at` is at or
      * before the agreed `deadline`. Measures the DESIGNER's punctuality
-     * on their part of the work, not when the client got around to
-     * confirming receipt. Orders missing either timestamp are excluded
-     * from both numerator and denominator. Mirrored in the Filament
-     * leaderboard.
+     * on their part of the work (Confirmed to Ready), not when the
+     * client got around to confirming receipt.
+     *
+     * Status filter is a whitelist of [Ready, Delivered], so Cancelled,
+     * Declined and Paused orders never appear in the denominator -
+     * dropouts and on-hold work can't drag the rate down. Orders
+     * missing either timestamp are excluded from both numerator and
+     * denominator. Mirrored in the Filament leaderboard.
      */
     private function onTimeRate(string $userId): float
     {

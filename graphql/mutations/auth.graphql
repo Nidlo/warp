@@ -14,6 +14,16 @@ extend type Mutation {
         @throttle(name: "social-login")
         @field(resolver: "App\\GraphQL\\Mutations\\SocialLogin")
 
+    "Request a one-time password sent via email. Mirror of `requestOtp` for users who don't want to share a phone or whose SMS carrier is failing. Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): tight per-email limit (3/hr) + loose per-IP backstop, registered as the `email-otp-request` named limiter."
+    requestEmailOtp(email: String!): OtpResponse!
+        @throttle(name: "email-otp-request")
+        @field(resolver: "App\\GraphQL\\Mutations\\RequestEmailOtp")
+
+    "Verify the email OTP code and authenticate the user. Mirror of `verifyOtp` for the email channel. Pass `invitationToken` on first signup to consume a curated-beta invite (BE-NIDLO-AUTH-21). Throttle is CGNAT-safe (BE-NIDLO-AUTH-RL-01): per-email limit + loose per-IP backstop via the `email-otp-verify` named limiter; the real wrong-code gate is OtpService's per-email failed-attempt lockout."
+    verifyEmailOtp(email: String!, code: String!, invitationToken: String): AuthPayload!
+        @throttle(name: "email-otp-verify")
+        @field(resolver: "App\\GraphQL\\Mutations\\VerifyEmailOtp")
+
     "Activate designer capabilities for the current user."
     becomeDesigner: User!
         @guard

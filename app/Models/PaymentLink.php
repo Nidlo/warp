@@ -70,6 +70,32 @@ class PaymentLink extends Model
     }
 
     /**
+     * Public-safe label of the designer who issued this link. Surfaced
+     * via the `paymentLinkByToken` query so the shared /pay/:token page
+     * can render route-specific Open Graph metadata (the link arrives
+     * via WhatsApp / Telegram / SMS, so the unfurl preview is the only
+     * brand the recipient sees before they tap). Prefers the studio's
+     * display_name, falls back to the personal full name. Null only
+     * when the order chain is genuinely missing.
+     */
+    public function getDesignerDisplayName(): ?string
+    {
+        /** @var \App\Models\Order|null $order */
+        $order = $this->order;
+        /** @var \App\Models\User|null $designer */
+        $designer = $order?->designer;
+        if ($designer === null) {
+            return null;
+        }
+        /** @var \App\Models\DesignerProfile|null $profile */
+        $profile = $designer->designerProfile;
+        $name = $profile?->display_name
+            ?: trim(($designer->first_name ?? '').' '.($designer->last_name ?? ''));
+
+        return $name !== '' ? $name : null;
+    }
+
+    /**
      * Generate a URL-safe token. 32 random bytes -> 44-char string
      * after base64url with padding stripped. Sufficient entropy to make
      * online guessing the only attack vector (handled by throttling on

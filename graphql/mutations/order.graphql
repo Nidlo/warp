@@ -26,10 +26,20 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\RespondToOrder")
 
-    "Client confirms a counter-offered order."
+    "Deprecated alias: prefer acceptProposedPrice. Kept while the FE migrates."
     confirmOrder(orderId: ID!): OrderType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ConfirmOrder")
+
+    "Either party puts a price on the table. Works at Pending through Finishing. Overwrites any prior outstanding proposal. Status + confirmed_price unchanged - that only happens on acceptProposedPrice."
+    proposeOrderPrice(input: ProposeOrderPriceInput!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\ProposeOrderPrice")
+
+    "The OTHER party accepts the outstanding proposal. Pending advances to Confirmed; later statuses stay where they are (mid-flight renegotiation doesn't reset the production timeline)."
+    acceptProposedPrice(orderId: ID!): OrderType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\AcceptProposedPrice")
 
     "Designer advances order through production stages."
     updateOrderStatus(input: UpdateOrderStatusInput!): OrderType!

@@ -247,6 +247,6 @@ it('renders the Nidlo logo in the notification email header', function (): void 
     );
 
     $frontendUrl = (string) config('app.frontend_url');
-    expect($payload['html'])->toContain("{$frontendUrl}/icons/icon-192x192.svg");
+    expect($payload['html'])->toContain("{$frontendUrl}/brand/nidlo-icon-dark-128.png");
     expect($payload['html'])->toContain('alt="Nidlo"');
 });
