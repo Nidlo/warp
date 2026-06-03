@@ -6,13 +6,16 @@ namespace App\GraphQL\Mutations;
 
 use App\Models\User;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\PhoneValidationService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final readonly class CompleteClientOnboarding
 {
     public function __construct(
         private AuthService $authService,
+        private PhoneValidationService $phoneValidation,
     ) {}
 
     /**
@@ -46,6 +49,23 @@ final readonly class CompleteClientOnboarding
             foreach ($fieldMap as $gqlKey => $dbKey) {
                 if (array_key_exists($gqlKey, $input) && $input[$gqlKey] !== null) {
                     $userFields[$dbKey] = $input[$gqlKey];
+                }
+            }
+
+            // Optional phone for email-signup users. Validate + normalise
+            // so a stored "0241234567" becomes "+233241234567" - matches
+            // how phone OTP signups arrive in the same column. Empty
+            // string ignored so the form not filling the field doesn't
+            // clobber an existing phone.
+            if (! empty($input['phone'])) {
+                $rawPhone = trim((string) $input['phone']);
+                if ($rawPhone !== '') {
+                    if (! $this->phoneValidation->isValid($rawPhone)) {
+                        throw ValidationException::withMessages([
+                            'phone' => ['Please enter a valid phone number for an active country.'],
+                        ]);
+                    }
+                    $userFields['phone'] = PhoneValidationService::normalize($rawPhone);
                 }
             }
 

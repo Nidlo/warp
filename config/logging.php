@@ -63,6 +63,9 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            // Strip PII from structured log context (Inc 1B). Single
+            // source of truth for the field list is PiiScrubber.
+            'tap' => [App\Logging\AttachPiiScrubber::class],
         ],
 
         'daily' => [
@@ -71,6 +74,7 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            'tap' => [App\Logging\AttachPiiScrubber::class],
         ],
 
         'slack' => [

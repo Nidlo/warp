@@ -56,6 +56,15 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            // Server-side encryption (Inc 1C-c). Every PutObject request
+            // gets the x-amz-server-side-encryption header so Backblaze
+            // B2 / AWS S3 store the object encrypted under their managed
+            // keys. Set S3_SSE=null in env to opt-out for buckets that
+            // don't support the header. See docs/security/encryption.md
+            // for the matching bucket-side configuration.
+            'options' => array_filter([
+                'ServerSideEncryption' => env('S3_SSE', 'AES256') ?: null,
+            ]),
             'throw' => false,
             'report' => false,
         ],

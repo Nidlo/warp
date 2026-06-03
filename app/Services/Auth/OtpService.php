@@ -20,12 +20,21 @@ class OtpService
 
     private const LOCKOUT_DURATION = 900; // 15 minutes
 
+    // Channel discriminators for Redis key prefixes. Lets the email and
+    // phone OTP flows share lockout / rate-limit / hashed-code-at-rest
+    // logic without their state ever colliding (otp:phone:+233... and
+    // otp:email:ama@... live in separate namespaces).
+    private const CHANNEL_PHONE = 'phone';
+
+    private const CHANNEL_EMAIL = 'email';
+
     public function __construct(
         private readonly SmsService $smsService,
+        private readonly EmailOtpSender $emailSender,
     ) {}
 
     /**
-     * Request a new OTP for the given phone number.
+     * Request a new OTP for the given phone number (SMS channel).
      *
      * @return array{success: bool, message: string}
      */
@@ -33,39 +42,27 @@ class OtpService
     {
         $phone = $this->normalizePhone($phone);
 
-        // Check lockout
-        if ($this->isLockedOut($phone)) {
-            $ttl = (int) Redis::ttl($this->lockoutKey($phone));
-
-            return [
-                'success' => false,
-                'message' => "Too many failed attempts. Try again in {$this->formatMinutes($ttl)}.",
-            ];
-        }
-
-        // Check rate limit
-        if ($this->isRateLimited($phone)) {
-            return [
-                'success' => false,
-                'message' => 'Too many OTP requests. Try again in 1 hour.',
-            ];
+        $gate = $this->checkRequestGates($phone, self::CHANNEL_PHONE);
+        if ($gate !== null) {
+            return $gate;
         }
 
         $code = $this->generateCode();
+        $this->storeCode(self::CHANNEL_PHONE, $phone, $code);
 
-        // Store hashed OTP — raw code never persisted; Redis compromise gives only hashes
-        Redis::setex($this->otpKey($phone), self::OTP_TTL, hash('sha256', $code));
-
-        // Increment rate limit counter
-        $this->incrementRequestCount($phone);
-
-        // Send SMS
         $sent = $this->smsService->send(
             $phone,
             "Your Nidlo verification code is: {$code}. It expires in 5 minutes."
         );
 
         if (! $sent) {
+            // Send failed: wipe the stored code AND refund the rate-limit
+            // tick. The user-reported scenario this closes: a delayed
+            // SMS / email delivery arriving after we already told the
+            // user "failed" would otherwise leave a valid code in
+            // Redis. Truthful failure = no live code, full retry budget.
+            $this->rollbackStoredCode(self::CHANNEL_PHONE, $phone);
+
             return [
                 'success' => false,
                 'message' => 'Failed to send SMS. Please try again.',
@@ -79,7 +76,7 @@ class OtpService
     }
 
     /**
-     * Verify the OTP code for the given phone number.
+     * Verify the OTP code for the given phone number (SMS channel).
      *
      * @return array{success: bool, message: string}
      */
@@ -87,10 +84,135 @@ class OtpService
     {
         $phone = $this->normalizePhone($phone);
 
-        // Check lockout
-        if ($this->isLockedOut($phone)) {
-            $ttl = (int) Redis::ttl($this->lockoutKey($phone));
-            $this->logBranch('locked', $phone, ['lockout_ttl_seconds' => $ttl]);
+        return $this->verifyCode(self::CHANNEL_PHONE, $phone, $code);
+    }
+
+    /**
+     * Request a new OTP for the given email address (email channel).
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function requestEmailOtp(string $email): array
+    {
+        $email = mb_strtolower(trim($email));
+
+        $gate = $this->checkRequestGates($email, self::CHANNEL_EMAIL);
+        if ($gate !== null) {
+            return $gate;
+        }
+
+        $code = $this->generateCode();
+        $this->storeCode(self::CHANNEL_EMAIL, $email, $code);
+
+        $sent = $this->emailSender->send($email, $code);
+
+        if (! $sent) {
+            $this->rollbackStoredCode(self::CHANNEL_EMAIL, $email);
+
+            return [
+                'success' => false,
+                'message' => "Couldn't send the email. Please try again, or sign in with your phone.",
+            ];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Verification code sent to your email.',
+        ];
+    }
+
+    /**
+     * Verify the OTP code for the given email address (email channel).
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function verifyEmailOtp(string $email, string $code): array
+    {
+        $email = mb_strtolower(trim($email));
+
+        return $this->verifyCode(self::CHANNEL_EMAIL, $email, $code);
+    }
+
+    /**
+     * Shared request-gate check: lockout + rate-limit. Returns a payload
+     * the caller should return verbatim when blocked, or null when the
+     * request is allowed to proceed.
+     *
+     * @return array{success: bool, message: string}|null
+     */
+    private function checkRequestGates(string $handle, string $channel): ?array
+    {
+        if ($this->isLockedOut($channel, $handle)) {
+            $ttl = (int) Redis::ttl($this->lockoutKey($channel, $handle));
+
+            return [
+                'success' => false,
+                'message' => "Too many failed attempts. Try again in {$this->formatMinutes($ttl)}.",
+            ];
+        }
+
+        if ($this->isRateLimited($channel, $handle)) {
+            return [
+                'success' => false,
+                'message' => 'Too many code requests. Try again in 1 hour.',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Persist a hashed OTP under the channel-scoped key + bump the
+     * channel-scoped request counter. Keeps storage and counting in one
+     * place so request paths can't drift out of sync.
+     */
+    private function storeCode(string $channel, string $handle, string $code): void
+    {
+        Redis::setex(
+            $this->otpKey($channel, $handle),
+            self::OTP_TTL,
+            hash('sha256', $code),
+        );
+        $this->incrementRequestCount($channel, $handle);
+    }
+
+    /**
+     * Inverse of storeCode - wipe the stored hashed code AND decrement
+     * the request counter. Called when the SMS / email send fails, so a
+     * delayed real-world delivery can't be replayed and the user's
+     * rate-limit budget isn't burned by a network blip we caused.
+     *
+     * Counter goes back by ONE (or to zero, never below). If the
+     * counter happens to already be zero we leave the TTL alone - the
+     * window-expiry semantics matter more than the integer value.
+     */
+    private function rollbackStoredCode(string $channel, string $handle): void
+    {
+        Redis::del($this->otpKey($channel, $handle));
+
+        $rateKey = $this->rateKey($channel, $handle);
+        $current = (int) Redis::get($rateKey);
+        if ($current > 1) {
+            Redis::decr($rateKey);
+        } elseif ($current === 1) {
+            // Last increment came from THIS attempt; clearing the key
+            // (rather than decrementing to 0) drops the TTL too so a
+            // fresh request starts a fresh 1-hour window.
+            Redis::del($rateKey);
+        }
+    }
+
+    /**
+     * Channel-agnostic verify path: lockout check, code compare with
+     * timing-safe equality, lockout-on-failure, cleanup-on-success.
+     *
+     * @return array{success: bool, message: string}
+     */
+    private function verifyCode(string $channel, string $handle, string $code): array
+    {
+        if ($this->isLockedOut($channel, $handle)) {
+            $ttl = (int) Redis::ttl($this->lockoutKey($channel, $handle));
+            $this->logBranch('locked', $channel, $handle, ['lockout_ttl_seconds' => $ttl]);
 
             return [
                 'success' => false,
@@ -98,12 +220,12 @@ class OtpService
             ];
         }
 
-        $storedCode = Redis::get($this->otpKey($phone));
+        $storedCode = Redis::get($this->otpKey($channel, $handle));
 
         if ($storedCode === null) {
-            $this->logBranch('expired', $phone, [
+            $this->logBranch('expired', $channel, $handle, [
                 'otp_key_present' => false,
-                'fails_counter' => $this->getFailedAttempts($phone),
+                'fails_counter' => $this->getFailedAttempts($channel, $handle),
             ]);
 
             return [
@@ -113,10 +235,10 @@ class OtpService
         }
 
         if (! hash_equals((string) $storedCode, hash('sha256', $code))) {
-            $lockedOut = $this->incrementFailedAttempts($phone);
+            $lockedOut = $this->incrementFailedAttempts($channel, $handle);
 
             if ($lockedOut) {
-                $this->logBranch('lockout_triggered', $phone, [
+                $this->logBranch('lockout_triggered', $channel, $handle, [
                     'fails_counter' => self::MAX_FAILED_ATTEMPTS,
                 ]);
 
@@ -126,9 +248,9 @@ class OtpService
                 ];
             }
 
-            $remaining = self::MAX_FAILED_ATTEMPTS - $this->getFailedAttempts($phone);
-            $this->logBranch('wrong_code', $phone, [
-                'fails_counter' => $this->getFailedAttempts($phone),
+            $remaining = self::MAX_FAILED_ATTEMPTS - $this->getFailedAttempts($channel, $handle);
+            $this->logBranch('wrong_code', $channel, $handle, [
+                'fails_counter' => $this->getFailedAttempts($channel, $handle),
                 'remaining_attempts' => $remaining,
             ]);
 
@@ -138,38 +260,38 @@ class OtpService
             ];
         }
 
-        // Success — clean up
-        Redis::del($this->otpKey($phone));
-        Redis::del($this->failedKey($phone));
-        $this->logBranch('success', $phone, []);
+        Redis::del($this->otpKey($channel, $handle));
+        Redis::del($this->failedKey($channel, $handle));
+        $this->logBranch('success', $channel, $handle, []);
 
         return [
             'success' => true,
-            'message' => 'Phone verified successfully.',
+            'message' => $channel === self::CHANNEL_EMAIL
+                ? 'Email verified successfully.'
+                : 'Phone verified successfully.',
         ];
     }
 
     /**
-     * Debug-only telemetry for the verifyOtp branch tree. Emits one line
-     * per call so a real-device "OTP says expired after one wrong attempt"
-     * report can be traced from the log instead of guessed at. Gated by
-     * `app.debug` so production tails don't get OTP-rate-shaped noise;
-     * staging can opt-in by flipping APP_DEBUG=true.
-     *
-     * The phone is hashed (first 8 sha256 chars) — enough to correlate
-     * a session's calls without writing raw phone numbers to logs.
+     * Debug-only telemetry for the verify branch tree. Emits one line
+     * per call so a real-device "OTP says expired after one wrong
+     * attempt" report can be traced from the log instead of guessed at.
+     * Gated by `app.debug` so production tails don't see OTP-shaped
+     * noise. The handle is hashed (first 8 sha256 chars) - enough to
+     * correlate calls without writing raw phones or emails to logs.
      *
      * @param  array<string, mixed>  $context
      */
-    private function logBranch(string $branch, string $phone, array $context): void
+    private function logBranch(string $branch, string $channel, string $handle, array $context): void
     {
         if (! config('app.debug')) {
             return;
         }
 
-        Log::debug('OtpService.verifyOtp', array_merge([
+        Log::debug('OtpService.verify', array_merge([
             'branch' => $branch,
-            'phone_hash' => substr(hash('sha256', $phone), 0, 8),
+            'channel' => $channel,
+            'handle_hash' => substr(hash('sha256', $handle), 0, 8),
         ], $context));
     }
 
@@ -194,16 +316,16 @@ class OtpService
         return $phone;
     }
 
-    private function isRateLimited(string $phone): bool
+    private function isRateLimited(string $channel, string $handle): bool
     {
-        $count = (int) Redis::get($this->rateKey($phone));
+        $count = (int) Redis::get($this->rateKey($channel, $handle));
 
         return $count >= self::MAX_REQUESTS_PER_HOUR;
     }
 
-    private function incrementRequestCount(string $phone): void
+    private function incrementRequestCount(string $channel, string $handle): void
     {
-        $key = $this->rateKey($phone);
+        $key = $this->rateKey($channel, $handle);
         $count = (int) Redis::incr($key);
 
         if ($count === 1) {
@@ -211,19 +333,19 @@ class OtpService
         }
     }
 
-    private function isLockedOut(string $phone): bool
+    private function isLockedOut(string $channel, string $handle): bool
     {
-        return Redis::exists($this->lockoutKey($phone)) > 0;
+        return Redis::exists($this->lockoutKey($channel, $handle)) > 0;
     }
 
-    private function getFailedAttempts(string $phone): int
+    private function getFailedAttempts(string $channel, string $handle): int
     {
-        return (int) Redis::get($this->failedKey($phone));
+        return (int) Redis::get($this->failedKey($channel, $handle));
     }
 
-    private function incrementFailedAttempts(string $phone): bool
+    private function incrementFailedAttempts(string $channel, string $handle): bool
     {
-        $key = $this->failedKey($phone);
+        $key = $this->failedKey($channel, $handle);
 
         // Atomic INCR + conditional EXPIRE: sets TTL only on first increment so the
         // window isn't reset by concurrent wrong-code requests (Lua runs atomically).
@@ -234,15 +356,15 @@ if count == 1 then
 end
 return count
 LUA;
-        // Redis EVAL signature is `script, numkeys, ...keys, ...args` — the
+        // Redis EVAL signature is `script, numkeys, ...keys, ...args` - the
         // facade stub caps it at 3 params, so PHPStan misreads any LUA call
         // with both KEYS and ARGV as having too many arguments.
         // @phpstan-ignore arguments.count
         $attempts = (int) Redis::eval($lua, 1, $key, (string) self::LOCKOUT_DURATION);
 
         if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
-            Redis::setex($this->lockoutKey($phone), self::LOCKOUT_DURATION, '1');
-            Redis::del($this->otpKey($phone));
+            Redis::setex($this->lockoutKey($channel, $handle), self::LOCKOUT_DURATION, '1');
+            Redis::del($this->otpKey($channel, $handle));
             Redis::del($key);
 
             return true;
@@ -258,23 +380,23 @@ LUA;
         return $minutes === 1 ? '1 minute' : "{$minutes} minutes";
     }
 
-    private function otpKey(string $phone): string
+    private function otpKey(string $channel, string $handle): string
     {
-        return "otp:{$phone}";
+        return "otp:{$channel}:{$handle}";
     }
 
-    private function rateKey(string $phone): string
+    private function rateKey(string $channel, string $handle): string
     {
-        return "otp_rate:{$phone}";
+        return "otp_rate:{$channel}:{$handle}";
     }
 
-    private function failedKey(string $phone): string
+    private function failedKey(string $channel, string $handle): string
     {
-        return "otp_failed:{$phone}";
+        return "otp_failed:{$channel}:{$handle}";
     }
 
-    private function lockoutKey(string $phone): string
+    private function lockoutKey(string $channel, string $handle): string
     {
-        return "otp_lockout:{$phone}";
+        return "otp_lockout:{$channel}:{$handle}";
     }
 }

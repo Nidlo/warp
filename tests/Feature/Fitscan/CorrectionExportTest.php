@@ -18,7 +18,7 @@ beforeEach(function () {
 });
 
 /**
- * Helper — seed an AI-extracted measurement with a baseline + final.
+ * Helper , seed an AI-extracted measurement with a baseline + final.
  * `manual_overrides_mm` is computed from the diff so the same fixture
  * exercises both the corrected + un-corrected branches of the view.
  */
@@ -51,7 +51,7 @@ function seedAiMeasurement(
         'is_default' => false,
         'confirmed_at' => now(),
     ]);
-    // ai_baseline_mm bypasses fillable — assign via the property accessor.
+    // ai_baseline_mm bypasses fillable , assign via the property accessor.
     $measurement->ai_baseline_mm = $aiBaseline;
     $measurement->save();
 
@@ -80,7 +80,7 @@ it('correction_examples view explodes per-field rows with the right deltas', fun
     expect($waist->ai_value_mm)->toBe(720);
     expect($waist->final_value_mm)->toBe(720);
     expect($waist->delta_mm)->toBe(0);
-    // No correction applied — un-corrected rows are valid training
+    // No correction applied , un-corrected rows are valid training
     // signal too (evidence the AI was right).
     expect((bool) $waist->was_corrected)->toBeFalse();
 });
@@ -146,7 +146,7 @@ it('export writes one JSONL line per row with the documented schema', function (
     expect($payload['photo_disk'])->toBe('local');
     expect($payload['photo_public_id'])->toBe('measurements/abc.jpg');
     expect($payload['landmarks']['left_shoulder']['x'])->toBe(0.35);
-    // user_id is hashed — never appears verbatim
+    // user_id is hashed , never appears verbatim
     expect($payload)->not->toHaveKey('user_id');
     expect($payload['subject_anon'])->toBeString();
     expect(strlen($payload['subject_anon']))->toBe(16);
@@ -208,7 +208,7 @@ it('--since rejects an invalid date with a friendly error', function () {
 
 it('artisan command produces a non-empty file even with zero rows', function () {
     // Operators reading "Exported 0 rows" should still get a discoverable
-    // empty artifact rather than a missing file — makes the export
+    // empty artifact rather than a missing file , makes the export
     // observable in the storage dir even on a fresh DB.
     $this->artisan('fitscan:export-corrections')->assertSuccessful();
 
@@ -242,7 +242,7 @@ it('purge removes JSONL files older than the retention window', function () {
 
 it('purge ignores non-JSONL files (defence in depth)', function () {
     // Anything that ends up in the directory that isn't a JSONL
-    // export — README, sentinel, accidentally-committed sample —
+    // export , README, sentinel, accidentally-committed sample ,
     // must NOT be deleted by the sweep.
     $disk = Storage::disk('local');
     $disk->put('fitscan-training/README.md', 'docs');

@@ -56,6 +56,28 @@ it('excludes Ready from activeOrders - the designer is waiting on the client at 
     expect($stats->activeOrders)->toBe(3);
 });
 
+it('excludes Pending and Paused from activeOrders - the designer is not actively working', function () {
+    $designer = makeDesignerForStats();
+    // Pending = designer hasn't accepted yet; Paused = work on hold.
+    Order::factory()->count(2)->create([
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Pending->value,
+    ]);
+    Order::factory()->count(2)->create([
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Paused->value,
+    ]);
+    Order::factory()->count(4)->create([
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Cutting->value,
+    ]);
+
+    $stats = app(DesignerStatsService::class)->forUser($designer->id);
+
+    // Only the 4 in-progress (Cutting) orders count.
+    expect($stats->activeOrders)->toBe(4);
+});
+
 it('computes onTimeRate against ready_at, not delivered_at', function () {
     $designer = makeDesignerForStats();
     $deadline = now()->subDays(5);

@@ -15,10 +15,10 @@ use function Laravel\Prompts\select;
 use function Laravel\Prompts\text;
 
 /**
- * AD-NIDLO-ADMIN-15 / QA-AD-PERM-006 — Override Filament's make:filament-user
+ * AD-NIDLO-ADMIN-15 / QA-AD-PERM-006 - Override Filament's make:filament-user
  * to (a) split "Name" into first_name + last_name (our schema), and (b) prompt
  * for a role assignment after user creation, audit-logged. Without (b) the
- * created admin has no permissions and panel access is denied — the role
+ * created admin has no permissions and panel access is denied - the role
  * prompt closes that footgun.
  */
 class MakeFilamentUserCommand extends BaseMakeUserCommand
@@ -71,7 +71,7 @@ class MakeFilamentUserCommand extends BaseMakeUserCommand
         $user->assignRole($roleName);
 
         AuditLog::create([
-            // audit_logs.actor_id is NOT NULL — console invocations have no
+            // audit_logs.actor_id is NOT NULL - console invocations have no
             // session actor, so we self-attest with the newly-created user's
             // own id and flag via_console=true in metadata.
             'actor_id' => $user->getKey(),
@@ -98,7 +98,7 @@ class MakeFilamentUserCommand extends BaseMakeUserCommand
         $roles = Role::query()->pluck('name')->all();
 
         if ($roles === []) {
-            // Fallback: AdminRoleSeeder hasn't run yet — let the operator pick
+            // Fallback: AdminRoleSeeder hasn't run yet - let the operator pick
             // any role name; assignRole will error if it doesn't exist.
             $roles = ['super-admin', 'finance', 'support', 'moderator'];
         }

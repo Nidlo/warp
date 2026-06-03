@@ -32,6 +32,8 @@ class Order extends Model
         'budget_max',
         'counter_price',
         'counter_message',
+        'counter_price_by',
+        'counter_price_at',
         'decline_reason',
         'confirmed_price',
         'deadline',
@@ -58,6 +60,7 @@ class Order extends Model
             'budget_min' => 'integer',
             'budget_max' => 'integer',
             'counter_price' => 'integer',
+            'counter_price_at' => 'datetime',
             'confirmed_price' => 'integer',
             'deadline' => 'datetime',
             'deadline_start' => 'datetime',
@@ -108,6 +111,17 @@ class Order extends Model
     public function cancelledBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    /**
+     * The party (client or designer) who put the most recent pending
+     * price proposal on the table. Null when there is no outstanding
+     * proposal, OR for legacy rows created before the attribution
+     * column existed (treated as designer-initiated by the service).
+     */
+    public function counterPriceBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'counter_price_by');
     }
 
     public function updates(): HasMany

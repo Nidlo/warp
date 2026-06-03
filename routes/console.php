@@ -95,6 +95,14 @@ Schedule::command('measurements:purge-soft-deleted')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/measurements-purge.log'));
 
+// Zero the rolling `profile_views_this_week` counter every Monday 00:00.
+// Paired with the end-of-week TTL on the dedup key in TrackProfileView so
+// the column and the rate-limit window flip back to zero together.
+Schedule::command('profile-views:reset-weekly')
+    ->weeklyOn(1, '00:00')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/profile-views-reset.log'));
+
 // Daily nudge for clients sitting on delivered-but-unreviewed orders.
 // Bounded by config(reviews.reminder_*): first send 24h after delivery,
 // then every 72h, capped at 3 per order. 09:00 local so the notification

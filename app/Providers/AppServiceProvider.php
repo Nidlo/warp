@@ -52,6 +52,27 @@ class AppServiceProvider extends ServiceProvider
 
             return new ImageKitService($imageKit);
         });
+
+        // Encryption KEK provider. Driver-class map lives in
+        // config/encryption.php so swapping to KMS / Vault later is
+        // one config change. Providers receive their constructor args
+        // explicitly from config so they never read env() at runtime.
+        $this->app->singleton(\App\Services\Security\KekProvider::class, function () {
+            $driver = config('encryption.driver', 'app_key');
+            $map = config('encryption.drivers', []);
+            $class = $map[$driver] ?? null;
+            if ($class === null) {
+                throw new \RuntimeException("encryption: unknown KEK driver '{$driver}'");
+            }
+            if ($class === \App\Services\Security\AppKeyKekProvider::class) {
+                return new \App\Services\Security\AppKeyKekProvider((string) config('app.key'));
+            }
+            if ($class === \App\Services\Security\FileKekProvider::class) {
+                return new \App\Services\Security\FileKekProvider((string) config('encryption.kek_file_path'));
+            }
+
+            return $this->app->make($class);
+        });
     }
 
     /**
@@ -223,6 +244,38 @@ class AppServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // requestEmailOtp: same structure as the phone path. The
+        // per-email 3/hr is enforced earlier in RequestEmailOtp itself
+        // and emits the friendly message; this 5/hr limiter is
+        // defence-in-depth, and the 100/hr IP backstop is the anti-
+        // spray ceiling (one IP can't blast OTPs across many emails
+        // to fold us into spam in many inboxes).
+        RateLimiter::for('email-otp-request', function (Request $request): array {
+            $limits = [Limit::perHour(100)->by('email-otp-req:ip:'.$request->ip())];
+
+            $email = self::normalizedEmail($request);
+            if ($email !== null) {
+                $limits[] = Limit::perHour(5)->by('email-otp-req:email:'.$email);
+            }
+
+            return $limits;
+        });
+
+        // verifyEmailOtp: the real per-email gate is OtpService's
+        // failed-attempt lockout (3 wrong codes -> 15min). 20 verify
+        // calls per email / 15min is generous (legit users do <=3).
+        // 150/IP/15min is the anti-brute-force-spray backstop.
+        RateLimiter::for('email-otp-verify', function (Request $request): array {
+            $limits = [Limit::perMinutes(15, 150)->by('email-otp-vfy:ip:'.$request->ip())];
+
+            $email = self::normalizedEmail($request);
+            if ($email !== null) {
+                $limits[] = Limit::perMinutes(15, 20)->by('email-otp-vfy:email:'.$email);
+            }
+
+            return $limits;
+        });
+
         // socialLogin: no phone yet. The Google/Apple ID token is
         // effectively single-use and distinct per sign-in, so keying on
         // hash(provider+token) makes abuse = token replay while legit
@@ -271,5 +324,26 @@ class AppServiceProvider extends ServiceProvider
         }
 
         return PhoneValidationService::normalize(trim($raw));
+    }
+
+    /**
+     * Email twin of normalizedPhone: pull the GraphQL `email` variable
+     * off the request and lowercase it so the limiter bucket matches
+     * regardless of how the caller cased the address. Returns null
+     * when absent/blank or when the input isn't a syntactically valid
+     * email (limiter buckets should never key on garbage).
+     */
+    private static function normalizedEmail(Request $request): ?string
+    {
+        $raw = $request->input('variables.email');
+        if (! is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+        $trimmed = trim($raw);
+        if (filter_var($trimmed, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
+        }
+
+        return mb_strtolower($trimmed);
     }
 }
