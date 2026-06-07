@@ -26,6 +26,10 @@ it('returns live track-record metrics on the designer query', function () {
     ]);
     $client = User::factory()->client()->create();
 
+    // Score the true on-time fraction at the resolver boundary (bypass the
+    // cold-start masking that would otherwise show 100% on this thin sample).
+    config()->set('designer_stats.on_time.min_orders_for_rate', 1);
+
     // 2 delivered orders, both on-time. The on-time calc looks at
     // `ready_at` (designer's complete-the-work timestamp) vs `deadline`,
     // NOT `delivered_at` (which depends on the client picking up).
@@ -39,14 +43,14 @@ it('returns live track-record metrics on the designer query', function () {
         'delivered_at' => now()->subDays(2),
         'deadline' => now()->subDay(),
     ]);
-    // 1 delivered late (ready_at after deadline)
+    // 1 delivered late (ready_at past deadline + grace window)
     Order::factory()->create([
         'designer_id' => $designer->id,
         'client_id' => $client->id,
         'status' => OrderStatus::Delivered->value,
         'ready_at' => now(),
         'delivered_at' => now(),
-        'deadline' => now()->subDays(2),
+        'deadline' => now()->subDays(5),
     ]);
     // 1 active
     Order::factory()->create([

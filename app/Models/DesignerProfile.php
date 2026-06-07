@@ -105,6 +105,7 @@ class DesignerProfile extends Model
             'workshop_lng' => 'decimal:8',
             'rating_avg' => 'decimal:2',
             'on_time_rate' => 'decimal:2',
+            'performance_flagged_at' => 'datetime',
             'total_reviews' => 'integer',
             'orders_completed' => 'integer',
             'response_time_avg' => 'integer',
@@ -309,6 +310,65 @@ class DesignerProfile extends Model
     public function computeResponseTimeAvg(): ?int
     {
         return $this->stats()->responseTimeAvg;
+    }
+
+    /**
+     * Average creation-to-Ready lifecycle length in days across this
+     * designer's finished orders. Admin-facing turnaround metric; null when
+     * there are no finished orders yet.
+     */
+    public function computeAvgTurnaroundDays(): ?float
+    {
+        return $this->stats()->avgTurnaroundDays;
+    }
+
+    public function isPerformanceFlagged(): bool
+    {
+        return $this->performance_flagged_at !== null;
+    }
+
+    /**
+     * Recompute and persist the internal performance-review flag from live
+     * order data. Sets `performance_flagged_at` + reason when the designer is
+     * underperforming, clears them when they recover. Returns true when the
+     * flag state changed (so the caller can count + audit-log transitions).
+     * The flag is internal only and never enters the public GraphQL schema.
+     */
+    public function syncPerformanceFlag(): bool
+    {
+        $reason = app(DesignerStatsService::class)->performanceFlagReason($this->user_id);
+
+        $wasFlagged = $this->performance_flagged_at !== null;
+        $shouldFlag = $reason !== null;
+
+        if (! $wasFlagged && ! $shouldFlag) {
+            return false;
+        }
+
+        if ($shouldFlag) {
+            $changed = ! $wasFlagged || $this->performance_flag_reason !== $reason;
+            if ($changed) {
+                $this->performance_flagged_at ??= now();
+                $this->performance_flag_reason = $reason;
+                $this->save();
+            }
+
+            return $changed;
+        }
+
+        $this->performance_flagged_at = null;
+        $this->performance_flag_reason = null;
+        $this->save();
+
+        return true;
+    }
+
+    /**
+     * Scope: only designers currently flagged for a performance review.
+     */
+    public function scopeFlaggedForReview(Builder $query): Builder
+    {
+        return $query->whereNotNull('performance_flagged_at');
     }
 
     public function user(): BelongsTo

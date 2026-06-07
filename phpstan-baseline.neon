@@ -97,12 +97,6 @@ parameters:
 			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
 
 		-
-			message: '#^Cannot call method lessThanOrEqualTo\(\) on string\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Filament/Pages/Reports/DesignerLeaderboardPage.php
-
-		-
 			message: '#^Access to an undefined property App\\Filament\\Pages\\Reports\\FitscanUsagePage\:\:\$form\.$#'
 			identifier: property.notFound
 			count: 1

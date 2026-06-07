@@ -103,6 +103,15 @@ Schedule::command('profile-views:reset-weekly')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/profile-views-reset.log'));
 
+// Refresh the internal designer performance-review flags from live order
+// data so the ops audit queue stays current. Daily at 05:00, after the
+// overnight retention sweeps and before business hours. Internal only; never
+// surfaced to clients.
+Schedule::command('designers:recompute-performance-flags')
+    ->dailyAt('05:00')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/designer-performance-flags.log'));
+
 // Daily nudge for clients sitting on delivered-but-unreviewed orders.
 // Bounded by config(reviews.reminder_*): first send 24h after delivery,
 // then every 72h, capped at 3 per order. 09:00 local so the notification

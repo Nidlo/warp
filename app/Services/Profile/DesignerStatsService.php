@@ -28,6 +28,7 @@ final readonly class DesignerStatsService
             activeOrders: $this->activeOrders($userId),
             onTimeRate: $this->onTimeRate($userId),
             responseTimeAvg: $this->responseTimeAvg($userId),
+            avgTurnaroundDays: $this->avgTurnaroundDays($userId),
         );
     }
 
@@ -81,18 +82,41 @@ final readonly class DesignerStatsService
     }
 
     /**
-     * Fraction (0.0-1.0) of finished orders whose `ready_at` is at or
-     * before the agreed `deadline`. Measures the DESIGNER's punctuality
-     * on their part of the work (Confirmed to Ready), not when the
-     * client got around to confirming receipt.
+     * Public-facing on-time rate (0.0-1.0), deliberately forgiving.
      *
-     * Status filter is a whitelist of [Ready, Delivered], so Cancelled,
-     * Declined and Paused orders never appear in the denominator -
-     * dropouts and on-hold work can't drag the rate down. Orders
-     * missing either timestamp are excluded from both numerator and
-     * denominator. Mirrored in the Filament leaderboard.
+     * Below `designer_stats.on_time.min_orders_for_rate` qualifying orders the
+     * rate reads a clean 1.0 (100%) - a thin sample shouldn't brand a designer
+     * with a noisy fraction that hurts their visibility. Once the sample is
+     * meaningful, the grace-adjusted true rate takes over. See onTimeSample()
+     * for how the fraction itself is computed.
      */
     private function onTimeRate(string $userId): float
+    {
+        $sample = $this->onTimeSample($userId);
+
+        $minOrders = (int) config('designer_stats.on_time.min_orders_for_rate', 5);
+        if ($sample['total'] < $minOrders) {
+            return 1.0;
+        }
+
+        return round($sample['onTime'] / $sample['total'], 4);
+    }
+
+    /**
+     * Raw on-time sample for a designer: how many finished orders are eligible
+     * and how many of those met the deadline within the configured grace
+     * window. This is the unforgiving truth (no cold-start masking) and is what
+     * the internal performance flag is judged on.
+     *
+     * Eligible = status in [Ready, Delivered] with both `ready_at` and
+     * `deadline` set, so Cancelled / Declined / Paused and orders without an
+     * agreed deadline never enter the denominator. On time = the designer
+     * marked it Ready at or before deadline + grace_hours. Mirrored in the
+     * Filament leaderboard.
+     *
+     * @return array{total: int, onTime: int}
+     */
+    private function onTimeSample(string $userId): array
     {
         $finished = Order::query()
             ->where('designer_id', $userId)
@@ -104,14 +128,12 @@ final readonly class DesignerStatsService
             ->whereNotNull('deadline')
             ->get(['ready_at', 'deadline']);
 
-        if ($finished->isEmpty()) {
-            return 0.0;
-        }
+        $graceHours = (int) config('designer_stats.on_time.grace_hours', 48);
 
         // Larastan can't see Order's 'datetime' casts through a partial
         // select(), so it widens ready_at / deadline to string. Cast
         // explicitly to Carbon for the comparison.
-        $onTime = $finished->filter(function (Order $o): bool {
+        $onTime = $finished->filter(function (Order $o) use ($graceHours): bool {
             $readyAt = $o->ready_at;
             $deadline = $o->deadline;
             if (! $readyAt instanceof \Illuminate\Support\Carbon
@@ -119,10 +141,76 @@ final readonly class DesignerStatsService
                 return false;
             }
 
-            return $readyAt->lessThanOrEqualTo($deadline);
+            return $readyAt->lessThanOrEqualTo($deadline->copy()->addHours($graceHours));
         })->count();
 
-        return round($onTime / $finished->count(), 4);
+        return ['total' => $finished->count(), 'onTime' => $onTime];
+    }
+
+    /**
+     * Reason string for raising an internal performance-review flag, or null
+     * when the designer is in good standing. A designer is flagged only once
+     * the grace-adjusted on-time rate falls below
+     * `designer_stats.performance_flag.on_time_threshold` over at least
+     * `designer_stats.performance_flag.min_orders` qualifying orders - never on
+     * a thin sample. Intended for ops triage; not exposed to clients.
+     */
+    public function performanceFlagReason(string $userId): ?string
+    {
+        $sample = $this->onTimeSample($userId);
+
+        $minOrders = (int) config('designer_stats.performance_flag.min_orders', 10);
+        if ($sample['total'] < $minOrders) {
+            return null;
+        }
+
+        $threshold = (float) config('designer_stats.performance_flag.on_time_threshold', 0.60);
+        $rate = $sample['onTime'] / $sample['total'];
+        if ($rate >= $threshold) {
+            return null;
+        }
+
+        return sprintf(
+            'On-time %s%% over %d completed orders (below %s%% threshold)',
+            round($rate * 100, 1),
+            $sample['total'],
+            round($threshold * 100),
+        );
+    }
+
+    /**
+     * Average lifecycle duration in days from order creation to the designer
+     * marking it Ready, across finished orders. Answers "how long do this
+     * designer's orders take start to finish". Null when there's nothing to
+     * average so the UI can render "-" instead of "0 days".
+     */
+    private function avgTurnaroundDays(string $userId): ?float
+    {
+        $finished = Order::query()
+            ->where('designer_id', $userId)
+            ->whereIn('status', array_map(
+                fn (OrderStatus $s) => $s->value,
+                self::COMPLETED_STATUSES,
+            ))
+            ->whereNotNull('ready_at')
+            ->get(['created_at', 'ready_at']);
+
+        if ($finished->isEmpty()) {
+            return null;
+        }
+
+        $totalDays = $finished->sum(function (Order $o): float {
+            $created = $o->created_at;
+            $readyAt = $o->ready_at;
+            if (! $created instanceof \Illuminate\Support\Carbon
+                || ! $readyAt instanceof \Illuminate\Support\Carbon) {
+                return 0.0;
+            }
+
+            return $created->diffInDays($readyAt, true);
+        });
+
+        return round($totalDays / $finished->count(), 1);
     }
 
     private function ratingAvg(string $userId): float
