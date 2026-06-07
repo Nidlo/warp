@@ -93,6 +93,45 @@ class Order extends Model
         return Attribute::get(fn (): bool => $this->client_id !== null);
     }
 
+    /**
+     * Whether the order has reached a terminal state (finished, delivered, or
+     * dropped). Used to decide whether its lifecycle clock is still running.
+     */
+    public function isTerminal(): bool
+    {
+        return in_array($this->status, [
+            OrderStatus::Ready,
+            OrderStatus::Delivered,
+            OrderStatus::Cancelled,
+            OrderStatus::Declined,
+        ], true);
+    }
+
+    /**
+     * Human label for how long the order has been in the system, from creation
+     * to its terminal moment (or to now, suffixed "(open)", while it's still
+     * live). Powers the admin order monitor's time-in-system column.
+     */
+    public function timeInSystemLabel(): string
+    {
+        $start = $this->created_at;
+        if (! $start instanceof \Illuminate\Support\Carbon) {
+            return '-';
+        }
+
+        $end = $this->ready_at
+            ?? $this->delivered_at
+            ?? $this->cancelled_at
+            ?? ($this->isTerminal() ? $this->updated_at : now());
+
+        $span = $start->diffForHumans($end, [
+            'syntax' => \Carbon\CarbonInterface::DIFF_ABSOLUTE,
+            'parts' => 2,
+        ]);
+
+        return $this->isTerminal() ? $span : $span.' (open)';
+    }
+
     public function client(): BelongsTo
     {
         return $this->belongsTo(User::class, 'client_id');
