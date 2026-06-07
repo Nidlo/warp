@@ -122,12 +122,18 @@ class DesignerLeaderboardPage extends Page implements HasForms
                 continue;
             }
 
+            $graceHours = (int) config('designer_stats.on_time.grace_hours', 48);
             $totalCompleted = $set->count();
-            $onTime = $set->filter(
-                fn (Order $o) => $o->ready_at !== null
-                    && $o->deadline !== null
-                    && $o->ready_at->lessThanOrEqualTo($o->deadline)
-            )->count();
+            $onTime = $set->filter(function (Order $o) use ($graceHours): bool {
+                $readyAt = $o->ready_at;
+                $deadline = $o->deadline;
+                if (! $readyAt instanceof \Illuminate\Support\Carbon
+                    || ! $deadline instanceof \Illuminate\Support\Carbon) {
+                    return false;
+                }
+
+                return $readyAt->lessThanOrEqualTo($deadline->copy()->addHours($graceHours));
+            })->count();
             $onTimeRate = $totalCompleted > 0 ? $onTime / $totalCompleted : 0.0;
 
             $grossPesewas = (int) $set->sum(fn (Order $o) => $o->payments->sum('amount'));

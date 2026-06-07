@@ -56,8 +56,8 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
     $deadline = now()->subDays(10);
 
     // Leaderboard anchors on ready_at (designer punctuality), not
-    // delivered_at (client confirmation latency). 2 of 3 finished
-    // on/before deadline -> on_time_rate = 0.6667.
+    // delivered_at (client confirmation latency). 2 of 3 finished within
+    // deadline + grace window -> on_time_rate = 0.6667.
     Order::factory()->create([
         'client_id' => $client->id,
         'designer_id' => $designer->id,
@@ -79,8 +79,8 @@ it('counts only Delivered orders and computes on_time_rate as on_time/total', fu
         'designer_id' => $designer->id,
         'status' => OrderStatus::Delivered,
         'deadline' => $deadline,
-        'ready_at' => $deadline->copy()->addDays(2), // late finisher
-        'delivered_at' => $deadline->copy()->addDays(2),
+        'ready_at' => $deadline->copy()->addDays(5), // late finisher (beyond grace)
+        'delivered_at' => $deadline->copy()->addDays(5),
     ]);
     // Plus a non-completed order that should be excluded entirely
     Order::factory()->create([

@@ -80,6 +80,8 @@ it('excludes Pending and Paused from activeOrders - the designer is not actively
 
 it('computes onTimeRate against ready_at, not delivered_at', function () {
     $designer = makeDesignerForStats();
+    // Score the true fraction (bypass cold-start masking).
+    config()->set('designer_stats.on_time.min_orders_for_rate', 1);
     $deadline = now()->subDays(5);
 
     // Ready on time (ready_at <= deadline), even though delivered_at is
@@ -92,12 +94,12 @@ it('computes onTimeRate against ready_at, not delivered_at', function () {
         'delivered_at' => $deadline->copy()->addDays(4),
     ]);
 
-    // Ready late (designer missed their own deadline).
+    // Ready late (designer missed their deadline beyond the grace window).
     Order::factory()->create([
         'designer_id' => $designer->id,
         'status' => OrderStatus::Ready->value,
         'deadline' => $deadline,
-        'ready_at' => $deadline->copy()->addDays(2),
+        'ready_at' => $deadline->copy()->addDays(5),
     ]);
 
     $stats = app(DesignerStatsService::class)->forUser($designer->id);
@@ -106,9 +108,9 @@ it('computes onTimeRate against ready_at, not delivered_at', function () {
     expect($stats->onTimeRate)->toBe(0.5);
 });
 
-it('returns 0.0 onTimeRate when nothing has been finished yet', function () {
+it('returns a lenient 1.0 onTimeRate when nothing has been finished yet (cold start)', function () {
     $designer = makeDesignerForStats();
 
     expect(app(DesignerStatsService::class)->forUser($designer->id)->onTimeRate)
-        ->toBe(0.0);
+        ->toBe(1.0);
 });
