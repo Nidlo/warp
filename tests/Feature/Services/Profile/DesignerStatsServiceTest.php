@@ -21,15 +21,19 @@ beforeEach(function () {
     $this->client = User::factory()->client()->create();
 });
 
-it('returns zeros for a brand-new designer', function () {
+it('returns zeros for a brand-new designer, with a lenient 100% on-time', function () {
     $stats = $this->service->forUser($this->designer->id);
 
+    // Everything is zero except on-time: a designer with no track record
+    // reads a forgiving 1.0 (100%) so a thin/empty sample never suppresses
+    // their visibility. avgTurnaroundDays is null (nothing to average).
     expect($stats->ratingAvg)->toBe(0.0)
         ->and($stats->totalReviews)->toBe(0)
         ->and($stats->ordersCompleted)->toBe(0)
         ->and($stats->activeOrders)->toBe(0)
-        ->and($stats->onTimeRate)->toBe(0.0)
-        ->and($stats->responseTimeAvg)->toBeNull();
+        ->and($stats->onTimeRate)->toBe(1.0)
+        ->and($stats->responseTimeAvg)->toBeNull()
+        ->and($stats->avgTurnaroundDays)->toBeNull();
 });
 
 it('counts delivered orders into ordersCompleted', function () {
@@ -89,8 +93,12 @@ it('counts only Confirmed through Finishing as active (excludes Pending, Paused,
 });
 
 it('does not let cancelled, declined or paused orders affect onTimeRate', function () {
+    // Score the true fraction (bypass cold-start masking) and put the late
+    // order well beyond the grace window so it counts as a genuine miss.
+    config()->set('designer_stats.on_time.min_orders_for_rate', 1);
+
     // Two orders that genuinely finished - one on time, one late.
-    $deadline = now()->subDays(3);
+    $deadline = now()->subDays(10);
     Order::factory()->create([
         'designer_id' => $this->designer->id,
         'client_id' => $this->client->id,
@@ -103,8 +111,8 @@ it('does not let cancelled, declined or paused orders affect onTimeRate', functi
         'client_id' => $this->client->id,
         'status' => OrderStatus::Delivered->value,
         'deadline' => $deadline,
-        'ready_at' => $deadline->copy()->addDay(),
-        'delivered_at' => $deadline->copy()->addDays(2),
+        'ready_at' => $deadline->copy()->addDays(5),
+        'delivered_at' => $deadline->copy()->addDays(6),
     ]);
 
     // Noise that should NOT enter the rate. Each has a missed deadline,
@@ -124,6 +132,9 @@ it('does not let cancelled, declined or paused orders affect onTimeRate', functi
 });
 
 it('computes onTimeRate from ready_at vs deadline (designer punctuality, not client confirmation)', function () {
+    // Score the true fraction (bypass cold-start masking).
+    config()->set('designer_stats.on_time.min_orders_for_rate', 1);
+
     // 2 on-time (designer hit ready before or exactly on deadline)
     Order::factory()->create([
         'designer_id' => $this->designer->id,
@@ -140,14 +151,14 @@ it('computes onTimeRate from ready_at vs deadline (designer punctuality, not cli
         'ready_at' => now()->subDay(),
         'deadline' => now()->subDay(),
     ]);
-    // 1 late (designer missed their own deadline at ready_at)
+    // 1 late: ready_at sits beyond deadline + grace window (now well past).
     Order::factory()->create([
         'designer_id' => $this->designer->id,
         'client_id' => $this->client->id,
         'status' => OrderStatus::Delivered->value,
         'ready_at' => now(),
         'delivered_at' => now()->addDay(),
-        'deadline' => now()->subDays(2),
+        'deadline' => now()->subDays(5),
     ]);
 
     expect($this->service->forUser($this->designer->id)->onTimeRate)
@@ -226,4 +237,101 @@ it('returns null responseTimeAvg when the designer never replied', function () {
 
     expect($this->service->forUser($this->designer->id)->responseTimeAvg)
         ->toBeNull();
+});
+
+it('masks a thin sample with a lenient 100% on-time (cold start)', function () {
+    config()->set('designer_stats.on_time.min_orders_for_rate', 5);
+
+    // A single, badly-late order. Below the min-orders bar the public rate
+    // still reads 100% so one early miss does not brand a new designer.
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'deadline' => now()->subDays(10),
+        'ready_at' => now(),
+        'delivered_at' => now(),
+    ]);
+
+    expect($this->service->forUser($this->designer->id)->onTimeRate)->toBe(1.0);
+});
+
+it('counts an order within the grace window as on time', function () {
+    config()->set('designer_stats.on_time.min_orders_for_rate', 1);
+    config()->set('designer_stats.on_time.grace_hours', 48);
+
+    // 24h late -> inside the 48h grace -> on time.
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Ready->value,
+        'deadline' => now()->subDays(3),
+        'ready_at' => now()->subDays(3)->addHours(24),
+    ]);
+
+    expect($this->service->forUser($this->designer->id)->onTimeRate)->toBe(1.0);
+});
+
+it('averages turnaround in days from creation to ready_at over finished orders', function () {
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Ready->value,
+        'created_at' => now()->subDays(10),
+        'ready_at' => now()->subDays(6), // 4 days
+        'deadline' => now()->subDays(5),
+    ]);
+    Order::factory()->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'created_at' => now()->subDays(20),
+        'ready_at' => now()->subDays(14), // 6 days
+        'deadline' => now()->subDays(13),
+        'delivered_at' => now()->subDays(13),
+    ]);
+
+    expect($this->service->forUser($this->designer->id)->avgTurnaroundDays)->toBe(5.0);
+});
+
+it('flags a designer with genuinely poor on-time over a meaningful sample', function () {
+    config()->set('designer_stats.performance_flag.min_orders', 10);
+    config()->set('designer_stats.performance_flag.on_time_threshold', 0.60);
+
+    // 10 orders, only 4 on time (40%) -> below 60% over the 10-order bar.
+    Order::factory()->count(4)->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'deadline' => now()->subDays(5),
+        'ready_at' => now()->subDays(6),
+        'delivered_at' => now()->subDays(5),
+    ]);
+    Order::factory()->count(6)->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'deadline' => now()->subDays(10),
+        'ready_at' => now(),
+        'delivered_at' => now(),
+    ]);
+
+    expect($this->service->performanceFlagReason($this->designer->id))
+        ->toContain('below 60% threshold');
+});
+
+it('does not flag a poor rate on a thin sample', function () {
+    config()->set('designer_stats.performance_flag.min_orders', 10);
+
+    // Only 3 finished orders, all late: too few to flag.
+    Order::factory()->count(3)->create([
+        'designer_id' => $this->designer->id,
+        'client_id' => $this->client->id,
+        'status' => OrderStatus::Delivered->value,
+        'deadline' => now()->subDays(10),
+        'ready_at' => now(),
+        'delivered_at' => now(),
+    ]);
+
+    expect($this->service->performanceFlagReason($this->designer->id))->toBeNull();
 });

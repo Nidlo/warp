@@ -23,7 +23,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-ORDER-01..06 — Order monitor surface. Read-only-first list with
+ * AD-NIDLO-ORDER-01..06 - Order monitor surface. Read-only-first list with
  * detail page, OrderUpdate timeline (RelationManager), and two break-glass
  * actions on the detail page (super-admin only): emergency status edit
  * (bypasses OrderService::transition() state-machine for stuck orders) and
@@ -61,12 +61,12 @@ class OrderResource extends Resource
                     ->searchable(),
                 TextColumn::make('client_display_name')
                     ->label('Client')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(['client_name'])
                     ->toggleable(),
                 TextColumn::make('designer.designerProfile.display_name')
                     ->label('Designer')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(),
                 TextColumn::make('status')
                     ->badge()
@@ -89,13 +89,17 @@ class OrderResource extends Resource
                 TextColumn::make('deadline')
                     ->label('ETA')
                     ->date()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->sortable()
                     ->toggleable(),
                 TextColumn::make('created_at')
                     ->label('Created')
                     ->since()
                     ->sortable(),
+                TextColumn::make('time_in_system')
+                    ->label('In system')
+                    ->state(fn (Order $record): string => $record->timeInSystemLabel())
+                    ->toggleable(),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -152,7 +156,7 @@ class OrderResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Order')
-                    ->description('PII visible — every action on this page is audit-logged.')
+                    ->description('PII visible - every action on this page is audit-logged.')
                     ->schema([
                         TextEntry::make('id')->label('Order ID')->copyable(),
                         TextEntry::make('status')
@@ -172,26 +176,30 @@ class OrderResource extends Resource
                             ->badge()
                             ->color(fn ($state): string => $state ? 'warning' : 'gray')
                             ->formatStateUsing(fn ($state): string => $state ? 'Rush order' : 'Standard'),
-                        TextEntry::make('deadline')->label('ETA')->date()->placeholder('—'),
-                        TextEntry::make('deadline_start')->label('Work-start')->date()->placeholder('—'),
-                        TextEntry::make('delivered_at')->dateTime()->placeholder('—'),
-                        TextEntry::make('cancelled_at')->dateTime()->placeholder('—'),
-                        TextEntry::make('cancel_reason')->placeholder('—')->columnSpanFull(),
-                        TextEntry::make('notes')->placeholder('—')->columnSpanFull(),
+                        TextEntry::make('deadline')->label('ETA')->date()->placeholder('-'),
+                        TextEntry::make('deadline_start')->label('Work-start')->date()->placeholder('-'),
+                        TextEntry::make('time_in_system')
+                            ->label('Time in system')
+                            ->state(fn (Order $record): string => $record->timeInSystemLabel()),
+                        TextEntry::make('ready_at')->label('Marked ready')->dateTime()->placeholder('-'),
+                        TextEntry::make('delivered_at')->dateTime()->placeholder('-'),
+                        TextEntry::make('cancelled_at')->dateTime()->placeholder('-'),
+                        TextEntry::make('cancel_reason')->placeholder('-')->columnSpanFull(),
+                        TextEntry::make('notes')->placeholder('-')->columnSpanFull(),
                     ])->columns(3),
 
                 Section::make('Parties')
                     ->schema([
-                        TextEntry::make('client.full_name')->label('Client')->placeholder('—'),
-                        TextEntry::make('client.phone')->label('Client phone')->copyable()->placeholder('—'),
-                        TextEntry::make('client_name')->label('Walk-in name')->placeholder('—'),
-                        TextEntry::make('client_phone')->label('Walk-in phone')->placeholder('—'),
-                        TextEntry::make('designer.designerProfile.display_name')->label('Designer')->placeholder('—'),
-                        TextEntry::make('designer.phone')->label('Designer phone')->copyable()->placeholder('—'),
+                        TextEntry::make('client.full_name')->label('Client')->placeholder('-'),
+                        TextEntry::make('client.phone')->label('Client phone')->copyable()->placeholder('-'),
+                        TextEntry::make('client_name')->label('Walk-in name')->placeholder('-'),
+                        TextEntry::make('client_phone')->label('Walk-in phone')->placeholder('-'),
+                        TextEntry::make('designer.designerProfile.display_name')->label('Designer')->placeholder('-'),
+                        TextEntry::make('designer.phone')->label('Designer phone')->copyable()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Measurements snapshot')
-                    ->description('Read-only — measurements are captured at order time and do not update if the user later edits their saved profile.')
+                    ->description('Read-only - measurements are captured at order time and do not update if the user later edits their saved profile.')
                     ->schema([
                         TextEntry::make('measurements_json')
                             ->label('Measurements')

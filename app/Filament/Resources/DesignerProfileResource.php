@@ -26,14 +26,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 /**
- * AD-NIDLO-DESIGNER-01..08 — Designer-side moderation surface. Mirrors the
+ * AD-NIDLO-DESIGNER-01..08 - Designer-side moderation surface. Mirrors the
  * UserResource pattern but adds: portfolio moderation actions (Hide /
  * Force-delete by JSONB index, since portfolio_images is an array column not
  * a HasMany), pricing-typo correction (the "GHS vs pesewas" scenario from
  * ROADMAP_ADMIN), and a hard-delete cascade that cancels every active order
  * via OrderService::cancelOrder before soft-deleting the DesignerProfile.
  * The user account itself is preserved per CLAUDE.md decision #9 (capability
- * model — they keep client capability).
+ * model - they keep client capability).
  */
 class DesignerProfileResource extends Resource
 {
@@ -74,14 +74,14 @@ class DesignerProfileResource extends Resource
                             ->numeric()
                             ->minValue(0)
                             ->helperText(fn ($state): string => $state === null
-                                ? '—'
+                                ? '-'
                                 : 'Preview: GHS '.number_format(((int) $state) / 100, 2)),
                         TextInput::make('pricing_max')
                             ->label('Pricing max (pesewas)')
                             ->numeric()
                             ->minValue(0)
                             ->helperText(fn ($state): string => $state === null
-                                ? '—'
+                                ? '-'
                                 : 'Preview: GHS '.number_format(((int) $state) / 100, 2)),
                     ])->columns(2),
             ]);
@@ -93,17 +93,17 @@ class DesignerProfileResource extends Resource
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('display_name')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(),
                 TextColumn::make('slug')
                     ->copyable()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->limit(20)
                     ->toggleable(),
                 TextColumn::make('user.full_name')
                     ->label('Account')
                     ->searchable(['users.first_name', 'users.last_name'])
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('user.country_code')
                     ->label('Country')
                     ->badge()
@@ -118,7 +118,7 @@ class DesignerProfileResource extends Resource
                     ->toggleable(),
                 TextColumn::make('years_of_experience')
                     ->label('Yrs')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(isToggledHiddenByDefault: true),
                 IconColumn::make('is_accepting_orders')
                     ->label('Accepting')
@@ -129,7 +129,7 @@ class DesignerProfileResource extends Resource
                     ->toggleable(),
                 TextColumn::make('rating_avg')
                     ->label('Rating')
-                    ->formatStateUsing(fn ($state): string => $state > 0 ? number_format((float) $state, 2).'★' : '—')
+                    ->formatStateUsing(fn ($state): string => $state > 0 ? number_format((float) $state, 2).'★' : '-')
                     ->sortable(),
                 TextColumn::make('total_reviews')
                     ->label('Reviews')
@@ -139,6 +139,15 @@ class DesignerProfileResource extends Resource
                     ->label('Views')
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable(),
+                IconColumn::make('performance_flagged_at')
+                    ->label('Flagged')
+                    ->boolean()
+                    ->trueIcon('heroicon-o-flag')
+                    ->trueColor('danger')
+                    ->falseIcon('heroicon-o-check-circle')
+                    ->falseColor('gray')
+                    ->tooltip(fn (DesignerProfile $record): ?string => $record->performance_flag_reason)
+                    ->sortable(),
                 TextColumn::make('created_at')
                     ->label('Joined')
                     ->since()
@@ -146,6 +155,15 @@ class DesignerProfileResource extends Resource
             ])
             ->filters([
                 TernaryFilter::make('is_accepting_orders')->label('Accepting orders'),
+                TernaryFilter::make('performance_flagged')
+                    ->label('Performance flag')
+                    ->placeholder('All')
+                    ->trueLabel('Flagged for review')
+                    ->falseLabel('In good standing')
+                    ->queries(
+                        true: fn (Builder $q) => $q->whereNotNull('performance_flagged_at'),
+                        false: fn (Builder $q) => $q->whereNull('performance_flagged_at'),
+                    ),
                 TernaryFilter::make('user.is_verified')
                     ->label('Verified user')
                     ->queries(
@@ -184,9 +202,9 @@ class DesignerProfileResource extends Resource
             ->schema([
                 Section::make('Profile')
                     ->schema([
-                        TextEntry::make('display_name')->placeholder('—'),
-                        TextEntry::make('slug')->copyable()->placeholder('—'),
-                        TextEntry::make('user.full_name')->label('Account')->placeholder('—'),
+                        TextEntry::make('display_name')->placeholder('-'),
+                        TextEntry::make('slug')->copyable()->placeholder('-'),
+                        TextEntry::make('user.full_name')->label('Account')->placeholder('-'),
                         TextEntry::make('user.country_code')->badge()->label('Country'),
                         TextEntry::make('user.is_verified')
                             ->label('Verification')
@@ -197,18 +215,18 @@ class DesignerProfileResource extends Resource
                             ->badge()
                             ->color(fn ($state): string => $state ? 'success' : 'warning')
                             ->formatStateUsing(fn ($state): string => $state ? 'Accepting' : 'Paused'),
-                        TextEntry::make('bio')->columnSpanFull()->placeholder('—'),
+                        TextEntry::make('bio')->columnSpanFull()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Pricing + experience')
                     ->schema([
                         TextEntry::make('pricing_min')
                             ->label('Pricing min')
-                            ->formatStateUsing(fn (?int $state): string => $state === null ? '—' : 'GHS '.number_format($state / 100, 2)),
+                            ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : 'GHS '.number_format($state / 100, 2)),
                         TextEntry::make('pricing_max')
                             ->label('Pricing max')
-                            ->formatStateUsing(fn (?int $state): string => $state === null ? '—' : 'GHS '.number_format($state / 100, 2)),
-                        TextEntry::make('years_of_experience')->placeholder('—'),
+                            ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : 'GHS '.number_format($state / 100, 2)),
+                        TextEntry::make('years_of_experience')->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Specializations')
@@ -220,14 +238,52 @@ class DesignerProfileResource extends Resource
                     ]),
 
                 Section::make('Stats')
+                    ->description('Live figures computed from order + review data. On-time is the grace-adjusted, cold-start-forgiving rate clients see; the performance flag below is judged on the raw rate.')
                     ->schema([
-                        TextEntry::make('rating_avg')->label('Rating')->formatStateUsing(fn ($state): string => number_format((float) $state, 2).' ★'),
-                        TextEntry::make('total_reviews')->label('Reviews'),
-                        TextEntry::make('orders_completed'),
-                        TextEntry::make('on_time_rate')->label('On-time %')->formatStateUsing(fn ($state): string => number_format((float) $state, 1).'%'),
+                        TextEntry::make('rating_avg')
+                            ->label('Rating')
+                            ->state(fn (DesignerProfile $record): string => $record->computeRatingAvg() > 0 ? number_format($record->computeRatingAvg(), 2).' ★' : '-'),
+                        TextEntry::make('total_reviews')
+                            ->label('Reviews')
+                            ->state(fn (DesignerProfile $record): int => $record->computeTotalReviews()),
+                        TextEntry::make('orders_completed')
+                            ->label('Completed')
+                            ->state(fn (DesignerProfile $record): int => $record->computeOrdersCompleted()),
+                        TextEntry::make('active_orders')
+                            ->label('In progress')
+                            ->state(fn (DesignerProfile $record): int => $record->computeActiveOrders()),
+                        TextEntry::make('on_time_rate')
+                            ->label('On-time %')
+                            ->state(fn (DesignerProfile $record): string => number_format($record->computeOnTimeRate() * 100, 1).'%'),
+                        TextEntry::make('avg_turnaround')
+                            ->label('Avg turnaround')
+                            ->state(fn (DesignerProfile $record): string => $record->computeAvgTurnaroundDays() === null
+                                ? '-'
+                                : number_format($record->computeAvgTurnaroundDays(), 1).' days'),
                         TextEntry::make('profile_views_count')->label('Views (all time)'),
                         TextEntry::make('profile_views_this_week')->label('Views (this week)'),
                         TextEntry::make('profile_completeness')->label('Profile completeness')->formatStateUsing(fn ($state): string => $state.'%'),
+                    ])->columns(4),
+
+                Section::make('Performance review')
+                    ->description('Internal only, never shown to clients. Raised automatically when on-time delivery is genuinely poor over a meaningful sample, so the designer network can be audited.')
+                    ->schema([
+                        TextEntry::make('performance_flagged_at')
+                            ->label('Status')
+                            ->badge()
+                            ->color(fn (DesignerProfile $record): string => $record->isPerformanceFlagged() ? 'danger' : 'success')
+                            ->state(fn (DesignerProfile $record): string => $record->isPerformanceFlagged() ? 'Flagged for review' : 'In good standing'),
+                        TextEntry::make('performance_flag_reason')
+                            ->label('Reason')
+                            ->placeholder('-')
+                            ->columnSpan(2),
+                        TextEntry::make('performance_flagged_since')
+                            ->label('Flagged since')
+                            ->state(function (DesignerProfile $record): string {
+                                $at = $record->performance_flagged_at;
+
+                                return $at instanceof \Illuminate\Support\Carbon ? $at->diffForHumans() : '-';
+                            }),
                     ])->columns(4),
 
                 Section::make('Portfolio')
@@ -238,7 +294,7 @@ class DesignerProfileResource extends Resource
                             ->columnSpanFull()
                             ->schema([
                                 ImageEntry::make('url')->label('')->square()->size(160),
-                                TextEntry::make('caption')->label('Caption')->placeholder('—'),
+                                TextEntry::make('caption')->label('Caption')->placeholder('-'),
                                 TextEntry::make('order')->label('Order'),
                                 TextEntry::make('is_hidden')
                                     ->label('Hidden')
@@ -253,13 +309,13 @@ class DesignerProfileResource extends Resource
     private static function formatPriceRange(DesignerProfile $record): string
     {
         if ($record->pricing_min === null && $record->pricing_max === null) {
-            return '—';
+            return '-';
         }
 
-        $min = $record->pricing_min !== null ? 'GHS '.number_format($record->pricing_min / 100, 2) : '—';
-        $max = $record->pricing_max !== null ? 'GHS '.number_format($record->pricing_max / 100, 2) : '—';
+        $min = $record->pricing_min !== null ? 'GHS '.number_format($record->pricing_min / 100, 2) : '-';
+        $max = $record->pricing_max !== null ? 'GHS '.number_format($record->pricing_max / 100, 2) : '-';
 
-        return $min.' – '.$max;
+        return $min.' - '.$max;
     }
 
     /**
