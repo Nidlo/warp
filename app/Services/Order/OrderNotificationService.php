@@ -206,6 +206,135 @@ class OrderNotificationService
         }
     }
 
+    /**
+     * Notify the OTHER party that a new price has been proposed on the
+     * order. Reuses OrderStatusChanged as the notification type because
+     * the proposal is effectively a state change on the agreed amount
+     * and routes through the same recipient's per-type prefs.
+     *
+     * Designer-initiated proposals notify the linked client; client
+     * proposals notify the designer. Walk-in clients (no client_id)
+     * fall back to SMS so a designer's price bump on a parked order
+     * still reaches them.
+     *
+     * Dispatch failures are logged and swallowed so the proposal
+     * mutation succeeds even when the notification stack is down (S-13).
+     */
+    public function notifyPriceProposed(
+        Order $order,
+        User $proposer,
+        int $amountPesewas,
+    ): void {
+        $order->loadMissing(['designer', 'client']);
+        /** @var User|null $designer */
+        $designer = $order->designer;
+        /** @var User|null $client */
+        $client = $order->client;
+        $isDesignerProposal = $order->designer_id === $proposer->id;
+        $amountGhs = number_format($amountPesewas / 100, 2);
+
+        if ($isDesignerProposal) {
+            $designerName = ($designer !== null ? trim(($designer->first_name ?? '').' '.($designer->last_name ?? '')) : '') ?: 'Your designer';
+            if ($client !== null) {
+                try {
+                    $this->notifications->send(
+                        user: $client,
+                        type: NotificationType::OrderStatusChanged,
+                        title: 'New price proposed',
+                        body: "{$designerName} proposed GHS {$amountGhs} for this order.",
+                        data: ['order_id' => $order->id, 'amount_pesewas' => $amountPesewas],
+                        actionUrl: "/orders/{$order->id}",
+                    );
+                } catch (\Throwable $e) {
+                    Log::warning('Failed to dispatch price-proposed notification', [
+                        'order_id' => $order->id,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
+            if ($this->shouldNotify($order)) {
+                $message = "Nidlo: {$designerName} proposed a new price of GHS {$amountGhs} for your order.";
+                $this->send($order, $message);
+            }
+
+            return;
+        }
+
+        // Client-initiated proposal: notify the designer.
+        $clientFullName = $client !== null
+            ? trim(($client->first_name ?? '').' '.($client->last_name ?? ''))
+            : '';
+        $clientName = $order->client_name ?: ($clientFullName ?: 'A client');
+        if ($designer !== null) {
+            try {
+                $this->notifications->send(
+                    user: $designer,
+                    type: NotificationType::OrderStatusChanged,
+                    title: 'Client proposed a new price',
+                    body: "{$clientName} proposed GHS {$amountGhs} for this order.",
+                    data: ['order_id' => $order->id, 'amount_pesewas' => $amountPesewas],
+                    actionUrl: "/orders/{$order->id}",
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Failed to dispatch price-proposed notification', [
+                    'order_id' => $order->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Notify the proposer that their counter-party accepted the new
+     * price. Only the linked-user path; walk-in SMS is skipped because
+     * the proposer initiated the request and already knows what they
+     * asked for.
+     */
+    public function notifyPriceAccepted(
+        Order $order,
+        User $acceptor,
+        int $confirmedPricePesewas,
+    ): void {
+        $order->loadMissing(['designer', 'client']);
+        /** @var User|null $designer */
+        $designer = $order->designer;
+        /** @var User|null $client */
+        $client = $order->client;
+        $isDesignerAccepting = $order->designer_id === $acceptor->id;
+        $proposer = $isDesignerAccepting ? $client : $designer;
+        if ($proposer === null) {
+            return;
+        }
+
+        $amountGhs = number_format($confirmedPricePesewas / 100, 2);
+        $acceptorClientFullName = $client !== null
+            ? trim(($client->first_name ?? '').' '.($client->last_name ?? ''))
+            : '';
+        $acceptorDesignerFullName = $designer !== null
+            ? trim(($designer->first_name ?? '').' '.($designer->last_name ?? ''))
+            : '';
+        $acceptorName = $isDesignerAccepting
+            ? ($acceptorDesignerFullName ?: 'The designer')
+            : ($order->client_name ?: ($acceptorClientFullName ?: 'The client'));
+
+        try {
+            $this->notifications->send(
+                user: $proposer,
+                type: NotificationType::OrderStatusChanged,
+                title: 'New price accepted',
+                body: "{$acceptorName} accepted GHS {$amountGhs} as the agreed price.",
+                data: ['order_id' => $order->id, 'amount_pesewas' => $confirmedPricePesewas],
+                actionUrl: "/orders/{$order->id}",
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to dispatch price-accepted notification', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     private function shouldNotify(Order $order): bool
     {
         return $order->client_phone !== null && $order->client_phone !== '';
