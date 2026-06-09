@@ -118,7 +118,7 @@ it('allows mid-production renegotiation without changing the order status', func
         ->and($order->counter_price)->toBeNull();
 });
 
-it('rejects price proposals once the work is Ready or later', function () {
+it('allows a price proposal at Ready and keeps the status there on accept', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = Order::factory()->create([
@@ -130,8 +130,77 @@ it('rejects price proposals once the work is Ready or later', function () {
         'confirmed_price' => 40000,
     ]);
 
+    $service = app(OrderService::class);
+    $service->proposePrice($order, $designer, 50000, 'Last-minute additions.');
+    $service->acceptProposedPrice($order->refresh(), $client);
+
+    $order->refresh();
+    expect($order->confirmed_price)->toBe(50000)
+        ->and($order->status)->toBe(OrderStatus::Ready)
+        ->and($order->counter_price)->toBeNull();
+});
+
+it('rejects price proposals once the order reaches a terminal state', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Delivered,
+        'confirmed_price' => 40000,
+    ]);
+
     app(OrderService::class)->proposePrice($order, $designer, 50000);
-})->throws(Illuminate\Validation\ValidationException::class, "Price cannot be (re)negotiated while the order is 'ready'");
+})->throws(Illuminate\Validation\ValidationException::class, "Price cannot be (re)negotiated while the order is 'delivered'");
+
+it('drops an in-app notification on the counter-party when a price is proposed', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Cutting,
+        'confirmed_price' => 40000,
+    ]);
+
+    app(OrderService::class)->proposePrice($order, $designer, 48000);
+
+    $notification = $client->fresh()->notifications()->latest('created_at')->first();
+    expect($notification)->not->toBeNull()
+        ->and($notification->title)->toBe('New price proposed')
+        ->and($notification->data['order_id'] ?? null)->toBe($order->id)
+        ->and($notification->data['amount_pesewas'] ?? null)->toBe(48000)
+        ->and($notification->action_url)->toBe("/orders/{$order->id}");
+});
+
+it('drops an in-app notification on the proposer when the counter-party accepts', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Cutting,
+        'confirmed_price' => 40000,
+    ]);
+
+    $service = app(OrderService::class);
+    $service->proposePrice($order, $designer, 48000);
+    $service->acceptProposedPrice($order->refresh(), $client);
+
+    $notification = $designer->fresh()->notifications()
+        ->where('title', 'New price accepted')
+        ->latest('created_at')
+        ->first();
+    expect($notification)->not->toBeNull()
+        ->and($notification->data['amount_pesewas'] ?? null)->toBe(48000)
+        ->and($notification->action_url)->toBe("/orders/{$order->id}");
+});
 
 it('rejects a non-participant proposing or accepting', function () {
     $client = User::factory()->client()->create();
