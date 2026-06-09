@@ -196,7 +196,7 @@ class OrderService
             ]);
         }
 
-        return DB::transaction(function () use ($order, $actor, $amount, $message) {
+        $updated = DB::transaction(function () use ($order, $actor, $amount, $message) {
             $order->update([
                 'counter_price' => $amount,
                 'counter_message' => $message,
@@ -215,6 +215,10 @@ class OrderService
 
             return $order->refresh();
         });
+
+        $this->notifications->notifyPriceProposed($updated, $actor, $amount);
+
+        return $updated;
     }
 
     /**
@@ -249,7 +253,7 @@ class OrderService
             ]);
         }
 
-        return DB::transaction(function () use ($order, $actor) {
+        $result = DB::transaction(function () use ($order, $actor) {
             $acceptedAmount = (int) $order->counter_price;
 
             $order->update([
@@ -261,12 +265,15 @@ class OrderService
             ]);
 
             if ($order->status === OrderStatus::Pending) {
-                return $this->transition(
-                    $order,
-                    OrderStatus::Confirmed,
-                    $actor,
-                    "Price agreed at {$acceptedAmount} pesewas.",
-                );
+                return [
+                    'amount' => $acceptedAmount,
+                    'order' => $this->transition(
+                        $order,
+                        OrderStatus::Confirmed,
+                        $actor,
+                        "Price agreed at {$acceptedAmount} pesewas.",
+                    ),
+                ];
             }
 
             // Mid-flight renegotiation - status stays where it is; record
@@ -279,8 +286,16 @@ class OrderService
                 'updated_by' => $actor->id,
             ]);
 
-            return $order->refresh();
+            return ['amount' => $acceptedAmount, 'order' => $order->refresh()];
         });
+
+        $this->notifications->notifyPriceAccepted(
+            $result['order'],
+            $actor,
+            $result['amount'],
+        );
+
+        return $result['order'];
     }
 
     /**
@@ -673,6 +688,16 @@ class OrderService
      * also excluded - either the order is on hold (renegotiate via the
      * draft) or it's terminal.
      */
+    /**
+     * Statuses at which either party can propose a (new) price. Includes
+     * Ready so a designer who finished the garment can still raise the
+     * agreed amount when the client adds last-minute changes before
+     * confirming delivery; only the genuinely terminal states (Delivered,
+     * Cancelled, Declined) lock the price for good. Paused is excluded
+     * on purpose: a paused order is waiting on payment, not on
+     * renegotiation, and re-opening the price there muddies the resume
+     * flow.
+     */
     private const PROPOSABLE_STATUSES = [
         OrderStatus::Pending,
         OrderStatus::Confirmed,
@@ -680,6 +705,7 @@ class OrderService
         OrderStatus::Cutting,
         OrderStatus::Sewing,
         OrderStatus::Finishing,
+        OrderStatus::Ready,
     ];
 
     /**
