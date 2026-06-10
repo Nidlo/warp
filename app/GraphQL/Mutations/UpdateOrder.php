@@ -53,31 +53,14 @@ final readonly class UpdateOrder
             ]);
         }
 
-        // Direct confirmed_price edits are no longer accepted - mutual
-        // consent is required, so the change must go through the
-        // proposeOrderPrice / acceptProposedPrice flow. Pre-confirmation
-        // budget edits (budgetMin / budgetMax) stay open for the
-        // designer because those are still a proposal range, not the
-        // agreed amount.
-        if (array_key_exists('confirmedPrice', $input)) {
+        if (array_key_exists('confirmedPrice', $input) && $isClient && ! $isDesigner) {
             throw ValidationException::withMessages([
                 'confirmedPrice' => [
-                    'Use proposeOrderPrice + acceptProposedPrice to change the agreed price.',
-                ],
-            ]);
-        }
-        $budgetTouched = array_key_exists('budgetMin', $input)
-            || array_key_exists('budgetMax', $input);
-        if ($budgetTouched && $order->confirmed_price !== null) {
-            throw ValidationException::withMessages([
-                'budgetMin' => [
-                    'Budget range is locked once the order is confirmed. '
-                    .'Use the price proposal flow to change the agreed amount.',
+                    'Only the designer can set the agreed price. Use proposeOrderPrice to suggest a change.',
                 ],
             ]);
         }
 
-        // Client can only edit notes
         if ($isClient && ! $isDesigner) {
             $allowedForClient = ['orderId', 'notes'];
             $extraFields = array_diff(array_keys($input), $allowedForClient);
@@ -151,6 +134,27 @@ final readonly class UpdateOrder
             $order->budget_max = $input['budgetMax'];
             if (! in_array('Budget updated', $changes, true)) {
                 $changes[] = 'Budget updated';
+            }
+        }
+
+        $confirmedPriceChanged = false;
+        $newConfirmedPricePesewas = null;
+        if (array_key_exists('confirmedPrice', $input) && $isDesigner) {
+            $newConfirmedPricePesewas = $input['confirmedPrice'] === null
+                ? null
+                : (int) $input['confirmedPrice'];
+            if ($newConfirmedPricePesewas !== null && $newConfirmedPricePesewas <= 0) {
+                throw ValidationException::withMessages([
+                    'confirmedPrice' => ['Agreed price must be greater than zero.'],
+                ]);
+            }
+
+            if ($newConfirmedPricePesewas !== $order->confirmed_price) {
+                $order->confirmed_price = $newConfirmedPricePesewas;
+                $changes[] = $newConfirmedPricePesewas === null
+                    ? 'Agreed price cleared'
+                    : 'Agreed price set to GHS '.number_format($newConfirmedPricePesewas / 100, 2);
+                $confirmedPriceChanged = true;
             }
         }
 
@@ -253,6 +257,14 @@ final readonly class UpdateOrder
 
         // Notify the other party
         $this->notifications->notifyOrderEdited($order, $changes, $user);
+
+        if ($confirmedPriceChanged && $newConfirmedPricePesewas !== null) {
+            $this->notifications->notifyConfirmedPriceUpdated(
+                $order,
+                $user,
+                $newConfirmedPricePesewas,
+            );
+        }
 
         return $order->fresh();
     }

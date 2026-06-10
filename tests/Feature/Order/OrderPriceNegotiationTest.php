@@ -155,7 +155,7 @@ it('rejects price proposals once the order reaches a terminal state', function (
     app(OrderService::class)->proposePrice($order, $designer, 50000);
 })->throws(Illuminate\Validation\ValidationException::class, "Price cannot be (re)negotiated while the order is 'delivered'");
 
-it('drops an in-app notification on the counter-party when a price is proposed', function () {
+it('notifies the designer when a client proposes a new price', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = Order::factory()->create([
@@ -167,17 +167,17 @@ it('drops an in-app notification on the counter-party when a price is proposed',
         'confirmed_price' => 40000,
     ]);
 
-    app(OrderService::class)->proposePrice($order, $designer, 48000);
+    app(OrderService::class)->proposePrice($order, $client, 48000);
 
-    $notification = $client->fresh()->notifications()->latest('created_at')->first();
+    $notification = $designer->fresh()->notifications()->latest('created_at')->first();
     expect($notification)->not->toBeNull()
-        ->and($notification->title)->toBe('New price proposed')
+        ->and($notification->title)->toBe('Client proposed a new price')
         ->and($notification->data['order_id'] ?? null)->toBe($order->id)
         ->and($notification->data['amount_pesewas'] ?? null)->toBe(48000)
         ->and($notification->action_url)->toBe("/orders/{$order->id}");
 });
 
-it('drops an in-app notification on the proposer when the counter-party accepts', function () {
+it('notifies the client when the designer accepts their counter', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = Order::factory()->create([
@@ -190,16 +190,40 @@ it('drops an in-app notification on the proposer when the counter-party accepts'
     ]);
 
     $service = app(OrderService::class);
-    $service->proposePrice($order, $designer, 48000);
-    $service->acceptProposedPrice($order->refresh(), $client);
+    $service->proposePrice($order, $client, 48000);
+    $service->acceptProposedPrice($order->refresh(), $designer);
 
-    $notification = $designer->fresh()->notifications()
+    $notification = $client->fresh()->notifications()
         ->where('title', 'New price accepted')
         ->latest('created_at')
         ->first();
     expect($notification)->not->toBeNull()
         ->and($notification->data['amount_pesewas'] ?? null)->toBe(48000)
         ->and($notification->action_url)->toBe("/orders/{$order->id}");
+});
+
+it('writes timeline audit notes in GHS, not raw pesewas', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Cutting,
+        'confirmed_price' => 40000,
+    ]);
+
+    $service = app(OrderService::class);
+    $service->proposePrice($order, $client, 48000);
+    $proposedNote = $order->fresh()->updates()->latest('id')->first()->notes;
+    expect($proposedNote)->toContain('GHS 480.00')
+        ->and($proposedNote)->not->toContain('48000 pesewas');
+
+    $service->acceptProposedPrice($order->refresh(), $designer);
+    $acceptedNote = $order->fresh()->updates()->latest('id')->first()->notes;
+    expect($acceptedNote)->toContain('GHS 480.00')
+        ->and($acceptedNote)->not->toContain('48000 pesewas');
 });
 
 it('rejects a non-participant proposing or accepting', function () {
@@ -257,7 +281,79 @@ it('exposes the new proposeOrderPrice + acceptProposedPrice mutations over Graph
         ->and($acceptResp->json('data.acceptProposedPrice.confirmedPrice'))->toBe(25000);
 });
 
-it('rejects direct confirmedPrice edits via updateOrder', function () {
+it('lets the designer set confirmed_price directly via updateOrder at any non-terminal status', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Cutting,
+        'confirmed_price' => 40000,
+    ]);
+
+    $response = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderInput!) {
+                updateOrder(input: $input) { id confirmedPrice }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'confirmedPrice' => 52500],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.updateOrder.confirmedPrice'))->toBe(52500);
+    expect($order->fresh()->confirmed_price)->toBe(52500);
+
+    // Audit trail records the change in GHS, not raw pesewas.
+    $latest = $order->fresh()->updates()->latest('id')->first();
+    expect($latest->notes)->toContain('GHS 525.00');
+
+    // Client gets a heads-up notification.
+    $notif = $client->fresh()->notifications()
+        ->where('title', 'Agreed price updated')
+        ->latest('created_at')
+        ->first();
+    expect($notif)->not->toBeNull()
+        ->and($notif->data['amount_pesewas'] ?? null)->toBe(52500);
+});
+
+it('lets the designer widen the budget range after the order is confirmed', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Sewing,
+        'confirmed_price' => 40000,
+    ]);
+
+    $response = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderInput!) {
+                updateOrder(input: $input) { id budgetMin budgetMax }
+            }
+        ',
+        'variables' => [
+            'input' => [
+                'orderId' => $order->id,
+                'budgetMin' => 20000,
+                'budgetMax' => 80000,
+            ],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.updateOrder.budgetMin'))->toBe(20000)
+        ->and($response->json('data.updateOrder.budgetMax'))->toBe(80000);
+});
+
+it('refuses confirmedPrice edits from the client', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = Order::factory()->create([
@@ -269,6 +365,34 @@ it('rejects direct confirmedPrice edits via updateOrder', function () {
         'confirmed_price' => 40000,
     ]);
 
+    $response = test()->actingAs($client, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderInput!) {
+                updateOrder(input: $input) { id confirmedPrice }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'confirmedPrice' => 30000],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors'))->not->toBeNull();
+    expect($order->fresh()->confirmed_price)->toBe(40000);
+});
+
+it('rejects confirmedPrice edits at terminal statuses', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'budget_min' => 15000,
+        'budget_max' => 50000,
+        'status' => OrderStatus::Delivered,
+        'confirmed_price' => 40000,
+    ]);
+
     $response = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
         'query' => '
             mutation ($input: UpdateOrderInput!) {
@@ -276,12 +400,12 @@ it('rejects direct confirmedPrice edits via updateOrder', function () {
             }
         ',
         'variables' => [
-            'input' => ['orderId' => $order->id, 'confirmedPrice' => 99999],
+            'input' => ['orderId' => $order->id, 'confirmedPrice' => 60000],
         ],
     ]);
 
-    // The field is removed from the input type now, so GraphQL itself
-    // rejects the variable before the resolver runs.
     $response->assertOk();
-    expect($response->json('errors'))->not->toBeNull();
+    expect($response->json('errors.0.extensions.validation.orderId.0'))
+        ->toContain('Cannot edit');
+    expect($order->fresh()->confirmed_price)->toBe(40000);
 });
