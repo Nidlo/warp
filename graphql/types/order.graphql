@@ -330,6 +330,8 @@ input UpdateOrderInput {
     garmentType: String
     budgetMin: Int
     budgetMax: Int
+    "Designer-only direct write to the agreed price (in pesewas). Rejected for clients; clients send proposeOrderPrice instead. Setting to null clears the agreed price back to the budget range."
+    confirmedPrice: Int
     deadline: String
     deadlineStart: String
     notes: String

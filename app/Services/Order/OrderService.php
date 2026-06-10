@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Order;
 
 use App\Enums\BlueprintDraftStatus;
+use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
@@ -93,7 +94,10 @@ class OrderService
             $depositPaid = $order->payments()
                 ->where('type', PaymentType::Deposit)
                 ->where('status', PaymentStatus::Success)
-                ->exists();
+                ->exists()
+                || $order->externalPayments()
+                    ->where('status', ExternalPaymentStatus::Confirmed)
+                    ->exists();
 
             if (! $depositPaid && ! $acceptUnpaidDeposit) {
                 throw new Error(
@@ -209,7 +213,7 @@ class OrderService
             $order->updates()->create([
                 'from_status' => $order->status,
                 'to_status' => $order->status,
-                'notes' => $message ?? "Price proposed: {$amount} pesewas.",
+                'notes' => $message ?? 'Price proposed: GHS '.number_format($amount / 100, 2).'.',
                 'updated_by' => $actor->id,
             ]);
 
@@ -271,7 +275,7 @@ class OrderService
                         $order,
                         OrderStatus::Confirmed,
                         $actor,
-                        "Price agreed at {$acceptedAmount} pesewas.",
+                        'Price agreed at GHS '.number_format($acceptedAmount / 100, 2).'.',
                     ),
                 ];
             }
@@ -282,7 +286,7 @@ class OrderService
             $order->updates()->create([
                 'from_status' => $order->status,
                 'to_status' => $order->status,
-                'notes' => "Price renegotiated to {$acceptedAmount} pesewas.",
+                'notes' => 'Price renegotiated to GHS '.number_format($acceptedAmount / 100, 2).'.',
                 'updated_by' => $actor->id,
             ]);
 

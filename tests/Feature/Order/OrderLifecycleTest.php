@@ -381,6 +381,74 @@ it('creates order update records on each transition', function () {
     expect($order->updates->first()->to_status->value)->toBe('confirmed');
 });
 
+it('accepts a recorded offline payment as the deposit when advancing to fabric_ready', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
+
+    $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: RespondToOrderInput!) {
+                respondToOrder(input: $input) { id }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'action' => 'accept', 'acceptedPrice' => 50000],
+        ],
+    ])->assertOk();
+
+    \App\Models\ExternalPayment::factory()->confirmed()->create([
+        'order_id' => $order->id,
+        'amount' => 15000,
+        'recorded_by' => $designer->id,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderStatusInput!) {
+                updateOrderStatus(input: $input) { id status }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'status' => 'fabric_ready'],
+        ],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($response->json('data.updateOrderStatus.status'))->toBe('fabric_ready');
+});
+
+it('still gates fabric_ready with DEPOSIT_NOT_PAID when neither online nor offline payment exists', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
+
+    $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: RespondToOrderInput!) {
+                respondToOrder(input: $input) { id }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'action' => 'accept', 'acceptedPrice' => 50000],
+        ],
+    ])->assertOk();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            mutation ($input: UpdateOrderStatusInput!) {
+                updateOrderStatus(input: $input) { id status }
+            }
+        ',
+        'variables' => [
+            'input' => ['orderId' => $order->id, 'status' => 'fabric_ready'],
+        ],
+    ]);
+
+    $response->assertOk();
+    expect($response->json('errors.0.extensions.code'))->toBe('DEPOSIT_NOT_PAID');
+});
+
 it('requires authentication for order mutations', function () {
     $order = createPendingOrder();
 
