@@ -449,7 +449,7 @@ it('allows client to edit only notes', function () use ($updateOrderMutation) {
         'confirmed_price' => 30000,
     ]);
 
-    // Client edits notes — should succeed
+    // Client edits notes: should succeed
     $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
         'query' => $updateOrderMutation,
         'variables' => [
@@ -463,7 +463,7 @@ it('allows client to edit only notes', function () use ($updateOrderMutation) {
     $response->assertOk();
     expect($response->json('data.updateOrder.notes'))->toBe('Client updated notes');
 
-    // Client tries to edit budget — should fail
+    // Client tries to edit budget: should fail
     $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
         'query' => $updateOrderMutation,
         'variables' => [
@@ -479,7 +479,7 @@ it('allows client to edit only notes', function () use ($updateOrderMutation) {
         ->and($response->json('data.updateOrder'))->toBeNull();
 });
 
-// BE-NIDLO-ORDER-09 — exhaustive client-authorization gap from 99_FINDINGS.
+// BE-NIDLO-ORDER-09: exhaustive client-authorization gap from 99_FINDINGS.
 // The "edit only notes" rule must hold across every mutation field a client
 // could try to slip through, not just budgetMin.
 dataset('clientForbiddenInputs', [
@@ -530,9 +530,9 @@ it('rejects every non-notes field a client tries to send (BE-ORDER-09)', functio
     expect($fresh->blueprint)->toEqual($beforeBlueprint);
 })->with('clientForbiddenInputs');
 
-// --- Pricing lock once order is confirmed (audit H-4) ---
+// --- Designer is authoritative on price + budget (post-confirmation editable) ---
 
-it('locks budget edits once an order has a confirmed_price', function () use ($updateOrderMutation) {
+it('lets the designer widen budget edits even after an order is confirmed', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
     $order = Order::factory()->create([
         'designer_id' => $designer->id,
@@ -554,11 +554,8 @@ it('locks budget edits once an order has a confirmed_price', function () use ($u
         ],
     ]);
 
-    $response->assertOk();
-    expect($response->json('errors'))->not->toBeEmpty();
-
-    $fresh = $order->fresh();
-    expect($fresh->budget_max)->toBe(60000);
+    $response->assertOk()->assertJsonMissingPath('errors');
+    expect($order->fresh()->budget_max)->toBe(90000);
 });
 
 it('still allows non-pricing edits on confirmed orders', function () use ($updateOrderMutation) {
