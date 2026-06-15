@@ -12,6 +12,8 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class UpdateOrderStatus
 {
+    private const MAX_PROGRESS_PHOTOS = 5;
+
     public function __construct(
         private OrderService $orderService,
         private MediaValidator $validator,
@@ -33,9 +35,14 @@ final readonly class UpdateOrderStatus
             ]);
         }
 
-        // Mime-sniff every status-update photo before handing them to the
-        // OrderService — same gate as standalone uploads.
-        foreach ($input['photos'] ?? [] as $i => $photo) {
+        $photos = $input['photos'] ?? [];
+        if (count($photos) > self::MAX_PROGRESS_PHOTOS) {
+            throw ValidationException::withMessages([
+                'photos' => ['You can attach up to '.self::MAX_PROGRESS_PHOTOS.' progress photos per update.'],
+            ]);
+        }
+
+        foreach ($photos as $i => $photo) {
             $this->validator->validateImage($photo, "photos.{$i}");
         }
 
