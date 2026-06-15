@@ -19,10 +19,10 @@ uses(RefreshDatabase::class);
 function createNotificationService(?SmsService $sms = null): NotificationService
 {
     $sms ??= Mockery::mock(SmsService::class)->shouldIgnoreMissing();
-    // BE-NIDLO-NOTIF-08 — NotificationService now takes a ResendMailer
+    // BE-NIDLO-NOTIF-08 - NotificationService now takes a ResendMailer
     // + NotificationEmailComposer too. Tests that don't care about the
     // email branch get a no-op mailer (real composer is fine; it just
-    // renders Blade — no external calls).
+    // renders Blade - no external calls).
     $mailer = Mockery::mock(ResendMailer::class)->shouldIgnoreMissing();
     $composer = app(NotificationEmailComposer::class);
 
@@ -100,7 +100,7 @@ it('sends SMS when user is dormant and SMS enabled', function () {
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldReceive('send')
         ->once()
-        ->with('+233200000001', Mockery::type('string'));
+        ->with('+233200000001', Mockery::type('string'), Mockery::type('string'), Mockery::type('string'));
 
     $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
     $service->send($user, NotificationType::PaymentReceived, 'Payment received', 'GHS 500 in.');
@@ -110,7 +110,7 @@ it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function (
     // Key Ghana use case: client without the app open / installed should
     // still get an SMS for the highest-stakes monetary events. The
     // dormancy gate (last_active_at > 30 min ago) is what triggers SMS
-    // — push alone won't reach a signed-out browser. Switched from
+    // - push alone won't reach a signed-out browser. Switched from
     // OrderStatusChanged to PaymentReceived after BE-NIDLO-NOTIF-09
     // pulled SMS out of the order-status default channel set (now
     // email + push) and reserved SMS for payments + payouts only.
@@ -127,7 +127,7 @@ it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function (
         ->once()
         ->with('+233241000900', Mockery::on(fn ($msg) => str_contains($msg, 'Nidlo:')
             && str_contains((string) $msg, 'Payment received')
-        ));
+        ), Mockery::type('string'), Mockery::type('string'));
 
     $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
     $service->send(

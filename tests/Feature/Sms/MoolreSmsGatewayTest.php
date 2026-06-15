@@ -25,7 +25,7 @@ it('posts the documented shape to /open/sms/send and returns true on status=1', 
         ], 200),
     ]);
 
-    expect(moolreGateway()->send('+233241234567', 'hello'))->toBeTrue();
+    expect(moolreGateway()->send('+233241234567', 'hello')->success)->toBeTrue();
 
     Http::assertSent(function ($request) {
         $body = $request->data();
@@ -52,7 +52,7 @@ it('returns false when Moolre returns status=0 (e.g. unapproved sender ID)', fun
         ], 400),
     ]);
 
-    expect(moolreGateway()->send('+233241234567', 'hi'))->toBeFalse();
+    expect(moolreGateway()->send('+233241234567', 'hi')->success)->toBeFalse();
 });
 
 it('returns false on HTTP 401 (bad VASKEY)', function () {
@@ -64,7 +64,7 @@ it('returns false on HTTP 401 (bad VASKEY)', function () {
         ], 401),
     ]);
 
-    expect(moolreGateway()->send('+233241234567', 'hi'))->toBeFalse();
+    expect(moolreGateway()->send('+233241234567', 'hi')->success)->toBeFalse();
 });
 
 it('returns false on transport exception', function () {
@@ -72,15 +72,15 @@ it('returns false on transport exception', function () {
         throw new \RuntimeException('network down');
     });
 
-    expect(moolreGateway()->send('+233241234567', 'hi'))->toBeFalse();
+    expect(moolreGateway()->send('+233241234567', 'hi')->success)->toBeFalse();
 });
 
 it('refuses to send when credentials are missing (no HTTP call)', function () {
     Http::fake();
     Http::preventStrayRequests();
 
-    expect(moolreGateway(vaskey: '', sender: 'Nidlo')->send('+233241234567', 'hi'))->toBeFalse();
-    expect(moolreGateway(vaskey: 'X', sender: '')->send('+233241234567', 'hi'))->toBeFalse();
+    expect(moolreGateway(vaskey: '', sender: 'Nidlo')->send('+233241234567', 'hi')->success)->toBeFalse();
+    expect(moolreGateway(vaskey: 'X', sender: '')->send('+233241234567', 'hi')->success)->toBeFalse();
 
     Http::assertNothingSent();
 });
