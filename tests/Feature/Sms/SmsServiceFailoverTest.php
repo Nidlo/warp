@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\MessageStatus;
 use App\Models\SystemSetting;
+use App\Services\Messaging\OutboundMessageLogger;
 use App\Services\Sms\NullSmsGateway;
 use App\Services\Sms\SmsGateway;
 use App\Services\Sms\SmsGatewayResolver;
+use App\Services\Sms\SmsSendResult;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -30,20 +33,36 @@ function fakeSmsGateway(bool $succeeds): object
 
         public function __construct(public readonly bool $succeeds) {}
 
-        public function send(string $phone, string $message): bool
+        public function send(string $phone, string $message): SmsSendResult
         {
             $this->called = true;
 
-            return $this->succeeds;
+            return new SmsSendResult(
+                success: $this->succeeds,
+                provider: 'fake',
+                senderId: 'Nidlo',
+                messageId: $this->succeeds ? 'fake-id' : null,
+                error: $this->succeeds ? null : 'fake failure',
+            );
+        }
+
+        public function checkStatus(string $providerMessageId): MessageStatus
+        {
+            return MessageStatus::Unknown;
         }
     };
+}
+
+function smsServiceWith(object $primary, object $failover): SmsService
+{
+    return new SmsService($primary, $failover, app(OutboundMessageLogger::class));
 }
 
 it('does not call failover when primary succeeds', function () {
     $primary = fakeSmsGateway(succeeds: true);
     $failover = fakeSmsGateway(succeeds: true);
 
-    $service = new SmsService(primary: $primary, failover: $failover);
+    $service = smsServiceWith($primary, $failover);
 
     expect($service->send('+233241234567', 'hi'))->toBeTrue();
     expect($primary->called)->toBeTrue();
@@ -54,7 +73,7 @@ it('falls through to failover when primary fails', function () {
     $primary = fakeSmsGateway(succeeds: false);
     $failover = fakeSmsGateway(succeeds: true);
 
-    $service = new SmsService(primary: $primary, failover: $failover);
+    $service = smsServiceWith($primary, $failover);
 
     expect($service->send('+233241234567', 'hi'))->toBeTrue();
     expect($primary->called)->toBeTrue();
@@ -65,7 +84,7 @@ it('returns false when both gateways fail', function () {
     $primary = fakeSmsGateway(succeeds: false);
     $failover = fakeSmsGateway(succeeds: false);
 
-    $service = new SmsService(primary: $primary, failover: $failover);
+    $service = smsServiceWith($primary, $failover);
 
     expect($service->send('+233241234567', 'hi'))->toBeFalse();
     expect($primary->called)->toBeTrue();
@@ -76,7 +95,7 @@ it('resolves a NullSmsGateway when failover is "none"', function () {
     $gateway = app(SmsGatewayResolver::class)->resolve('none');
 
     expect($gateway)->toBeInstanceOf(NullSmsGateway::class);
-    expect($gateway->send('+233241234567', 'anything'))->toBeFalse();
+    expect($gateway->send('+233241234567', 'anything')->success)->toBeFalse();
 });
 
 it('throws on an unknown gateway name', function () {
