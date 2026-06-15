@@ -180,6 +180,123 @@ it('allows designer to advance through production stages sequentially', function
     expect($order->refresh()->ready_at)->not->toBeNull();
 });
 
+it('persists up to 5 progress photos on a status transition and surfaces them on the timeline', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
+    $order->update(['status' => 'confirmed', 'confirmed_price' => 50000]);
+    \App\Models\Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $mock = Mockery::mock(\App\Services\Media\ImageKitService::class);
+    $mock->shouldReceive('upload')->times(3)->andReturnUsing(function () {
+        static $i = 0;
+        $i++;
+
+        return [
+            'url' => "https://ik.imagekit.io/snad/nidlo/testing/progress/p{$i}.jpg",
+            'thumbnail_url' => "https://ik.imagekit.io/snad/tr:w-300/nidlo/testing/progress/p{$i}.jpg",
+            'public_id' => "progress_p{$i}",
+            'tags' => [],
+        ];
+    });
+    app()->instance(\App\Services\Media\ImageKitService::class, $mock);
+
+    $files = [
+        \Illuminate\Http\UploadedFile::fake()->image('p1.jpg'),
+        \Illuminate\Http\UploadedFile::fake()->image('p2.jpg'),
+        \Illuminate\Http\UploadedFile::fake()->image('p3.jpg'),
+    ];
+
+    $response = test()->actingAs($designer, 'sanctum')->call(
+        'POST',
+        '/graphql',
+        [
+            'operations' => json_encode([
+                'query' => 'mutation ($input: UpdateOrderStatusInput!) { updateOrderStatus(input: $input) { id status } }',
+                'variables' => ['input' => [
+                    'orderId' => $order->id,
+                    'status' => 'fabric_ready',
+                    'photos' => [null, null, null],
+                ]],
+            ]),
+            'map' => json_encode([
+                '0' => ['variables.input.photos.0'],
+                '1' => ['variables.input.photos.1'],
+                '2' => ['variables.input.photos.2'],
+            ]),
+        ],
+        [],
+        ['0' => $files[0], '1' => $files[1], '2' => $files[2]],
+        ['CONTENT_TYPE' => 'multipart/form-data'],
+    );
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+
+    $latest = $order->fresh()->updates()->latest('id')->first();
+    expect($latest->photos)->toBeArray()
+        ->and(count($latest->photos))->toBe(3)
+        ->and($latest->photos[0])->toStartWith('https://ik.imagekit.io/');
+
+    $timeline = test()->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => '
+            query ($id: ID!) {
+                order(id: $id) { updates { id toStatus photos } }
+            }
+        ',
+        'variables' => ['id' => $order->id],
+    ]);
+    $updates = collect($timeline->json('data.order.updates'))
+        ->firstWhere('toStatus', 'fabric_ready');
+    expect($updates['photos'])->toHaveCount(3);
+});
+
+it('rejects more than 5 progress photos on a status transition with a friendly message', function () {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create();
+    $order = createPendingOrder(client: $client, designer: $designer);
+    $order->update(['status' => 'confirmed', 'confirmed_price' => 50000]);
+    \App\Models\Payment::factory()->deposit()->success()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+    ]);
+
+    $files = collect(range(1, 6))
+        ->mapWithKeys(fn ($i) => [(string) ($i - 1) => \Illuminate\Http\UploadedFile::fake()->image("p{$i}.jpg")])
+        ->all();
+    $map = collect(range(0, 5))
+        ->mapWithKeys(fn ($i) => [(string) $i => ['variables.input.photos.'.$i]])
+        ->all();
+
+    $response = test()->actingAs($designer, 'sanctum')->call(
+        'POST',
+        '/graphql',
+        [
+            'operations' => json_encode([
+                'query' => 'mutation ($input: UpdateOrderStatusInput!) { updateOrderStatus(input: $input) { id status } }',
+                'variables' => ['input' => [
+                    'orderId' => $order->id,
+                    'status' => 'fabric_ready',
+                    'photos' => array_fill(0, 6, null),
+                ]],
+            ]),
+            'map' => json_encode($map),
+        ],
+        [],
+        $files,
+        ['CONTENT_TYPE' => 'multipart/form-data'],
+    );
+
+    $response->assertOk();
+    expect($response->json('errors.0.extensions.validation.photos.0'))
+        ->toContain('up to 5 progress photos');
+    expect($order->fresh()->status->value)->toBe('confirmed');
+});
+
 it('rejects skipping production stages', function () {
     $designer = User::factory()->designer()->create();
     $order = createPendingOrder(designer: $designer);
