@@ -10,28 +10,34 @@ use InvalidArgumentException;
  * Build a concrete SmsGateway for a name. The admin Settings page
  * persists `"arkesel" | "hubtel" | "moolre" | "none"` to
  * SystemSetting and SmsServiceProvider passes that string in here.
- * Unknown names throw so an out-of-band misconfiguration fails loudly
- * instead of silently never sending.
+ * Credentials + sender IDs come from SmsProviderSettings (DB override
+ * first, .env fallback), so a rotated key/sender ID takes effect on the
+ * next resolve without a redeploy. Unknown names throw so an out-of-band
+ * misconfiguration fails loudly instead of silently never sending.
  */
 class SmsGatewayResolver
 {
     public const SUPPORTED = ['arkesel', 'hubtel', 'moolre', 'none'];
 
+    public function __construct(
+        private readonly SmsProviderSettings $settings,
+    ) {}
+
     public function resolve(string $name): SmsGateway
     {
         return match ($name) {
             'arkesel' => new ArkeselSmsGateway(
-                apiKey: (string) config('services.arkesel.api_key'),
-                senderId: (string) config('services.arkesel.sender_id'),
+                apiKey: $this->settings->arkeselApiKey(),
+                senderId: $this->settings->arkeselSenderId(),
             ),
             'hubtel' => new HubtelSmsGateway(
-                clientId: (string) config('services.hubtel.client_id'),
-                clientSecret: (string) config('services.hubtel.client_secret'),
-                senderId: (string) config('services.hubtel.sender_id'),
+                clientId: $this->settings->hubtelClientId(),
+                clientSecret: $this->settings->hubtelClientSecret(),
+                senderId: $this->settings->hubtelSenderId(),
             ),
             'moolre' => new MoolreSmsGateway(
-                vaskey: (string) config('moolre.sms.vaskey'),
-                senderId: (string) config('moolre.sms.sender_id'),
+                vaskey: $this->settings->moolreVaskey(),
+                senderId: $this->settings->moolreSenderId(),
                 baseUrl: (string) config('moolre.base_url'),
             ),
             'none' => new NullSmsGateway,

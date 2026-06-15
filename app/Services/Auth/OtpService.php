@@ -52,7 +52,8 @@ class OtpService
 
         $sent = $this->smsService->send(
             $phone,
-            "Your Nidlo verification code is: {$code}. It expires in 5 minutes."
+            "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
+            'otp',
         );
 
         if (! $sent) {
