@@ -95,6 +95,14 @@ Schedule::command('measurements:purge-soft-deleted')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/measurements-purge.log'));
 
+// Prune outbound-message logs (SMS + email) past the retention window.
+// Default 30 days, admin-overridable via the messaging.retention_days
+// system setting. Daily at 04:50, after the other overnight retention sweeps.
+Schedule::command('messaging:prune')
+    ->dailyAt('04:50')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/messaging-prune.log'));
+
 // Zero the rolling `profile_views_this_week` counter every Monday 00:00.
 // Paired with the end-of-week TTL on the dedup key in TrackProfileView so
 // the column and the rate-limit window flip back to zero together.

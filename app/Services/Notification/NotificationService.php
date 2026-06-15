@@ -62,7 +62,7 @@ class NotificationService
 
         // 4. SMS fallback: only for dormant users (no activity in 30 min)
         if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
-            $this->sendSms($user, $title, $body, $absoluteActionUrl);
+            $this->sendSms($user, $type, $title, $body, $absoluteActionUrl);
         }
 
         // 4b. Transactional email via Resend. No dormant-only gate here.
@@ -105,14 +105,19 @@ class NotificationService
         SendPushNotification::dispatch($token, $title, $body, $pushData);
     }
 
-    private function sendSms(User $user, string $title, string $body, ?string $absoluteActionUrl): void
+    private function sendSms(User $user, NotificationType $type, string $title, string $body, ?string $absoluteActionUrl): void
     {
         if (! $user->phone) {
             return;
         }
 
         try {
-            $this->sms->send($user->phone, $this->composeSmsMessage($title, $body, $absoluteActionUrl));
+            $this->sms->send(
+                $user->phone,
+                $this->composeSmsMessage($title, $body, $absoluteActionUrl),
+                $type->value,
+                $user->id,
+            );
         } catch (\Throwable $e) {
             Log::warning('SMS notification failed', [
                 'user_id' => $user->id,
@@ -187,6 +192,8 @@ class NotificationService
                 subject: $payload['subject'],
                 html: $payload['html'],
                 unsubscribeUrl: $payload['unsubscribeUrl'],
+                category: $type->value,
+                userId: $user->id,
             );
         } catch (\Throwable $e) {
             // Email is fire-and-forget. A Resend hiccup must not roll

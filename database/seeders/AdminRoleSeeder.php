@@ -9,7 +9,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 /**
- * Seeds the four admin roles and 22 permissions from the ROADMAP_ADMIN.md permission matrix.
+ * Seeds the four admin roles and their permissions from the ROADMAP_ADMIN.md permission matrix.
  * Run once on a fresh install; safe to re-run (uses firstOrCreate).
  */
 class AdminRoleSeeder extends Seeder
@@ -20,7 +20,7 @@ class AdminRoleSeeder extends Seeder
         'verification.view',
         'verification.approve',
         'verification.reject',
-        // Disputes — view: support+finance+moderator+super-admin; resolve: support+super-admin
+        // Disputes - view: support+finance+moderator+super-admin; resolve: support+super-admin
         'dispute.view',
         'dispute.resolve',
         // Refunds
@@ -46,6 +46,10 @@ class AdminRoleSeeder extends Seeder
         'country.toggle_active',
         'settings.view',
         'settings.edit',
+        // Messaging (outbound SMS/email log + retry; settings are super-admin only via page gate)
+        'messaging.view',
+        'messaging.retry',
+        'messaging.manage_settings',
     ];
 
     /** @var array<string, list<string>> */
@@ -64,6 +68,8 @@ class AdminRoleSeeder extends Seeder
             'payout.view',
             'moderation.view',
             'moderation.remove_content',
+            'messaging.view',
+            'messaging.retry',
         ],
         'finance' => [
             'refund.view',

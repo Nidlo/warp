@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Services\Notification\MailProviderSettings;
 use App\Services\Notification\ResendMailer;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\View;
@@ -38,6 +39,7 @@ class EmailOtpSender
                 toAddress: $toEmail,
                 subject: 'Your Nidlo sign-in code',
                 html: $html,
+                category: 'otp',
             );
 
             // ResendMailer returns null on "no API key configured" (dev /
@@ -60,6 +62,6 @@ class EmailOtpSender
 
     private function resendNotConfigured(): bool
     {
-        return ((string) config('services.resend.key', '')) === '';
+        return app(MailProviderSettings::class)->apiKey() === '';
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Models\SystemSetting;
+use App\Services\Messaging\OutboundMessageLogger;
 use App\Services\Sms\SmsGatewayResolver;
 use App\Services\Sms\SmsService;
 use Illuminate\Support\ServiceProvider;
@@ -46,6 +47,7 @@ class SmsServiceProvider extends ServiceProvider
             return new SmsService(
                 primary: $resolver->resolve($primaryName),
                 failover: $resolver->resolve($failoverName),
+                logger: $app->make(OutboundMessageLogger::class),
             );
         });
     }
