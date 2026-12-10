@@ -21,14 +21,14 @@ use Illuminate\Support\Facades\Event;
 uses(RefreshDatabase::class);
 
 /**
- * BE-NIDLO-PAY-M2 — late-success auto-refund.
+ * BE-NIDLO-PAY-M2 - late-success auto-refund.
  *
  * Scenario the test guards against: a user starts a Moolre USSD push or
  * Paystack OTP, takes >6 minutes, expireStalePendingPayments sweeps their
  * payment to Failed/expired. They then complete the payment on their
  * phone. The gateway debits them and sends us a `success` webhook. Without
  * this branch, we'd reject the transition (canTransition Failed→Success is
- * false) and silently retain the funds — the user has paid for nothing.
+ * false) and silently retain the funds - the user has paid for nothing.
  *
  * With this branch, we auto-call gateway refund + tag metadata for finance
  * + leave status Failed (so the order flow doesn't accidentally restart) +

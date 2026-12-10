@@ -37,7 +37,7 @@ final readonly class ReportReview
         $reason = trim($args['reason']);
         if ($reason === '' || mb_strlen($reason) > 200) {
             throw ValidationException::withMessages([
-                'reason' => ['Reason must be 1–200 characters.'],
+                'reason' => ['Reason must be 1-200 characters.'],
             ]);
         }
 
@@ -52,7 +52,7 @@ final readonly class ReportReview
                 ['reason' => $reason],
             );
 
-            // First-time-by-this-user — count it. Subsequent reports by the
+            // First-time-by-this-user - count it. Subsequent reports by the
             // same user are no-ops (the unique constraint also defends).
             if ($report->wasRecentlyCreated) {
                 $review->refresh();

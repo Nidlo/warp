@@ -1,6 +1,6 @@
 // Profile: load
 // Purpose: typical load characterization. Ramp 0 → 50 VUs over 1 min,
-// hold for 4 min, ramp down over 30s. Run manually (not in CI — it's
+// hold for 4 min, ramp down over 30s. Run manually (not in CI - it's
 // expensive in fitscan GPU time + Moolre/Paystack test-tier quota).
 //
 // Run:  ./scripts/run.sh load

@@ -10,7 +10,7 @@ uses(RefreshDatabase::class);
 
 /**
  * `User::isInQuietHours()` must agree byte-for-byte with the FE
- * `isInQuietHours` helper (frontend/src/lib/utils/quiet-hours.ts) — both
+ * `isInQuietHours` helper (frontend/src/lib/utils/quiet-hours.ts) - both
  * implementations are interpreted as UTC and use string comparison on
  * zero-padded HH:MM. (BE-NIDLO-PUSH-06)
  */
@@ -53,7 +53,7 @@ it('returns false when both bounds are null', function () {
 
 // ── same-day window ────────────────────────────────────────────────
 
-it('same-day: in window at 12:00 (window 09:00–17:00)', function () {
+it('same-day: in window at 12:00 (window 09:00-17:00)', function () {
     $u = userWithQuietHours('09:00', '17:00');
     freezeUtc(12);
     expect($u->isInQuietHours())->toBeTrue();

@@ -30,7 +30,7 @@ final readonly class OrderProfitSummary
         $profit = $confirmedPrice - $totalItemCost;
 
         return [
-            // Both keys point at the same number — `totalItemCost` is the
+            // Both keys point at the same number - `totalItemCost` is the
             // canonical name post-rename, `totalMaterialCost` stays as the
             // deprecated alias for one release.
             'totalItemCost' => $totalItemCost,

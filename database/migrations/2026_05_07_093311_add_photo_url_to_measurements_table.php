@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S2.5c — Persist the ImageKit URL of the AI-extracted photo so the
+ * S2.5c - Persist the ImageKit URL of the AI-extracted photo so the
  * editable LandmarkOverlay can re-render the saved corrections on a
  * future visit. Without this, `landmarks_normalized` (S2.5b) is
  * coordinates without a photo to overlay them on.
@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Schema;
  * deletion path can call `ImageKitService::delete($publicId)` cleanly
  * (the URL alone isn't enough).
  *
- * Both nullable — manual rows have no photo; legacy AI rows that
+ * Both nullable - manual rows have no photo; legacy AI rows that
  * pre-date this column also stay null.
  */
 return new class extends Migration

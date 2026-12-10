@@ -34,7 +34,7 @@ enum Specialization: string
     }
 
     /**
-     * Quick filter chips — the most popular subset shown on the home screen.
+     * Quick filter chips - the most popular subset shown on the home screen.
      *
      * @return string[]
      */

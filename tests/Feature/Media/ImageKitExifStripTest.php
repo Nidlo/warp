@@ -7,7 +7,7 @@ use App\Services\Media\ImageKitService;
 /**
  * Pre-launch privacy gate (BE-M7): every JPEG that lands in ImageKit must
  * have its EXIF / GPS / timestamp metadata stripped server-side BEFORE
- * upload — defense-in-depth even though ImageKit's delivery transformations
+ * upload - defense-in-depth even though ImageKit's delivery transformations
  * also strip on the wire. The original asset in their bucket must be clean.
  */
 
@@ -18,7 +18,7 @@ use App\Services\Media\ImageKitService;
  */
 function jpegWithFakeExif(): \Illuminate\Http\UploadedFile
 {
-    // 1x1 white JPEG (smallest possible) — built fresh, no EXIF yet.
+    // 1x1 white JPEG (smallest possible) - built fresh, no EXIF yet.
     $img = imagecreatetruecolor(1, 1);
     imagefill($img, 0, 0, imagecolorallocate($img, 255, 255, 255));
     ob_start();
@@ -48,7 +48,7 @@ it('strips EXIF metadata from JPEG uploads (BE-M7)', function () {
     // Sanity: the source file actually contains the marker we want stripped.
     expect(file_get_contents($upload->getRealPath()))->toContain('LEAK_GPS_DATA__');
 
-    // Reach the private method via reflection — we want to assert behaviour
+    // Reach the private method via reflection - we want to assert behaviour
     // independent of whether the ImageKit SDK is bound.
     $svc = new ImageKitService(imageKit: null);
     $reflection = new ReflectionClass($svc);

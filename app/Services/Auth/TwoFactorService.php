@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Request;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 /**
- * QA-AD-AUTH-004 / QA-AD-AUTH-010 — TOTP enrollment + verification + recovery
+ * QA-AD-AUTH-004 / QA-AD-AUTH-010 - TOTP enrollment + verification + recovery
  * codes for the admin panel. Recovery codes are 8 × 10-hex strings generated
  * with `random_bytes` (cryptographically secure per A-04). The secret +
  * recovery codes are persisted via the User model's encrypted casts.

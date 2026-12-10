@@ -15,7 +15,7 @@ use Illuminate\Foundation\Queue\Queueable;
  * this job is purely the push-delivery side-channel.
  *
  * FcmService handles invalid-token cleanup internally and never throws,
- * so we deliberately do not retry — a returned `false` is already the
+ * so we deliberately do not retry - a returned `false` is already the
  * terminal state.
  */
 final class SendPushNotification implements ShouldQueue

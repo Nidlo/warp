@@ -68,7 +68,7 @@ final readonly class CreateMeasurement
     /**
      * Only designers can park a measurement against a walk-in's phone.
      * Clients submitting `pendingClientPhone` would let anyone seed
-     * measurements for any phone number — a hostile-takeover footgun.
+     * measurements for any phone number - a hostile-takeover footgun.
      */
     private function assertDesigner(User $user): void
     {

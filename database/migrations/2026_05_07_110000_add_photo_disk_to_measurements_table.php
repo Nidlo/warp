@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Schema;
  * explicitly opts into one.
  *
  * Existing rows backfill to `'imagekit'` because S2.5c originally
- * uploaded to ImageKit — their `photo_url` already holds the IK URL.
+ * uploaded to ImageKit - their `photo_url` already holds the IK URL.
  */
 return new class extends Migration
 {

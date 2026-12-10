@@ -9,13 +9,13 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * QA-AD-OPS-008 — Defense-in-depth headers for the Filament admin panel.
+ * QA-AD-OPS-008 - Defense-in-depth headers for the Filament admin panel.
  *
  * frame-ancestors 'none' is the modern equivalent of X-Frame-Options DENY;
  * keep both for compatibility with older browsers + scanners that grep for
  * the legacy header. CSP keeps 'unsafe-inline' + 'unsafe-eval' on script-src
  * because Filament 3 leans on Alpine.js + Livewire which inline both
- * directives. Strict-CSP-with-nonces is Phase 12c work — it requires per-
+ * directives. Strict-CSP-with-nonces is Phase 12c work - it requires per-
  * render nonce wiring through Filament, Livewire, and Alpine.
  *
  * ImageKit is the only third-party origin allowed for img-src (`ik.imagekit.io`)

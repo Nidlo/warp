@@ -14,9 +14,9 @@ use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
  * The vendor middleware hardcodes `session.same_site = 'lax'` inside its
  * `configureSecureCookieSessions()` hook. That breaks cross-scheme dev
  * setups (FE on http://app.test:3000 → BE on https://api.app.test) and
- * any cross-subdomain SPA where the env explicitly sets `none` — the
+ * any cross-subdomain SPA where the env explicitly sets `none` - the
  * session cookie set on login won't be sent on the next fetch and every
- * subsequent authenticated query 401s. (See BE-NIDLO-AUTH — post-verify
+ * subsequent authenticated query 401s. (See BE-NIDLO-AUTH - post-verify
  * MyNotificationPreferences / UnreadMessagesCount sudden-401 race.)
  *
  * We extend the vendor middleware and no-op the config override so the
@@ -26,11 +26,11 @@ class StatefulFrontendRequests extends EnsureFrontendRequestsAreStateful
 {
     /**
      * Vendor sets `session.http_only = true` and `session.same_site = 'lax'`
-     * here. We deliberately do nothing — `config/session.php` is the
+     * here. We deliberately do nothing - `config/session.php` is the
      * single source of truth for those values.
      */
     protected function configureSecureCookieSessions(): void
     {
-        // intentionally empty — see class docblock
+        // intentionally empty - see class docblock
     }
 }

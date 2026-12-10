@@ -28,7 +28,7 @@ class ClientOrdersRelationManager extends RelationManager
                     ->copyable(),
                 TextColumn::make('designer.full_name')
                     ->label('Designer')
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (OrderStatus $state): string => match ($state) {
@@ -41,8 +41,8 @@ class ClientOrdersRelationManager extends RelationManager
                     }),
                 TextColumn::make('confirmed_price')
                     ->label('Price')
-                    ->formatStateUsing(fn (?int $state): string => $state === null ? '—' : 'GHS '.number_format($state / 100, 2)),
-                TextColumn::make('deadline')->date()->placeholder('—'),
+                    ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : 'GHS '.number_format($state / 100, 2)),
+                TextColumn::make('deadline')->date()->placeholder('-'),
                 TextColumn::make('created_at')->since()->sortable(),
             ])
             ->filters([

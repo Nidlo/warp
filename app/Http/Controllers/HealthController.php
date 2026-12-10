@@ -28,9 +28,9 @@ final class HealthController extends Controller
     }
 
     /**
-     * QA-AD-OPS-006 — Deep health probe for /admin/health. Public endpoint
+     * QA-AD-OPS-006 - Deep health probe for /admin/health. Public endpoint
      * (BetterUptime / UptimeRobot need to hit it without a session) but
-     * exposes only binary up/down per subsystem — no schema, no version
+     * exposes only binary up/down per subsystem - no schema, no version
      * patch info beyond a short git SHA.
      *
      * Returns 200 even on partial failures (queue down, Reverb down) so the
@@ -75,7 +75,7 @@ final class HealthController extends Controller
     private function checkQueue(): string
     {
         try {
-            // Queue::size() reaches the configured driver — Redis for prod,
+            // Queue::size() reaches the configured driver - Redis for prod,
             // sync for testing. >= 0 (incl. 0) means the driver is alive.
             Queue::size();
 

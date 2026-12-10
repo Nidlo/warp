@@ -13,7 +13,7 @@ beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
 });
 
-// ── Phase 0 (PHASE0-006) — wide content ──────────────────────────
+// ── Phase 0 (PHASE0-006) - wide content ──────────────────────────
 
 it('configures the admin panel with maxContentWidth=Full', function (): void {
     $panel = Filament::getPanel('admin');

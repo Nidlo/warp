@@ -36,8 +36,8 @@ final readonly class SetOrderGarmentEase
         $user = Auth::user();
         $order = Order::findOrFail($input['orderId']);
 
-        // Garment ease is a tailoring decision — only the assigned
-        // designer can set it. (B-LV-07 — authorization in the resolver
+        // Garment ease is a tailoring decision - only the assigned
+        // designer can set it. (B-LV-07 - authorization in the resolver
         // before the service runs.)
         if ($order->designer_id !== $user->id) {
             throw ValidationException::withMessages([

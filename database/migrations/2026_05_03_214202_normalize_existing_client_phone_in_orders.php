@@ -17,7 +17,7 @@ return new class extends Migration
      * local format (e.g. `0241234567`) and rewrites it to `+233241234567`,
      * so a future signup with the international form auto-links.
      *
-     * Idempotent — rows already in international format pass through
+     * Idempotent - rows already in international format pass through
      * `normalize()` unchanged. (BE-NIDLO-COUNTRY-03 / BE-H15)
      */
     public function up(): void

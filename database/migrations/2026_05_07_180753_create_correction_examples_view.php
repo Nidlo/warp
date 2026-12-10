@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Both corrected and un-corrected rows are surfaced so the model
  * doesn't learn "always make a correction" from corrections-only
- * data — un-corrected examples are evidence the AI was right.
+ * data - un-corrected examples are evidence the AI was right.
  *
  * Soft-deleted measurements (RTBF path) are excluded automatically.
  *

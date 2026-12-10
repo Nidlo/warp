@@ -21,7 +21,7 @@ use Filament\Pages\Auth\Login;
 use Illuminate\Validation\ValidationException;
 
 /**
- * QA-AD-AUTH-004 (rev) — Soft three-method admin second-factor cascade.
+ * QA-AD-AUTH-004 (rev) - Soft three-method admin second-factor cascade.
  * After password validates, picks the highest-priority enabled method
  * (TOTP > Email > SMS) and prompts for it. Admins with no method
  * enabled log in straight through; a soft banner nudges them to add
@@ -32,9 +32,9 @@ use Illuminate\Validation\ValidationException;
  * they had multiple methods enabled), or punch in a recovery code.
  *
  * Internal state when challenged:
- *   $challengedUserId    — the user we validated password for
- *   $challengedRemember  — whether they ticked "remember me"
- *   $activeMethod        — one of 'totp', 'email', 'sms', 'recovery'
+ *   $challengedUserId    - the user we validated password for
+ *   $challengedRemember  - whether they ticked "remember me"
+ *   $activeMethod        - one of 'totp', 'email', 'sms', 'recovery'
  */
 class TwoFactorAwareLogin extends Login
 {
@@ -88,7 +88,7 @@ class TwoFactorAwareLogin extends Login
         $defaultMethod = app(AdminVerificationService::class)->defaultMethodFor($user);
 
         if ($defaultMethod === null) {
-            // No second factor configured. Log in directly — the
+            // No second factor configured. Log in directly - the
             // soft banner in the panel will nudge them to set one up.
             Filament::auth()->login($user, $remember);
             session()->regenerate();
@@ -106,7 +106,7 @@ class TwoFactorAwareLogin extends Login
         $this->data = [];
 
         // For email / SMS, dispatch the code now. TOTP doesn't need an
-        // out-of-band send — the authenticator already has the secret.
+        // out-of-band send - the authenticator already has the secret.
         if ($defaultMethod !== AdminVerificationMethod::Totp) {
             app(AdminVerificationService::class)->sendCode($user, $defaultMethod);
             $this->codeSentNotification($defaultMethod);
@@ -114,7 +114,7 @@ class TwoFactorAwareLogin extends Login
 
         $this->rebuildFormForChallenge();
 
-        // Wipe the once() user — the admin is NOT authenticated until they
+        // Wipe the once() user - the admin is NOT authenticated until they
         // finish the second-factor step.
         Filament::auth()->logout();
 
@@ -150,7 +150,7 @@ class TwoFactorAwareLogin extends Login
 
         Filament::auth()->login($user, $this->challengedRemember);
         session()->regenerate();
-        // CRITICAL — keep AuthenticateSession happy across the impersonation
+        // CRITICAL - keep AuthenticateSession happy across the impersonation
         // flow added in sprint 16. Without this re-stamp, the password_hash
         // session entry stays as whatever the previous user had and the next
         // request triggers a 419 page-expired.
@@ -176,7 +176,7 @@ class TwoFactorAwareLogin extends Login
         }
 
         if ($method === 'recovery') {
-            // Recovery codes are a TOTP fallback — only allowed if TOTP
+            // Recovery codes are a TOTP fallback - only allowed if TOTP
             // is enabled (since the codes are minted at TOTP enrolment).
             if (! $user->hasTwoFactorEnabled()) {
                 return;
@@ -375,7 +375,7 @@ class TwoFactorAwareLogin extends Login
                 ->action('resendCode');
         }
 
-        // Fallback links — only show methods the user has enabled AND that
+        // Fallback links - only show methods the user has enabled AND that
         // aren't the one we're currently prompting for.
         $enabled = $user->enabledAdminVerificationMethods();
         foreach ($enabled as $method) {
@@ -388,7 +388,7 @@ class TwoFactorAwareLogin extends Login
                 ->action(fn () => $this->switchMethod($method->value));
         }
 
-        // Recovery-code link — only when TOTP is enabled and we're not
+        // Recovery-code link - only when TOTP is enabled and we're not
         // already in recovery mode.
         if ($user->hasTwoFactorEnabled() && $this->activeMethod !== 'recovery') {
             $actions[] = Action::make('switch_recovery')

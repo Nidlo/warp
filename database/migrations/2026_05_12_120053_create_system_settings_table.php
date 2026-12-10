@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  * Fitscan integration (URL + admin API key); future settings can ride
  * on the same table.
  *
- * `key` is the primary key — there's only ever one row per setting.
+ * `key` is the primary key - there's only ever one row per setting.
  * `value` is JSONB so we can store strings, ints, objects, bools
  * without per-type columns. `updated_by` points at the admin who
  * touched it last; audit_logs has the full timeline.

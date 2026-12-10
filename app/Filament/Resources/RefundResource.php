@@ -19,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAY-07 — Finance-team workflow surface for refunds.
+ * AD-NIDLO-PAY-07 - Finance-team workflow surface for refunds.
  * Shares the `Payment` model with PaymentResource but scopes the query to
  * status=Refunded so the finance team has a focused view. The
  * "Mark manually verified" action handles the common Moolre edge case where
@@ -54,14 +54,14 @@ class RefundResource extends Resource
                     ->label('Refunded')
                     ->dateTime()
                     ->sortable()
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('reference')
                     ->label('Reference')
                     ->copyable()
                     ->limit(20),
                 TextColumn::make('payer.full_name')
                     ->label('Payer')
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('provider')
                     ->badge()
                     ->color(fn (PaymentProvider $state): string => match ($state) {
@@ -73,11 +73,11 @@ class RefundResource extends Resource
                     ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
                 TextColumn::make('refund_reason')
                     ->limit(40)
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('manually_verified')
                     ->label('Verified')
-                    ->state(fn (Payment $record): string => ($record->metadata['manually_verified'] ?? false) ? 'Yes' : '—')
+                    ->state(fn (Payment $record): string => ($record->metadata['manually_verified'] ?? false) ? 'Yes' : '-')
                     ->badge()
                     ->color(fn (string $state): string => $state === 'Yes' ? 'success' : 'gray')
                     ->toggleable(),
@@ -109,10 +109,10 @@ class RefundResource extends Resource
                         TextEntry::make('amount')
                             ->label('Original amount')
                             ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
-                        TextEntry::make('refunded_at')->dateTime()->placeholder('—'),
-                        TextEntry::make('refund_reason')->columnSpanFull()->placeholder('—'),
+                        TextEntry::make('refunded_at')->dateTime()->placeholder('-'),
+                        TextEntry::make('refund_reason')->columnSpanFull()->placeholder('-'),
                         TextEntry::make('provider')->badge(),
-                        TextEntry::make('provider_reference')->copyable()->placeholder('—'),
+                        TextEntry::make('provider_reference')->copyable()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Manual verification')
@@ -126,13 +126,13 @@ class RefundResource extends Resource
                         TextEntry::make('metadata.manual_verification_note')
                             ->label('Verification note')
                             ->columnSpanFull()
-                            ->placeholder('—'),
+                            ->placeholder('-'),
                         TextEntry::make('metadata.manually_verified_by')
                             ->label('Verified by')
-                            ->placeholder('—'),
+                            ->placeholder('-'),
                         TextEntry::make('metadata.manually_verified_at')
                             ->label('Verified at')
-                            ->placeholder('—'),
+                            ->placeholder('-'),
                     ])->columns(2),
 
                 Section::make('Webhook + idempotency')

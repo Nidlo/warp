@@ -196,7 +196,7 @@ class ViewVerificationDocument extends ViewRecord
                 actionUrl: '/profile',
             );
         } catch (Throwable $e) {
-            // The action itself succeeded — notification fanout is best-effort.
+            // The action itself succeeded - notification fanout is best-effort.
             Log::warning('Verification notification dispatch failed', [
                 'document_id' => $document->id,
                 'type' => $type->value,

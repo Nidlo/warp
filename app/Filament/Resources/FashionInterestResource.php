@@ -18,7 +18,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 /**
- * AD-NIDLO-INTEREST-01 — Fashion-interest catalog (28 seeded across 4
+ * AD-NIDLO-INTEREST-01 - Fashion-interest catalog (28 seeded across 4
  * categories: style/occasion/culture/fabric). Slug auto-gen via Spatie
  * HasSlug trait on the model. No bulk actions per QA spec.
  */

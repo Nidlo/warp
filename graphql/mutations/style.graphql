@@ -1,5 +1,5 @@
 extend type Mutation {
-    "Generate (or regenerate) the authenticated user's style profile from a saved measurement. `displayUnit` controls whether the summary refers to measurements in `cm` (default) or `inches` — pass the user's measurementUnit preference so the prose matches the rest of the app."
+    "Generate (or regenerate) the authenticated user's style profile from a saved measurement. `displayUnit` controls whether the summary refers to measurements in `cm` (default) or `inches` - pass the user's measurementUnit preference so the prose matches the rest of the app."
     generateStyleProfile(measurementId: ID!, displayUnit: String): StyleProfile!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\GenerateStyleProfile")

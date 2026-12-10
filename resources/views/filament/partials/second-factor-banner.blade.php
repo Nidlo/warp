@@ -1,7 +1,7 @@
-{{-- QA-AD-AUTH-004 (rev) — Soft banner. The AdminPanelProvider's
+{{-- QA-AD-AUTH-004 (rev) - Soft banner. The AdminPanelProvider's
      renderHook gates rendering on `auth()->user()->hasAnyAdminSecondFactor()`,
      so this partial is reached only when the banner SHOULD show. No
-     in-template auth check — keeps the render hook fast. --}}
+     in-template auth check - keeps the render hook fast. --}}
 <div
     role="status"
     aria-live="polite"
@@ -11,7 +11,7 @@
     <div class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <span>
             <span class="font-semibold">Your admin account has no second factor.</span>
-            Add one to harden access — it's optional, but recommended.
+            Add one to harden access - it's optional, but recommended.
         </span>
         <a
             href="{{ \App\Filament\Pages\Auth\EnableTwoFactor::getUrl() }}"

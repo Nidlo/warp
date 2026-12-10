@@ -103,7 +103,7 @@ it('hides the activate action when the country is already active', function (): 
 });
 
 it('blocks non-super-admin at the Policy boundary (no EditCountry access)', function (): void {
-    // CountryPolicy::update is super-admin only — support never even reaches
+    // CountryPolicy::update is super-admin only - support never even reaches
     // the EditCountry page, so the wizard action's visible() callback is
     // never evaluated. The role gate is the real stopper.
     expect($this->support->can('update', $this->inactive))->toBeFalse();

@@ -45,7 +45,7 @@ it('returns Access-Control-Allow-Origin only for allowed origins', function () {
     );
     // The browser CORS check fails iff Access-Control-Allow-Origin does NOT
     // match the request Origin. The package may echo the first configured
-    // allowed origin instead of suppressing the header — either way the
+    // allowed origin instead of suppressing the header - either way the
     // attacker origin must never appear.
     expect($rejected->headers->get('Access-Control-Allow-Origin'))
         ->not->toBe('https://attacker.example');

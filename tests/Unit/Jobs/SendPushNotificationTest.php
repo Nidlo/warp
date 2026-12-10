@@ -25,7 +25,7 @@ it('forwards token, title, body, and data to FcmService::send', function () {
 it('swallows FcmService failures without throwing', function () {
     $fcm = Mockery::mock(FcmService::class);
     // FcmService::send returns false on transient failure but never throws;
-    // the job's contract is the same — fire-and-forget with no retry.
+    // the job's contract is the same - fire-and-forget with no retry.
     $fcm->shouldReceive('send')->once()->andReturn(false);
 
     $job = new SendPushNotification(

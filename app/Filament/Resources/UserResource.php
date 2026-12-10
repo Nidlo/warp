@@ -25,7 +25,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 /**
- * AD-NIDLO-USER-01..15 — Support team's primary workflow surface. Read-only
+ * AD-NIDLO-USER-01..15 - Support team's primary workflow surface. Read-only
  * list with full PII visible (banner shown), edit limited to identity fields
  * (phone is immutable post-signup, email change goes through a verification
  * flow on the PWA), and a battery of audit-logged actions: suspend, force-
@@ -62,7 +62,7 @@ class UserResource extends Resource
         return $form
             ->schema([
                 FormSection::make('Identity')
-                    ->description('Phone is immutable post-signup. Email changes route through the verification flow on the PWA — admin cannot bypass that.')
+                    ->description('Phone is immutable post-signup. Email changes route through the verification flow on the PWA - admin cannot bypass that.')
                     ->schema([
                         TextInput::make('first_name')->maxLength(100),
                         TextInput::make('other_names')->maxLength(100),
@@ -86,11 +86,11 @@ class UserResource extends Resource
                     ->copyable(),
                 TextColumn::make('email')
                     ->searchable()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('full_name')
                     ->label('Full name')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(['first_name', 'last_name', 'other_names']),
                 TextColumn::make('country_code')
                     ->label('Country')
@@ -99,7 +99,7 @@ class UserResource extends Resource
                 TextColumn::make('roles.name')
                     ->label('Roles')
                     ->badge()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 IconColumn::make('is_verified')
                     ->label('Verified')
@@ -118,7 +118,7 @@ class UserResource extends Resource
                 TextColumn::make('onboarded_at')
                     ->label('Onboarded')
                     ->since()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('last_active_at')
                     ->label('Last active')
@@ -128,7 +128,7 @@ class UserResource extends Resource
                 TextColumn::make('deactivated_at')
                     ->label('Suspended')
                     ->since()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('warning_count')
                     ->label('Warnings')
@@ -173,7 +173,7 @@ class UserResource extends Resource
                     ->trueLabel('With open reports')
                     ->falseLabel('No open reports')
                     ->queries(
-                        // QA-AD-MOD-008: cross-source — open reports against the
+                        // QA-AD-MOD-008: cross-source - open reports against the
                         // user themselves OR against any of their messages /
                         // designer profile / reviews.
                         true: fn (Builder $q) => $q->whereExists(function ($sub) {
@@ -242,13 +242,13 @@ class UserResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Identity')
-                    ->description('PII visible — every action on this page is audit-logged.')
+                    ->description('PII visible - every action on this page is audit-logged.')
                     ->schema([
-                        TextEntry::make('full_name')->placeholder('—'),
+                        TextEntry::make('full_name')->placeholder('-'),
                         TextEntry::make('phone')->copyable(),
-                        TextEntry::make('email')->copyable()->placeholder('—'),
+                        TextEntry::make('email')->copyable()->placeholder('-'),
                         TextEntry::make('country_code')->badge(),
-                        TextEntry::make('city')->placeholder('—'),
+                        TextEntry::make('city')->placeholder('-'),
                         TextEntry::make('roles.name')
                             ->label('Roles')
                             ->badge()
@@ -273,16 +273,16 @@ class UserResource extends Resource
                             ->label('Suspended at')
                             ->dateTime()
                             ->placeholder('Active'),
-                        TextEntry::make('onboarded_at')->dateTime()->placeholder('—'),
+                        TextEntry::make('onboarded_at')->dateTime()->placeholder('-'),
                         TextEntry::make('last_active_at')->dateTime()->placeholder('Never'),
                         TextEntry::make('created_at')->label('Joined')->dateTime(),
                     ])->columns(3),
 
                 Section::make('T&C consent')
-                    ->description('Schema only stores latest acceptance. Full history (with IP) requires the t_and_c_acceptances table — pending product decision.')
+                    ->description('Schema only stores latest acceptance. Full history (with IP) requires the t_and_c_acceptances table - pending product decision.')
                     ->schema([
                         TextEntry::make('terms_accepted_at')->label('Accepted at')->dateTime()->placeholder('Not accepted'),
-                        TextEntry::make('terms_accepted_version')->label('Version')->placeholder('—'),
+                        TextEntry::make('terms_accepted_version')->label('Version')->placeholder('-'),
                     ])->columns(2),
             ]);
     }

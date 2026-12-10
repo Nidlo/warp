@@ -12,7 +12,7 @@ return new class extends Migration
      * `PlatformAccount::resolve()` looks up by `name`. The model code now
      * uses 'Nidlo Platform'; without this migration, resolve() on existing
      * databases wouldn't find the old 'StitchHub Platform' row and would
-     * insert a new one — leaving the original wallet (with its real
+     * insert a new one - leaving the original wallet (with its real
      * balance) orphaned. Update in place. Idempotent.
      */
     public function up(): void

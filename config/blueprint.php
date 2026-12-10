@@ -15,12 +15,12 @@ return [
     |
     */
 
-    // Sprint 36 — booth coverage. Adds 8 body fields the Ghana
+    // Sprint 36 - booth coverage. Adds 8 body fields the Ghana
     // ladies-measurement-booth lists (Across Back/Chest, Nipple to
     // Nipple, Hip Depth, Shoulder to Nipple/Underbust/Hip, Around Arm
     // 3/4), plus a new `garments` section for style-choice lengths
     // (Blouse, Kaba, Skirt, Slit, Dress, Cape) that the AI never
-    // estimates — those are designer/customer inputs only.
+    // estimates - those are designer/customer inputs only.
     'measurement_fields' => [
         'upper_body' => [
             'shoulder',

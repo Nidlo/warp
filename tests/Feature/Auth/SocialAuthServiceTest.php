@@ -84,7 +84,7 @@ it('returns a friendly error when Apple JWKS endpoint fails', function () {
     ]);
 
     // The JWKS-fetch failure throws a GraphQL\Error\Error directly, which
-    // is preserved by the catch-and-rethrow ladder — so the user sees the
+    // is preserved by the catch-and-rethrow ladder - so the user sees the
     // specific "Failed to fetch Apple public keys" message rather than the
     // generic verification-failed wrapper.
     expect(fn () => app(SocialAuthService::class)->verify('apple', 'a.b.c'))
@@ -93,7 +93,7 @@ it('returns a friendly error when Apple JWKS endpoint fails', function () {
 
 it('returns a friendly error when Apple signing keys are empty / malformed', function () {
     // JWKS returns a syntactically valid but empty key set. JWT::decode
-    // will throw because no key matches — the wrapper converts it to a
+    // will throw because no key matches - the wrapper converts it to a
     // user-friendly error rather than leaking the JWT exception.
     Http::fake([
         'https://appleid.apple.com/auth/keys' => Http::response(['keys' => []]),
@@ -104,7 +104,7 @@ it('returns a friendly error when Apple signing keys are empty / malformed', fun
 });
 
 it('returns a friendly error when Apple identity token is malformed (replay of garbage)', function () {
-    // Valid JWKS but the supplied token isn't a JWT at all — exercises
+    // Valid JWKS but the supplied token isn't a JWT at all - exercises
     // the JWT::decode catch-all so we know an attacker replaying random
     // bytes gets rejected cleanly.
     Http::fake([

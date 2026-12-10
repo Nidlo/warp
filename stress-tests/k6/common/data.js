@@ -1,7 +1,7 @@
 // Test data fixtures. Kept here so scenarios stay readable + data swaps
 // only require editing one file.
 
-// Realistic Ghanaian phone numbers (+233) — these are *fake* prefixes
+// Realistic Ghanaian phone numbers (+233) - these are *fake* prefixes
 // chosen to never collide with real-user space. requestOtp() in staging
 // will accept them; the OTP itself is intercepted by Arkesel's test mode
 // (no real SMS goes out).
@@ -34,17 +34,17 @@ export const CITIES = [
 ];
 
 // Order-creation blueprint stub. Real orders have richer blueprints
-// (fabric, design refs, etc.) — this is a minimal shape that passes
+// (fabric, design refs, etc.) - this is a minimal shape that passes
 // validation.
 export const ORDER_BLUEPRINT = {
   garmentType: 'Wedding Dress',
   fabricType: 'lace',
   occasion: 'wedding',
-  styleNotes: 'Stress-test order — please ignore',
+  styleNotes: 'Stress-test order - please ignore',
   referenceImages: [],
 };
 
-// Random helpers — picking values per VU/iteration so traffic is
+// Random helpers - picking values per VU/iteration so traffic is
 // realistic-looking, not always the same query.
 export function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];

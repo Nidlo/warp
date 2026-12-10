@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\View;
 
 /**
- * QA-AD-AUTH-004 (rev) — Soft three-method admin second-factor cascade.
+ * QA-AD-AUTH-004 (rev) - Soft three-method admin second-factor cascade.
  * Generates + verifies the Email-OTP and SMS-OTP codes; the TOTP path
  * keeps living in TwoFactorService. The login page uses this service
  * to pick the highest-priority enabled method and run the prompt /
@@ -36,7 +36,7 @@ class AdminVerificationService
 
     /**
      * Decide which method to prompt for first. Returns the highest-priority
-     * enabled method, or null when the admin has none — in which case the
+     * enabled method, or null when the admin has none - in which case the
      * login page skips the second-factor step and the soft banner nags
      * them later.
      */
@@ -61,7 +61,7 @@ class AdminVerificationService
     /**
      * Generate a 6-digit code, stash its SHA-256 in Redis with a 5-min
      * TTL, and dispatch it via the requested channel. Returns the
-     * plaintext code so callers can include it in test assertions —
+     * plaintext code so callers can include it in test assertions -
      * production code never logs it.
      */
     public function sendCode(User $user, AdminVerificationMethod $method): string
@@ -88,7 +88,7 @@ class AdminVerificationService
     public function verifyCode(User $user, AdminVerificationMethod $method, string $candidate): bool
     {
         if ($method === AdminVerificationMethod::Totp) {
-            // TOTP verification lives in TwoFactorService — this method is
+            // TOTP verification lives in TwoFactorService - this method is
             // only for the email/sms one-time codes.
             return false;
         }
@@ -126,7 +126,7 @@ class AdminVerificationService
     private function dispatchEmail(User $user, string $code): void
     {
         if ($user->email === null) {
-            Log::warning('AdminVerificationService::dispatchEmail skipped — no email on user', ['user_id' => $user->id]);
+            Log::warning('AdminVerificationService::dispatchEmail skipped - no email on user', ['user_id' => $user->id]);
 
             return;
         }
@@ -141,14 +141,14 @@ class AdminVerificationService
             $user->email,
             'Your Nidlo admin login code',
             $html,
-            null, // Login codes don't carry an unsubscribe header — these are transactional, not marketing.
+            null, // Login codes don't carry an unsubscribe header - these are transactional, not marketing.
         );
     }
 
     private function dispatchSms(User $user, string $code): void
     {
         if ($user->phone === null) {
-            Log::warning('AdminVerificationService::dispatchSms skipped — no phone on user', ['user_id' => $user->id]);
+            Log::warning('AdminVerificationService::dispatchSms skipped - no phone on user', ['user_id' => $user->id]);
 
             return;
         }

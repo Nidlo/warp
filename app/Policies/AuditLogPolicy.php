@@ -15,7 +15,7 @@ use App\Models\User;
  *
  * Note: super-admin gets Gate::before pass for view, but mutation methods
  * here ALSO have no UI path (Resource exposes only index + view pages, no
- * create/edit/delete) — that's the actual immutability guarantee.
+ * create/edit/delete) - that's the actual immutability guarantee.
  */
 class AuditLogPolicy
 {

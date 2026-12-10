@@ -23,7 +23,7 @@
                     <x-filament-tables::row>
                         <x-filament-tables::cell class="px-3 py-2 text-gray-500">{{ $i + 1 }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 font-medium">{{ $row['display_name'] }}</x-filament-tables::cell>
-                        <x-filament-tables::cell class="px-3 py-2">{{ $row['country_code'] ?? '—' }}</x-filament-tables::cell>
+                        <x-filament-tables::cell class="px-3 py-2">{{ $row['country_code'] ?? '-' }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['orders_completed'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['on_time_pct'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['rating_avg'] }}</x-filament-tables::cell>

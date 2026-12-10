@@ -21,7 +21,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * AD-NIDLO-CITY-01 — City catalog scoped by country_code. CRUD + inline
+ * AD-NIDLO-CITY-01 - City catalog scoped by country_code. CRUD + inline
  * is_default toggle. Bulk-edit is_default is the only allowed bulk action.
  */
 class CityResource extends Resource

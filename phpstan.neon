@@ -9,12 +9,12 @@ parameters:
     # mostly Eloquent property typing (model `casts()` not picked up by
     # Larastan without `@property` annotations or laravel-ide-helper).
     # The baseline locks them in; CI fails on any NEW level-2 error so
-    # new code can't add to the pile. Level 3 next — a focused sprint.
+    # new code can't add to the pile. Level 3 next - a focused sprint.
     level: 2
 
-    # Explicit (PHPStan's default) — fail the run if any baseline entry
+    # Explicit (PHPStan's default) - fail the run if any baseline entry
     # references a path that no longer exists, or matches no diagnostic.
     # Keeps the baseline honest: deleting a flagged file MUST be paired
     # with pruning its baseline block, or CI breaks. Do not flip to false
-    # to "make CI green" — fix the stale entry instead.
+    # to "make CI green" - fix the stale entry instead.
     reportUnmatchedIgnoredErrors: true

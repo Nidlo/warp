@@ -40,7 +40,7 @@ return new class extends Migration
             $table->dropIndex(['pending_client_phone']);
             $table->dropColumn('pending_client_phone');
             // Restoring NOT NULL on user_id would fail if any orphan rows
-            // remain — the rollback path is "claim or delete those first".
+            // remain - the rollback path is "claim or delete those first".
             $table->uuid('user_id')->nullable(false)->change();
         });
 
@@ -50,7 +50,7 @@ return new class extends Migration
     /**
      * Exact reproduction of the view created in
      * 2026_05_07_180753_create_correction_examples_view. Kept in sync if
-     * that file changes — flag the duplication if it ever drifts.
+     * that file changes - flag the duplication if it ever drifts.
      */
     private function recreateCorrectionExamplesView(): void
     {

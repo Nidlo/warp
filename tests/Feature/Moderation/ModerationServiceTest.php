@@ -90,7 +90,7 @@ it('auto-suspends on the third warning with a distinct audit log entry', functio
 
     $service->warnUser($this->target, $this->admin, 'First.');
     $service->warnUser($this->target, $this->admin, 'Second.');
-    $service->warnUser($this->target, $this->admin, 'Third — should auto-suspend.');
+    $service->warnUser($this->target, $this->admin, 'Third - should auto-suspend.');
 
     $fresh = $this->target->fresh();
     expect($fresh->warning_count)->toBe(3);

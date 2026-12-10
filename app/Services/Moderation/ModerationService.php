@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * AD-NIDLO-MOD-01..08 — Unified moderation surface. Coexists with the
+ * AD-NIDLO-MOD-01..08 - Unified moderation surface. Coexists with the
  * existing `review_reports` table: that one is the per-user-per-review
  * dedup row used by the auto-hide threshold check; this service drives
  * the admin queue + manual hide / warn / suspend actions.
@@ -76,7 +76,7 @@ class ModerationService
 
     public function hideReview(Review $review, User $admin, string $reason): Review
     {
-        // Reviews use hidden_at + hide_reason (not is_hidden boolean) — the
+        // Reviews use hidden_at + hide_reason (not is_hidden boolean) - the
         // existing schema/scope from add_review_reporting migration.
         DB::transaction(function () use ($review, $reason): void {
             $review->update([

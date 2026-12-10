@@ -18,7 +18,7 @@ uses(RefreshDatabase::class);
  * useless for testing channel-callback logic. We instead reach through the
  * Broadcaster's registered channels array via reflection and invoke the
  * matching callback directly. The contract under test is the AUTHORIZATION
- * decision, not the wire response — both are valid surfaces and direct
+ * decision, not the wire response - both are valid surfaces and direct
  * invocation is more deterministic.
  *
  * Returns the callback's return value (true/false for authz, or `array`
@@ -51,7 +51,7 @@ function invokeChannelAuth(?User $user, string $channelName): mixed
         if (preg_match($regex, $channelName, $matches)) {
             array_shift($matches); // drop the full match
             // Resolve any model-binding-like params (e.g. {id}) to the
-            // raw string — our channels expect string ids.
+            // raw string - our channels expect string ids.
 
             return $callback($user, ...$matches);
         }
@@ -194,7 +194,7 @@ it('callback receives null user when invoked outside an authenticated context', 
     // Belt-and-suspenders: if some future refactor lets a request slip past
     // the middleware (e.g., a misconfigured guard chain), the channel
     // callback itself must still treat null user as denied. The current
-    // callbacks short-circuit on `$user->id` access — passing null would
+    // callbacks short-circuit on `$user->id` access - passing null would
     // throw, which Laravel surfaces as a 500 (also denying access).
     // Document the contract by asserting the throw.
     $user = User::factory()->create();
@@ -211,7 +211,7 @@ it('callback receives null user when invoked outside an authenticated context', 
 
 it('the order channel auth handles a deleted user record gracefully', function (): void {
     // Edge case: a viewer's session is still valid (not expired) but their
-    // user row was removed — the lookup in the callback handles this by
+    // user row was removed - the lookup in the callback handles this by
     // returning false rather than throwing.
     $client = User::factory()->create();
     $designer = User::factory()->create();
@@ -224,7 +224,7 @@ it('the order channel auth handles a deleted user record gracefully', function (
     $ghost = $client;
     $client->delete();
 
-    // The callback compares ids directly — the ghost is still equal to
+    // The callback compares ids directly - the ghost is still equal to
     // order.client_id, so it grants. This pins the contract: deletion
     // doesn't auto-revoke channel access, so consumer code must drop
     // sessions on user-delete (BE-NIDLO-AUTH-04 sign-out-all path).
@@ -233,7 +233,7 @@ it('the order channel auth handles a deleted user record gracefully', function (
 
 // ── Channel-auth caching (BE-NIDLO-RT-04 / BE-H12) ──────────────────────────
 
-it('caches conversation participants — second subscribe is a cache hit', function (): void {
+it('caches conversation participants - second subscribe is a cache hit', function (): void {
     \Illuminate\Support\Facades\Cache::flush();
 
     $client = User::factory()->create();
@@ -270,7 +270,7 @@ it('caches order participants under order-auth:{id}', function (): void {
         ->toBe([$client->id, $designer->id]);
 });
 
-it('cache hit preserves the deny decision — second stranger subscribe stays denied', function (): void {
+it('cache hit preserves the deny decision - second stranger subscribe stays denied', function (): void {
     \Illuminate\Support\Facades\Cache::flush();
 
     $client = User::factory()->create();
@@ -299,7 +299,7 @@ it('does not cache a null when the row does not exist (so the entry can refresh 
     expect(invokeChannelAuth($stranger, "conversation.{$missingId}"))->toBeFalse();
 
     // Cache::remember persists the closure return value (here, null).
-    // That's fine — null reads as "missing" on the next call too, so
+    // That's fine - null reads as "missing" on the next call too, so
     // negative results are also cached for the TTL window.
     expect(\Illuminate\Support\Facades\Cache::get("conv-auth:{$missingId}"))->toBeNull();
 });

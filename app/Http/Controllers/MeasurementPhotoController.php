@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * signed (`signed` middleware) so a stolen URL expires after the TTL set
  * in `config/measurements.php`. Only the photo's owner can read it.
  *
- * Cloud disks (ImageKit, Backblaze) bypass this controller — the resolver
+ * Cloud disks (ImageKit, Backblaze) bypass this controller - the resolver
  * returns their URL directly.
  */
 class MeasurementPhotoController extends Controller

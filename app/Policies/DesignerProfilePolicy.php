@@ -43,13 +43,13 @@ class DesignerProfilePolicy
     public function forceDeletePortfolioImage(User $actor, DesignerProfile $profile): bool
     {
         // Force-delete removes from JSONB AND triggers eventual ImageKit
-        // purge — irreversible in practice. Super-admin only.
+        // purge - irreversible in practice. Super-admin only.
         return $actor->hasRole('super-admin');
     }
 
     public function hardDelete(User $actor, DesignerProfile $profile): bool
     {
-        // Hard-delete soft-deletes the DesignerProfile (NOT the user — per
+        // Hard-delete soft-deletes the DesignerProfile (NOT the user - per
         // CLAUDE.md decision #9 capability model: user keeps client capability)
         // AND cancels every active order. Cascades a refund chain. Super-admin
         // only because it's effectively irreversible at the order layer.

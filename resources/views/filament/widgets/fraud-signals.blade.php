@@ -27,7 +27,7 @@
                                 <x-filament::badge :color="\App\Filament\Widgets\FraudSignalsWidget::scoreColor($r['score'])">{{ $r['score'] }}</x-filament::badge>
                             </x-filament-tables::cell>
                             <x-filament-tables::cell class="px-3 py-2 text-end">{{ $r['failed_payments'] }}</x-filament-tables::cell>
-                            <x-filament-tables::cell class="px-3 py-2 text-end">{{ $r['refund_rate'] === null ? '—' : (int) round($r['refund_rate'] * 100).'%' }}</x-filament-tables::cell>
+                            <x-filament-tables::cell class="px-3 py-2 text-end">{{ $r['refund_rate'] === null ? '-' : (int) round($r['refund_rate'] * 100).'%' }}</x-filament-tables::cell>
                             <x-filament-tables::cell class="px-3 py-2 text-end">{{ $r['wallets_added_7d'] }}</x-filament-tables::cell>
                             <x-filament-tables::cell class="px-3 py-2 text-end">{{ $r['unsuspends_30d'] }}</x-filament-tables::cell>
                         </x-filament-tables::row>

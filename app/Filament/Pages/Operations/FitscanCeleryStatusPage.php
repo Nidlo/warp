@@ -9,7 +9,7 @@ use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-OPS-11 / QA-AD-OPS-010 — Fitscan Celery beat / worker
+ * AD-NIDLO-OPS-11 / QA-AD-OPS-010 - Fitscan Celery beat / worker
  * health surface for the Operations panel. Calls fitscan's
  * /api/v1/admin/celery/status; renders worker count, queue depth,
  * active / scheduled tasks, broker reachability. Read-only;

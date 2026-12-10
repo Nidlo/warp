@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAYOUT-01..04 — Designer payout queue. Failed payouts can be
+ * AD-NIDLO-PAYOUT-01..04 - Designer payout queue. Failed payouts can be
  * retried inline; wallet-pending payouts (designer hasn't added a wallet)
  * can have a setup-prompt notification fired; bilateral gateway outages can
  * be unblocked with a manual-override action that records the off-platform
@@ -71,7 +71,7 @@ class PayoutResource extends Resource
                     ->copyableState(fn (Payout $r): string => $r->id),
                 TextColumn::make('designer.full_name')
                     ->label('Designer')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(['users.first_name', 'users.last_name']),
                 TextColumn::make('gross_amount')
                     ->label('Gross')
@@ -87,8 +87,8 @@ class PayoutResource extends Resource
                     ->sortable(),
                 TextColumn::make('recipient_phone')
                     ->label('Recipient')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : '••••'.substr($state, -4))
-                    ->placeholder('—'),
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : '••••'.substr($state, -4))
+                    ->placeholder('-'),
                 TextColumn::make('provider')
                     ->badge()
                     ->color(fn (PaymentProvider $state): string => match ($state) {
@@ -111,7 +111,7 @@ class PayoutResource extends Resource
                 TextColumn::make('transferred_at')
                     ->label('Transferred')
                     ->since()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
             ])
             ->filters([
@@ -152,8 +152,8 @@ class PayoutResource extends Resource
                 Section::make('Payout')
                     ->schema([
                         TextEntry::make('id')->label('Payout ID')->copyable(),
-                        TextEntry::make('reference')->label('Internal reference')->copyable()->placeholder('—'),
-                        TextEntry::make('provider_reference')->label('Gateway reference')->copyable()->placeholder('—'),
+                        TextEntry::make('reference')->label('Internal reference')->copyable()->placeholder('-'),
+                        TextEntry::make('provider_reference')->label('Gateway reference')->copyable()->placeholder('-'),
                         TextEntry::make('status')
                             ->badge()
                             ->color(fn (PayoutStatus $state): string => match ($state) {
@@ -164,7 +164,7 @@ class PayoutResource extends Resource
                                 PayoutStatus::WalletPending => 'warning',
                             }),
                         TextEntry::make('provider')->badge(),
-                        TextEntry::make('transferred_at')->dateTime()->placeholder('—'),
+                        TextEntry::make('transferred_at')->dateTime()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Amounts')
@@ -177,7 +177,7 @@ class PayoutResource extends Resource
                             ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
                         TextEntry::make('fee_rate')
                             ->label('Fee rate')
-                            ->formatStateUsing(fn (?int $state): string => $state === null ? '—' : ($state / 100).'%'),
+                            ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : ($state / 100).'%'),
                         TextEntry::make('net_amount')
                             ->label('Net to designer')
                             ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
@@ -185,17 +185,17 @@ class PayoutResource extends Resource
 
                 Section::make('Recipient')
                     ->schema([
-                        TextEntry::make('designer.full_name')->label('Designer')->placeholder('—'),
-                        TextEntry::make('recipient_name')->placeholder('—'),
+                        TextEntry::make('designer.full_name')->label('Designer')->placeholder('-'),
+                        TextEntry::make('recipient_name')->placeholder('-'),
                         TextEntry::make('recipient_phone')
-                            ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : '••••'.substr($state, -4)),
-                        TextEntry::make('recipient_network')->placeholder('—'),
+                            ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : '••••'.substr($state, -4)),
+                        TextEntry::make('recipient_network')->placeholder('-'),
                     ])->columns(2),
 
                 Section::make('Linked records')
                     ->schema([
-                        TextEntry::make('payment_id')->label('Payment ID')->copyable()->placeholder('—'),
-                        TextEntry::make('order_id')->label('Order ID')->copyable()->placeholder('—'),
+                        TextEntry::make('payment_id')->label('Payment ID')->copyable()->placeholder('-'),
+                        TextEntry::make('order_id')->label('Order ID')->copyable()->placeholder('-'),
                     ])->columns(2),
 
                 Section::make('Metadata')

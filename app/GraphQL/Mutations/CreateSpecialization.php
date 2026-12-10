@@ -47,7 +47,7 @@ final readonly class CreateSpecialization
         // Case-insensitive slug dedup prevents "Kaba", "kaba", "KABA" creating three rows
         $slug = Str::slug($name);
 
-        // New user-suggested specializations land in the pending bucket —
+        // New user-suggested specializations land in the pending bucket -
         // they don't appear in default search filters until an admin
         // approves. (BE-NIDLO-LOOKUP-08)
         return Specialization::firstOrCreate(

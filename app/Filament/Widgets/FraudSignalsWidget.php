@@ -14,7 +14,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-FRAUD-01 / QA-AD-MOD-009 — Surfaces top-20 risk-flagged users.
+ * AD-NIDLO-FRAUD-01 / QA-AD-MOD-009 - Surfaces top-20 risk-flagged users.
  *
  * Score weighting (per-signal points summed):
  *   - failed payments in last 7d                  → 1× count

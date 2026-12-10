@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs k6 + generates the body-scan fixture image.
-# Idempotent — safe to re-run.
+# Idempotent - safe to re-run.
 
 set -e
 
@@ -25,7 +25,7 @@ else
         sudo apt-get update
         sudo apt-get install -y k6
     else
-        echo "Unsupported OS: $OSTYPE — install k6 manually (https://k6.io/docs/get-started/installation/)" >&2
+        echo "Unsupported OS: $OSTYPE - install k6 manually (https://k6.io/docs/get-started/installation/)" >&2
         exit 1
     fi
 fi
@@ -37,12 +37,12 @@ mkdir -p "${ROOT}/k6/fixtures"
 if [ ! -f "$FIXTURE" ]; then
     echo "Generating body-scan fixture image..."
     if command -v convert >/dev/null 2>&1; then
-        # ImageMagick — produces a realistic-sized JPEG
+        # ImageMagick - produces a realistic-sized JPEG
         convert -size 200x200 xc:white -quality 80 "$FIXTURE"
     elif python3 -c "import PIL" 2>/dev/null; then
         python3 -c "from PIL import Image; Image.new('RGB', (200, 200), 'white').save('$FIXTURE', 'JPEG', quality=80)"
     else
-        # Fallback — base64-decoded minimal valid 1x1 JPEG (~125 bytes)
+        # Fallback - base64-decoded minimal valid 1x1 JPEG (~125 bytes)
         base64 -d > "$FIXTURE" <<'B64'
 /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkz
 ODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2Nj

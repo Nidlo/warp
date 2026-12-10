@@ -10,10 +10,10 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * QA-AD-OPS-010 / FS-NIDLO-OPS-01 — Thin HTTP client for the Fitscan
+ * QA-AD-OPS-010 / FS-NIDLO-OPS-01 - Thin HTTP client for the Fitscan
  * service's admin-only operational endpoints. Returns a normalised
  * shape so the Filament page never has to handle a raw network failure
- * — the contract is "always returns an array; check `reachable` to
+ * - the contract is "always returns an array; check `reachable` to
  * know if the data is live or sentinel-defaults".
  */
 class FitscanService
@@ -24,7 +24,7 @@ class FitscanService
 
     /**
      * Probe the Fitscan Celery health endpoint. Returns:
-     *   reachable:        bool  — true when the HTTP round-trip succeeded
+     *   reachable:        bool  - true when the HTTP round-trip succeeded
      *   workers_count:    int
      *   workers_names:    string[]
      *   queue_depth:      ?int (null when broker unreachable on the FS side)
@@ -75,7 +75,7 @@ class FitscanService
     }
 
     /**
-     * QA-AD-RPT-006 — Trailing-window usage stats: measurements/day,
+     * QA-AD-RPT-006 - Trailing-window usage stats: measurements/day,
      * avg + p95 latency, error rate, error breakdown. Returns the
      * sentinel `reachable: false` shape with the error message on any
      * HTTP / network failure so the report page never has to render
@@ -164,13 +164,13 @@ class FitscanService
     }
 
     /**
-     * S-13 / B-LV-10 — bucket a Throwable into a stable category sentinel
+     * S-13 / B-LV-10 - bucket a Throwable into a stable category sentinel
      * so the Filament admin UI never renders raw exception text (path
      * leaks, library version disclosures, etc.). The full exception
      * lands in the structured log for incident triage.
      *
      * Categories are kept short + ops-readable: an admin glancing at the
-     * page should see "Connection refused — Fitscan is down or the URL
+     * page should see "Connection refused - Fitscan is down or the URL
      * is wrong" rather than `cURL error 7: Failed to connect to ...`.
      */
     private function bucketException(Throwable $e, string $base, string $probe): string
@@ -183,16 +183,16 @@ class FitscanService
         ]);
 
         if ($e instanceof ConnectionException) {
-            return 'Connection refused — Fitscan is unreachable at the configured URL.';
+            return 'Connection refused - Fitscan is unreachable at the configured URL.';
         }
 
         $message = $e->getMessage();
 
         return match (true) {
-            str_contains($message, 'cURL error 6') => 'DNS resolution failed — check FITSCAN_URL.',
-            str_contains($message, 'cURL error 7') => 'Connection refused — Fitscan is down or the URL is wrong.',
-            str_contains($message, 'cURL error 28') => 'Request timed out — Fitscan took too long to respond.',
-            str_contains($message, 'SSL') => 'TLS handshake failed — verify the certificate at FITSCAN_URL.',
+            str_contains($message, 'cURL error 6') => 'DNS resolution failed - check FITSCAN_URL.',
+            str_contains($message, 'cURL error 7') => 'Connection refused - Fitscan is down or the URL is wrong.',
+            str_contains($message, 'cURL error 28') => 'Request timed out - Fitscan took too long to respond.',
+            str_contains($message, 'SSL') => 'TLS handshake failed - verify the certificate at FITSCAN_URL.',
             default => 'Fitscan request failed. See backend logs for the underlying error.',
         };
     }

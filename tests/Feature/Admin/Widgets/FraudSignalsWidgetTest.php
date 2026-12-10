@@ -42,7 +42,7 @@ it('ranks high-risk users above low-risk ones', function (): void {
 
     expect($rows)->not->toBeEmpty();
     expect($rows[0]['user_id'])->toBe($highRisk->id);
-    // Low-risk shouldn't be in the list at all (score 0 — filtered)
+    // Low-risk shouldn't be in the list at all (score 0 - filtered)
     expect(collect($rows)->pluck('user_id')->all())->not->toContain($lowRisk->id);
 
     // Score includes 3 failed (3) + 2 wallets * 3 (6) = at least 9

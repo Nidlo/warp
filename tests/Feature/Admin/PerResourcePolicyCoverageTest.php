@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * QA-AD-PERM-004 — Lock-in posture: every Filament Resource has a matching
+ * QA-AD-PERM-004 - Lock-in posture: every Filament Resource has a matching
  * Policy file. If a future Resource lands without a Policy, this test fails
  * loudly so it can't ship without authorization gates.
  */

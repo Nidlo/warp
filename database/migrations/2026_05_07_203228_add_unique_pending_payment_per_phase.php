@@ -6,7 +6,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * BE-H4 — closes the race in `expireStalePendingPayments`.
+ * BE-H4 - closes the race in `expireStalePendingPayments`.
  *
  * The audit window:
  *   1. User A taps "Pay deposit" (initiate flow runs).

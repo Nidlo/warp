@@ -10,7 +10,7 @@ use App\Models\User;
  * Gates Filament admin access to the user catalog. Super-admin gets blanket
  * access via `Gate::before` in AppServiceProvider; finer-grained gates check
  * Spatie permissions. RTBF (right-to-be-forgotten) and force-delete are
- * deliberately super-admin-only — they cascade to Fitscan and ImageKit and
+ * deliberately super-admin-only - they cascade to Fitscan and ImageKit and
  * cannot be undone.
  */
 class UserPolicy
@@ -75,7 +75,7 @@ class UserPolicy
         }
 
         // RTBF cascades to Fitscan + ImageKit and is irreversible after the
-        // 30-day soft-delete window. Super-admin only — no Spatie permission
+        // 30-day soft-delete window. Super-admin only - no Spatie permission
         // covers this; rely on Gate::before for the role check.
         return $actor->hasRole('super-admin');
     }
@@ -83,7 +83,7 @@ class UserPolicy
     public function restore(User $actor, User $target): bool
     {
         // Restore reverses an RTBF soft-delete within the 30-day recovery
-        // window. Same gate as RTBF — super-admin only — because undoing a
+        // window. Same gate as RTBF - super-admin only - because undoing a
         // GDPR action also needs careful auditing.
         return $actor->hasRole('super-admin');
     }
@@ -103,7 +103,7 @@ class UserPolicy
     public function create(User $actor): bool
     {
         // Users sign up themselves via the PWA. Admin creating users opens
-        // an attack surface (privileged account spawning) — disallow.
+        // an attack surface (privileged account spawning) - disallow.
         return false;
     }
 }

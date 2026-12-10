@@ -23,10 +23,10 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-VERIFY-01..08 — KYC review queue. Designers upload documents
+ * AD-NIDLO-VERIFY-01..08 - KYC review queue. Designers upload documents
  * via the PWA; admins approve / reject here. Approve flips
  * `users.is_verified=true` so the verified badge appears on public profiles.
- * Bulk actions are deliberately disabled — every decision is per-document
+ * Bulk actions are deliberately disabled - every decision is per-document
  * with a required reason on reject.
  */
 class VerificationDocumentResource extends Resource
@@ -97,12 +97,12 @@ class VerificationDocumentResource extends Resource
                     ->sortable(),
                 TextColumn::make('reviewer.full_name')
                     ->label('Reviewer')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('reviewed_at')
                     ->label('Reviewed')
                     ->since()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
             ])
             ->filters([
@@ -158,7 +158,7 @@ class VerificationDocumentResource extends Resource
                         fn (Builder $q, string $code) => $q->where('rejection_reason', 'like', $code.':%'),
                     )),
             ])
-            ->bulkActions([]); // intentionally empty — see Principles
+            ->bulkActions([]); // intentionally empty - see Principles
     }
 
     public static function infolist(Infolist $infolist): Infolist
@@ -186,20 +186,20 @@ class VerificationDocumentResource extends Resource
                 Section::make('Designer')
                     ->schema([
                         TextEntry::make('user.full_name')->label('Display name'),
-                        TextEntry::make('user.email')->label('Email')->placeholder('—'),
+                        TextEntry::make('user.email')->label('Email')->placeholder('-'),
                         TextEntry::make('user.phone')->label('Phone'),
                         TextEntry::make('user.country_code')->label('Country'),
                         TextEntry::make('user.designerProfile.bio')
                             ->label('Bio')
                             ->columnSpanFull()
-                            ->placeholder('—'),
+                            ->placeholder('-'),
                     ])->columns(2),
 
                 Section::make('Review trail')
                     ->schema([
                         TextEntry::make('created_at')->label('Uploaded')->dateTime(),
-                        TextEntry::make('reviewer.full_name')->label('Reviewed by')->placeholder('—'),
-                        TextEntry::make('reviewed_at')->dateTime()->placeholder('—'),
+                        TextEntry::make('reviewer.full_name')->label('Reviewed by')->placeholder('-'),
+                        TextEntry::make('reviewed_at')->dateTime()->placeholder('-'),
                     ])->columns(3),
             ]);
     }

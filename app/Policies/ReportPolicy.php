@@ -8,9 +8,9 @@ use App\Models\Report;
 use App\Models\User;
 
 /**
- * AD-NIDLO-MOD-* — Report admin queue gates. View open to support+moderator+
+ * AD-NIDLO-MOD-* - Report admin queue gates. View open to support+moderator+
  * super-admin (canAny user.view OR moderation.view); workflow actions
- * require moderation.remove_content. Reports are immutable from admin —
+ * require moderation.remove_content. Reports are immutable from admin -
  * only resolve / dismiss; no edit / delete.
  */
 class ReportPolicy

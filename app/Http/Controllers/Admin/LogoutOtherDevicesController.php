@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * QA-AD-AUTH-007 — Revoke all OTHER admin sessions + Sanctum tokens, leaving
+ * QA-AD-AUTH-007 - Revoke all OTHER admin sessions + Sanctum tokens, leaving
  * the current one intact. Password-less variant: the admin is already
  * authenticated, so we don't gate behind a re-prompt. Audit-logged.
  */

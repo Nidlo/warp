@@ -9,7 +9,7 @@ return [
     |
     | Origins are env-driven CSVs so staging / prod / admin / Vercel preview
     | deploys can each ship their own allowlist without code changes.
-    | Patterns are full regex (without delimiters) — used for Vercel preview
+    | Patterns are full regex (without delimiters) - used for Vercel preview
     | hostnames like `nidlo-frontend-<hash>.vercel.app`. Falls back to the
     | legacy single FRONTEND_URL when CORS_ALLOWED_ORIGINS is unset so dev
     | environments still work out of the box.

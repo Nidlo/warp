@@ -35,7 +35,7 @@ class CreateReviewNotification
             user: $designer,
             type: NotificationType::ReviewReceived,
             title: "New {$review->rating}-star review",
-            body: "{$reviewerName}: {$stars} — {$preview}",
+            body: "{$reviewerName}: {$stars} - {$preview}",
             data: [
                 'review_id' => $review->id,
                 'order_id' => $review->order_id,

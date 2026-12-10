@@ -18,7 +18,7 @@
 
     @if ($freshlyGeneratedKey)
         <x-filament::section>
-            <x-slot name="heading">New key — copy now</x-slot>
+            <x-slot name="heading">New key - copy now</x-slot>
             <x-slot name="description">
                 This is shown once. Future page loads will keep it in the password-style input above but won't surface a "copy" prompt.
             </x-slot>
@@ -46,9 +46,9 @@
         <x-slot name="heading">Procedure summary</x-slot>
         <ol class="ml-5 list-decimal space-y-2 text-sm text-gray-700 dark:text-gray-200">
             <li>Generate or paste a 64-hex key into the field above.</li>
-            <li>Save settings — the key is now live on the backend.</li>
+            <li>Save settings - the key is now live on the backend.</li>
             <li>Propagate the same key to the Fitscan host (CLI or .env). Restart Fitscan.</li>
-            <li>Click <strong>Test connection</strong> — green = round-trip works.</li>
+            <li>Click <strong>Test connection</strong> - green = round-trip works.</li>
         </ol>
     </x-filament::section>
 </x-filament-panels::page>

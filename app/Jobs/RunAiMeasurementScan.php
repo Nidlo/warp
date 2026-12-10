@@ -31,7 +31,7 @@ class RunAiMeasurementScan implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Generous over Fitscan's typical p99 — better to time out late than starve. */
+    /** Generous over Fitscan's typical p99 - better to time out late than starve. */
     public int $timeout = 300;
 
     /** Single retry: Fitscan flakes (rare) shouldn't make the user re-shoot. */
@@ -45,7 +45,7 @@ class RunAiMeasurementScan implements ShouldQueue
     {
         $job = MeasurementScanJob::find($this->scanJobId);
         if ($job === null) {
-            // GC ran while we were queued — treat as soft-noop.
+            // GC ran while we were queued - treat as soft-noop.
             Log::warning('RunAiMeasurementScan: job vanished before run', [
                 'scan_job_id' => $this->scanJobId,
             ]);
@@ -89,7 +89,7 @@ class RunAiMeasurementScan implements ShouldQueue
             $job->markFailed(ScanJobErrorCategory::Unknown, $e->getMessage());
         }
 
-        // Always broadcast — completed/failed/image_rejected all interest the FE.
+        // Always broadcast - completed/failed/image_rejected all interest the FE.
         MeasurementScanCompleted::dispatch($job->fresh());
     }
 
@@ -112,7 +112,7 @@ class RunAiMeasurementScan implements ShouldQueue
 
     /**
      * Lift the AiMeasurementService payload into the persisted result_data
-     * shape — same field names the previous synchronous mutation returned
+     * shape - same field names the previous synchronous mutation returned
      * so the GraphQL type is unchanged.
      *
      * @param  array<string, mixed>  $result

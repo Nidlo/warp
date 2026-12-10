@@ -13,10 +13,10 @@ use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-RPT-07 / QA-AD-RPT-006 — Fitscan usage report. Per-day
+ * AD-NIDLO-RPT-07 / QA-AD-RPT-006 - Fitscan usage report. Per-day
  * measurement counts + latency + error breakdown over the trailing
  * window. Anthropic spend is intentionally NOT pulled (the QA row says
- * "link out to console") — the footer carries a link to Anthropic's
+ * "link out to console") - the footer carries a link to Anthropic's
  * billing page; we don't reimplement their dashboard.
  */
 class FitscanUsagePage extends Page implements HasForms

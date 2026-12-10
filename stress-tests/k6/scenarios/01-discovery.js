@@ -1,12 +1,12 @@
-// Scenario 1 — public/anon discovery reads.
+// Scenario 1 - public/anon discovery reads.
 //
-// Mimics a browsing prospect who hasn't signed up yet — the lightest,
+// Mimics a browsing prospect who hasn't signed up yet - the lightest,
 // highest-volume traffic pattern. Three query types weighted by how
 // often they fire in real prod:
 //
-//   60% — designers(specialization: ...)         primary feed
-//   20% — specializations                         filter chip refresh
-//   20% — countries(activeOnly: true)             country picker on auth page
+//   60% - designers(specialization: ...)         primary feed
+//   20% - specializations                         filter chip refresh
+//   20% - countries(activeOnly: true)             country picker on auth page
 
 import http from 'k6/http';
 import { BASE, gqlHeaders, scenarioTag } from '../common/config.js';

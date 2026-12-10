@@ -56,7 +56,7 @@
                 <div>
                     <div class="text-xs uppercase text-gray-500">Queue depth (`celery`)</div>
                     <div class="text-2xl font-semibold">
-                        {{ $status['queue_depth'] === null ? '—' : $status['queue_depth'] }}
+                        {{ $status['queue_depth'] === null ? '-' : $status['queue_depth'] }}
                     </div>
                 </div>
             </div>
@@ -68,7 +68,7 @@
                 Checked at: {{ $status['checked_at'] }}
             </p>
             <p class="text-xs text-gray-500 mt-2">
-                Refresh this page to re-probe. There's no client-side polling — Fitscan's Celery health rarely changes within a single admin task and a 30-min idle session shouldn't be holding open keepalive HTTP to a Python service.
+                Refresh this page to re-probe. There's no client-side polling - Fitscan's Celery health rarely changes within a single admin task and a 30-min idle session shouldn't be holding open keepalive HTTP to a Python service.
             </p>
         </x-filament::section>
     @endif

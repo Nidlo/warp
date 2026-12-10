@@ -26,7 +26,7 @@ final readonly class MyOrders
             // doesn't fire 2N extra queries per page when clients with
             // many orders ask for it (audit BE-C8). Combined with the
             // disabled query-complexity cap from BE-C7 this was a trivial
-            // DoS vector — now it's a single JOIN.
+            // DoS vector - now it's a single JOIN.
             ->with(['client', 'designer', 'payments', 'externalPayments'])
             ->orderByDesc('created_at');
 

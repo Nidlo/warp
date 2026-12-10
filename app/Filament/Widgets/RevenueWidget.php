@@ -13,7 +13,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-03 — Gross revenue, platform fees collected, and net
+ * AD-NIDLO-DASHBOARD-03 - Gross revenue, platform fees collected, and net
  * payouts disbursed for today / 7d / 30d. All amounts stored as pesewas
  * integers (1 GHS = 100 pesewas) and rendered with `formatGhs()` only at the
  * UI boundary.

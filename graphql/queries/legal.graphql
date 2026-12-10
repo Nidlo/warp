@@ -6,7 +6,7 @@ prompts re-acceptance on mismatch.
 type LegalVersions {
     "Bumped when T&C content changes (typically ISO date or semver)."
     termsVersion: String!
-    "Reserved — bumped when the privacy policy text changes."
+    "Reserved - bumped when the privacy policy text changes."
     privacyVersion: String!
 }
 

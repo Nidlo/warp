@@ -13,7 +13,7 @@ final readonly class RequestOtp
 {
     /**
      * Per-phone-per-hour cap. Each successful requestOtp burns one
-     * SMS at real cost (~₵0.05–0.10 / Arkesel-Hubtel). The binding
+     * SMS at real cost (~₵0.05-0.10 / Arkesel-Hubtel). The binding
      * constraint against (a) SMS-budget burn from rotating phones
      * and (b) SMS-bombing a single victim is THIS cap, not the
      * GraphQL @throttle (which is keyed per-IP and trivially
@@ -42,7 +42,7 @@ final readonly class RequestOtp
             throw new Error('Please enter a valid phone number for an active country.');
         }
 
-        // Per-phone short-circuit BEFORE we hand off to OtpService —
+        // Per-phone short-circuit BEFORE we hand off to OtpService -
         // saves a Redis round-trip + an SMS attempt on every overflow
         // call, AND emits a friendly Error (vs OtpService's
         // {success:false,message:...}) so the frontend handles it the
@@ -62,7 +62,7 @@ final readonly class RequestOtp
 
         // Only count successful attempts against the limiter. SMS-
         // gateway failures (Arkesel/Hubtel down) shouldn't penalise
-        // the user — they didn't get an SMS, they should be able to
+        // the user - they didn't get an SMS, they should be able to
         // retry. OtpService already increments its own per-phone
         // counter on the success path; this hit is the resolver-
         // layer mirror.

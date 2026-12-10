@@ -78,7 +78,7 @@ it('suspends a user, revokes tokens, and writes audit log', function (): void {
     $this->actingAs($this->support);
 
     Livewire\Livewire::test(ViewUser::class, ['record' => $this->target->getKey()])
-        ->callAction('suspend', data: ['reason' => 'Reported for fraud — investigating']);
+        ->callAction('suspend', data: ['reason' => 'Reported for fraud - investigating']);
 
     $fresh = $this->target->fresh();
     expect($fresh->deactivated_at)->not->toBeNull();
@@ -103,7 +103,7 @@ it('hides suspend action when user is already suspended', function (): void {
 
 it('Policy refuses to suspend self for non-super-admin (Gate::before still grants for super-admin)', function (): void {
     // Policy intent: self-suspend is forbidden. Gate::before for super-admin
-    // overrides this at runtime — that's a documented project decision.
+    // overrides this at runtime - that's a documented project decision.
     // Test the Policy method directly to lock the intent.
     $policy = new \App\Policies\UserPolicy;
     expect($policy->suspend($this->support, $this->support))->toBeFalse();
@@ -236,7 +236,7 @@ it('hides RTBF action for non-super-admin', function (): void {
 });
 
 it('Policy refuses RTBF on self even when caller has super-admin role', function (): void {
-    // Same Gate::before override as suspend-self — Policy intent locked
+    // Same Gate::before override as suspend-self - Policy intent locked
     // here regardless of runtime super-admin bypass.
     $policy = new \App\Policies\UserPolicy;
     expect($policy->rtbf($this->admin, $this->admin))->toBeFalse();

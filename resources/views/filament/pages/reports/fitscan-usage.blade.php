@@ -37,13 +37,13 @@
                 <div>
                     <div class="text-xs uppercase text-gray-500">Avg latency</div>
                     <div class="text-2xl font-semibold">
-                        {{ $usage['avg_latency_ms'] === null ? '—' : number_format($usage['avg_latency_ms']).' ms' }}
+                        {{ $usage['avg_latency_ms'] === null ? '-' : number_format($usage['avg_latency_ms']).' ms' }}
                     </div>
                 </div>
                 <div>
                     <div class="text-xs uppercase text-gray-500">p95 latency</div>
                     <div class="text-2xl font-semibold">
-                        {{ $usage['p95_latency_ms'] === null ? '—' : number_format($usage['p95_latency_ms']).' ms' }}
+                        {{ $usage['p95_latency_ms'] === null ? '-' : number_format($usage['p95_latency_ms']).' ms' }}
                     </div>
                 </div>
             </div>
@@ -103,7 +103,7 @@
         <x-filament::section>
             <x-slot name="heading">Anthropic spend</x-slot>
             <p class="text-sm text-gray-600 dark:text-gray-300">
-                Spend on the Claude validator model lives in Anthropic's own billing console — we deliberately don't mirror it here so there's a single source of truth.
+                Spend on the Claude validator model lives in Anthropic's own billing console - we deliberately don't mirror it here so there's a single source of truth.
             </p>
             <a href="https://console.anthropic.com/settings/billing" target="_blank" rel="noopener noreferrer" class="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
                 Open Anthropic console →

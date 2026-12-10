@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * QA-AD-USER-012 — When an admin impersonates a regular user and that
+ * QA-AD-USER-012 - When an admin impersonates a regular user and that
  * session lands back on /admin/*, Filament's Authenticate middleware
  * 403s on canAccessPanel(). Catch the case earlier and redirect to the
  * stop endpoint so a single click recovers the admin session, instead

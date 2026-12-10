@@ -47,7 +47,7 @@ class EditCountry extends EditRecord
     }
 
     /**
-     * QA-AD-LOOKUP-002 — Multi-step prereq wizard. Activation requires
+     * QA-AD-LOOKUP-002 - Multi-step prereq wizard. Activation requires
      * payment-gateway / SMS / legal sign-off, captured in metadata.prereq_checks.
      * The plain inline ToggleColumn flips work for ACTIVE→INACTIVE; this is
      * the canonical INACTIVE→ACTIVE path.
@@ -147,7 +147,7 @@ class EditCountry extends EditRecord
 
                     FilamentNotification::make()
                         ->title("{$record->name} activated")
-                        ->body('Prereq checklist recorded in metadata. Phone-validation cache flush is a separate action — run it when the change should take effect.')
+                        ->body('Prereq checklist recorded in metadata. Phone-validation cache flush is a separate action - run it when the change should take effect.')
                         ->success()
                         ->send();
                 } catch (Throwable $e) {

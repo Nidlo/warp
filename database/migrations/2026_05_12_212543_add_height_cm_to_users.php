@@ -13,10 +13,10 @@ return new class extends Migration
      * first AI body scan (or wherever the FE collects it) and reused on
      * every subsequent scan so users don't have to re-type it. Fitscan
      * needs either height_cm or reference_object_cm to convert pixel
-     * distances to real-world units — storing it on the user lets the
+     * distances to real-world units - storing it on the user lets the
      * GraphQL `heightCm` arg stay optional.
      *
-     * Unsigned smallint covers the realistic 50–250 cm range with room
+     * Unsigned smallint covers the realistic 50-250 cm range with room
      * to spare; null means "not yet captured".
      */
     public function up(): void

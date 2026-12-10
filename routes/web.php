@@ -15,7 +15,7 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-// Health probe — strip session/cookie middleware so LB probes don't
+// Health probe - strip session/cookie middleware so LB probes don't
 // allocate session rows or hand out XSRF cookies on every poll.
 Route::get('/up', HealthController::class)
     ->name('health')
@@ -27,7 +27,7 @@ Route::get('/up', HealthController::class)
         VerifyCsrfToken::class,
     ]);
 
-// QA-AD-OPS-006 — Deep health probe for the admin/ops monitors. Same
+// QA-AD-OPS-006 - Deep health probe for the admin/ops monitors. Same
 // stripped middleware so external pollers don't allocate sessions.
 Route::get('/admin/health', [HealthController::class, 'deep'])
     ->name('admin.health')
@@ -39,16 +39,16 @@ Route::get('/admin/health', [HealthController::class, 'deep'])
         VerifyCsrfToken::class,
     ]);
 
-// QA-AD-AUTH-007 — Revoke OTHER admin sessions + Sanctum tokens. Routed via
+// QA-AD-AUTH-007 - Revoke OTHER admin sessions + Sanctum tokens. Routed via
 // the standard web stack so the admin's session cookie + CSRF token are
 // available. The controller checks Auth::user() itself and redirects to
-// /admin/login when absent — avoids needing a `login` named-route binding
+// /admin/login when absent - avoids needing a `login` named-route binding
 // (Filament uses `filament.admin.auth.login` not `login`).
 Route::post('/admin/security/logout-other-devices', LogoutOtherDevicesController::class)
     ->middleware(['web'])
     ->name('admin.logout-other-devices');
 
-// QA-AD-USER-012 — Audit-logged user impersonation. Start is super-admin
+// QA-AD-USER-012 - Audit-logged user impersonation. Start is super-admin
 // only (controller-enforced); stop is reachable from the impersonated user
 // session itself, so it must be 'web' but not 'auth' (the impersonated
 // user IS authenticated; gating on canImpersonate would lock them out).
@@ -60,7 +60,7 @@ Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationControlle
     ->middleware(['web', 'auth'])
     ->name('admin.impersonate.stop');
 
-// QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 — One-click unsubscribe link
+// QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe link
 // stamped into every transactional email's footer + List-Unsubscribe
 // header. URL is signed via URL::signedRoute so the route doesn't need
 // auth (the recipient isn't logged into the panel when reading their

@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * QA-AD-AUTH-004 (rev) — Snad replaced the hard-enforced 2FA model with
+ * QA-AD-AUTH-004 (rev) - Snad replaced the hard-enforced 2FA model with
  * a soft three-method cascade (TOTP > Email OTP > SMS OTP). These two
  * booleans let an admin opt into the alternative second factors from
  * /admin/profile/2fa without enrolling TOTP. Defaults are false so

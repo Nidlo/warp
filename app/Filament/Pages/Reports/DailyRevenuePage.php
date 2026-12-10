@@ -23,9 +23,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-01 — Per-day revenue aggregates over a date range. Sums
+ * AD-NIDLO-RPT-01 - Per-day revenue aggregates over a date range. Sums
  * gross / fees / net / refunds / order count straight from payments +
- * payouts (no caching layer; rebuild query each request — these reports
+ * payouts (no caching layer; rebuild query each request - these reports
  * are low-volume / finance-only). Refunds in this schema are payments
  * with status=Refunded (no separate refunds table).
  */

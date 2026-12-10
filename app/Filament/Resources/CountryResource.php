@@ -19,9 +19,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-COUNTRY-01..04 — Master country list (250 seeded). super-admin-only
+ * AD-NIDLO-COUNTRY-01..04 - Master country list (250 seeded). super-admin-only
  * mutations; toggling is_active flips platform access. PhoneValidationService
- * caches active_countries for 300s — the List page exposes a "Bust phone-
+ * caches active_countries for 300s - the List page exposes a "Bust phone-
  * validation cache" header action that forgets that key.
  */
 class CountryResource extends Resource
@@ -65,8 +65,8 @@ class CountryResource extends Resource
                     ->label('Phone code')
                     ->prefix('+')
                     ->searchable(),
-                TextColumn::make('region')->badge()->placeholder('—')->toggleable(),
-                TextColumn::make('subregion')->badge()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('region')->badge()->placeholder('-')->toggleable(),
+                TextColumn::make('subregion')->badge()->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
                 ToggleColumn::make('is_active')->label('Active'),
                 TextColumn::make('sort_order')->label('Order')->sortable()->toggleable(),
                 IconColumn::make('phone_starts_with_zero')

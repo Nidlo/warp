@@ -24,7 +24,7 @@ class ReportFactory extends Factory
     {
         return [
             'reporter_id' => User::factory(),
-            // Target left blank — caller fills in via state methods or explicit override.
+            // Target left blank - caller fills in via state methods or explicit override.
             'target_type' => User::class,
             'target_id' => User::factory(),
             'reason' => fake()->sentence(),

@@ -17,9 +17,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 /**
- * QA-AD-AUTH-004 / QA-AD-AUTH-010 — Self-service TOTP enrollment + recovery
+ * QA-AD-AUTH-004 / QA-AD-AUTH-010 - Self-service TOTP enrollment + recovery
  * code generation. Recovery codes are rendered ONCE after a successful
- * verification (security best practice — only the user has them; the server
+ * verification (security best practice - only the user has them; the server
  * keeps the encrypted set for verification but never re-displays).
  */
 class EnableTwoFactor extends Page implements HasForms
@@ -137,7 +137,7 @@ class EnableTwoFactor extends Page implements HasForms
     }
 
     /**
-     * QA-AD-AUTH-004 (rev) — toggle Email OTP for this admin. Requires
+     * QA-AD-AUTH-004 (rev) - toggle Email OTP for this admin. Requires
      * a verified email address (so we don't try to send to an unconfirmed
      * inbox).
      */
@@ -164,7 +164,7 @@ class EnableTwoFactor extends Page implements HasForms
     }
 
     /**
-     * QA-AD-AUTH-004 (rev) — toggle SMS OTP for this admin. Requires
+     * QA-AD-AUTH-004 (rev) - toggle SMS OTP for this admin. Requires
      * a verified phone number.
      */
     public function toggleSmsOtp(): void

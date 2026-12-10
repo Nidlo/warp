@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-04 — Per-week signup cohort funnel. For each signup-week in
+ * AD-NIDLO-RPT-04 - Per-week signup cohort funnel. For each signup-week in
  * the chosen range, count distinct users who reached each stage:
  *   1. Signed up (users.created_at)
  *   2. Onboarded (users.onboarded_at IS NOT NULL)
@@ -28,7 +28,7 @@ use Throwable;
  *   4. First payment-success (payments.payer_id, status=success)
  *
  * The report doesn't constrain the stage timestamps to within the same
- * week as signup — what we want is the cohort's lifetime conversion at
+ * week as signup - what we want is the cohort's lifetime conversion at
  * report-generation time, not "how many signed up + onboarded in the
  * SAME week" (which is brittle for users who sign up Sunday and onboard
  * Monday). Postgres `FILTER` aggregates + EXISTS subqueries keep the SQL
@@ -56,7 +56,7 @@ class OnboardingFunnelPage extends Page implements HasForms
 
     public static function canAccess(): bool
     {
-        // Funnel reads payment counts — gate on payment.view like
+        // Funnel reads payment counts - gate on payment.view like
         // DailyRevenuePage so finance + super-admin land here, support
         // doesn't.
         return Auth::user()?->can('payment.view') === true;
@@ -181,7 +181,7 @@ class OnboardingFunnelPage extends Page implements HasForms
     private function pct(int $numerator, int $denominator): string
     {
         if ($denominator === 0) {
-            return '—';
+            return '-';
         }
 
         return number_format(($numerator / $denominator) * 100, 1).'%';

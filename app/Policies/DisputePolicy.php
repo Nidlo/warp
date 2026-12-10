@@ -8,7 +8,7 @@ use App\Models\Dispute;
 use App\Models\User;
 
 /**
- * AD-NIDLO-DISPUTE-* — Dispute admin gates. View open to any user holding
+ * AD-NIDLO-DISPUTE-* - Dispute admin gates. View open to any user holding
  * dispute.view OR user.view (support / finance / moderator inherit). Workflow
  * actions (assign / investigate / resolve / close) require dispute.resolve
  * (support + super-admin). super-admin gets a Gate::before pass for all.
@@ -52,7 +52,7 @@ class DisputePolicy
 
     public function update(User $actor, Dispute $dispute): bool
     {
-        // No generic update — use specific workflow actions.
+        // No generic update - use specific workflow actions.
         return false;
     }
 

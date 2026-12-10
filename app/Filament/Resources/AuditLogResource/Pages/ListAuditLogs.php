@@ -25,7 +25,7 @@ class ListAuditLogs extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        // No create — audit_logs is write-only via LogsAdminActions trait.
+        // No create - audit_logs is write-only via LogsAdminActions trait.
         // Export is the only header action: date-range CSV / JSONL download.
         return [
             $this->exportAuditLogAction(),
@@ -33,7 +33,7 @@ class ListAuditLogs extends ListRecords
     }
 
     /**
-     * QA-AD-AUDIT-007 — Manual date-range audit-log export. Streamed so a
+     * QA-AD-AUDIT-007 - Manual date-range audit-log export. Streamed so a
      * 90-day range over a busy quarter doesn't blow PHP memory. Format
      * choice (CSV / JSONL) lets the operator drop the file straight into
      * either spreadsheets or the same JSONL shape we'll use for the daily

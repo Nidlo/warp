@@ -61,7 +61,7 @@ final readonly class CreateCity
             return $existing;
         }
 
-        // New user-suggested cities land in the pending bucket — they
+        // New user-suggested cities land in the pending bucket - they
         // don't appear in the default location dropdown until an admin
         // approves. (BE-NIDLO-LOOKUP-08)
         return City::create([

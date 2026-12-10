@@ -33,7 +33,7 @@ class SentrySmokeTest extends Command
         $dsn = (string) (config('sentry.dsn') ?? '');
 
         if ($dsn === '') {
-            $this->warn('SENTRY_DSN is not set — skipping. Set it in .env to enable Sentry.');
+            $this->warn('SENTRY_DSN is not set - skipping. Set it in .env to enable Sentry.');
             $this->line('Once set, re-run: php artisan sentry:smoke-test');
 
             return self::SUCCESS;
@@ -46,7 +46,7 @@ class SentrySmokeTest extends Command
         }
 
         $message = (string) ($this->option('message')
-            ?: 'sentry:smoke-test — '.now()->toIso8601String());
+            ?: 'sentry:smoke-test - '.now()->toIso8601String());
 
         // Tag the event so it's trivially filterable in the Sentry UI.
         configureScope(function (Scope $scope): void {

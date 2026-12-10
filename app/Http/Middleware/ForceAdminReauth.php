@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * QA-AD-AUTH-008 — Admin-panel-only inactivity timeout. Stamps
+ * QA-AD-AUTH-008 - Admin-panel-only inactivity timeout. Stamps
  * `admin_last_activity_at` in the session on every authenticated panel
  * request and forces a re-login if the stamp is older than the configured
  * idle window. Independent of `session.lifetime` so the client PWA's
@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Excluded paths: login/logout (so the admin can complete those flows
  * without bouncing) and Livewire's update endpoint (so background polls
  * don't immediately flip an already-expired session into a redirect loop
- * — the next regular GET will catch it).
+ * - the next regular GET will catch it).
  */
 class ForceAdminReauth
 {

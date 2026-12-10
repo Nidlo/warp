@@ -1,12 +1,12 @@
 // Auth helpers. Two modes:
 //
-//   1. Sanctum personal access token (Bearer) — preferred for stress tests.
+//   1. Sanctum personal access token (Bearer) - preferred for stress tests.
 //      Skips the OTP dance entirely. Token issued by scripts/seed-staging.sh.
 //      Pass via env: SANCTUM_TOKEN=...
 //
 //   2. SPA cookie + CSRF (mimics the browser exactly). Heavier; use only
 //      when you want to load-test the Sanctum cookie path specifically.
-//      Currently we don't — but the helper is here for v2.
+//      Currently we don't - but the helper is here for v2.
 
 import http from 'k6/http';
 import { check } from 'k6';

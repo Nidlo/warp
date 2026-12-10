@@ -150,7 +150,7 @@ class ViewOrder extends ViewRecord
 
             FilamentNotification::make()
                 ->title('Refund + clawback issued')
-                ->body("Refunded {$refundedPayments} payment(s); clawed back from {$clawbackPayouts} payout(s).".($refundFailures > 0 ? " {$refundFailures} refund failure(s) — see logs." : ''))
+                ->body("Refunded {$refundedPayments} payment(s); clawed back from {$clawbackPayouts} payout(s).".($refundFailures > 0 ? " {$refundFailures} refund failure(s) - see logs." : ''))
                 ->success()
                 ->send();
         } catch (Throwable $e) {

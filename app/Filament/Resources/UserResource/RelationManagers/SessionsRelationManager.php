@@ -17,7 +17,7 @@ use Throwable;
 
 /**
  * Active Sanctum tokens for this user. Per-token revoke is the granular
- * alternative to "force-logout all devices" — surface the device label,
+ * alternative to "force-logout all devices" - surface the device label,
  * last_used_at + IP (if recorded), so support can pick the suspicious one.
  */
 class SessionsRelationManager extends RelationManager
@@ -34,7 +34,7 @@ class SessionsRelationManager extends RelationManager
             ->recordTitleAttribute('name')
             ->defaultSort('last_used_at', 'desc')
             ->columns([
-                TextColumn::make('name')->label('Device label')->placeholder('—'),
+                TextColumn::make('name')->label('Device label')->placeholder('-'),
                 TextColumn::make('last_used_at')->since()->placeholder('Never used'),
                 TextColumn::make('expires_at')->dateTime()->placeholder('No expiry'),
                 TextColumn::make('created_at')->label('Issued')->since()->sortable(),

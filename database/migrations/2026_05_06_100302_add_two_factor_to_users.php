@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * QA-AD-AUTH-004 / QA-AD-AUTH-010 — TOTP-based 2FA enrollment for admins.
+ * QA-AD-AUTH-004 / QA-AD-AUTH-010 - TOTP-based 2FA enrollment for admins.
  * Secret + recovery codes are stored encrypted via the Eloquent `encrypted`
  * casts on User. `two_factor_confirmed_at` gates `hasTwoFactorEnabled()` so
  * a half-completed enrollment does NOT count as enabled.

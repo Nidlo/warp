@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Sprint 35 — when the user submits the AI scan without a heightCm AND
+     * Sprint 35 - when the user submits the AI scan without a heightCm AND
      * without a reference-object size AND with this flag set, Fitscan
      * estimates the person's height directly from the front photo using
      * Claude vision (door frames, furniture, body proportions). Default

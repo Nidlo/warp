@@ -22,14 +22,14 @@ final class MediaValidator
 {
     /**
      * Mime types we accept for plain images (avatar, portfolio, references,
-     * chat photos, review photos). Stays narrow on purpose — gif / svg open
+     * chat photos, review photos). Stays narrow on purpose - gif / svg open
      * separate vectors (animation flicker, embedded JS).
      */
     public const IMAGE_MIME_ALLOWLIST = [
         'image/jpeg',
         'image/png',
         'image/webp',
-        // QA-BE-MEDIA-005 — iPhone camera default since iOS 11. ImageKit
+        // QA-BE-MEDIA-005 - iPhone camera default since iOS 11. ImageKit
         // auto-converts HEIC → JPEG on upload, but we'd reject the file
         // at the validator before it ever reached ImageKit. Allowing
         // both registered IANA spellings.
@@ -38,7 +38,7 @@ final class MediaValidator
     ];
 
     /**
-     * Mime types we accept for verification documents — images PLUS PDF, since
+     * Mime types we accept for verification documents - images PLUS PDF, since
      * Ghana ID / business registration scans frequently arrive as PDFs.
      */
     public const DOCUMENT_MIME_ALLOWLIST = [
@@ -52,7 +52,7 @@ final class MediaValidator
 
     public const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
-    public const DOCUMENT_MAX_BYTES = 15 * 1024 * 1024; // 15 MB — PDFs run larger
+    public const DOCUMENT_MAX_BYTES = 15 * 1024 * 1024; // 15 MB - PDFs run larger
 
     /**
      * Validate that the upload is a real image of an accepted format and is

@@ -57,7 +57,7 @@ class VerificationDocumentPolicy
 
     public function create(User $user): bool
     {
-        // Documents are uploaded by designers via the PWA — admins never create them here.
+        // Documents are uploaded by designers via the PWA - admins never create them here.
         return false;
     }
 }

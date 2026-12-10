@@ -12,7 +12,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-11 — Private-beta KPI card. Shows total verified vs
+ * AD-NIDLO-DASHBOARD-11 - Private-beta KPI card. Shows total verified vs
  * pending designers, total clients, and orders this week with a delta vs
  * the previous week so leadership can eyeball growth at a glance.
  */

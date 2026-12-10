@@ -25,7 +25,7 @@
                 Clients see Nidlo normally. Use "Enable maintenance mode" before a coordinated deploy so the PWA shows the banner across all tabs.
             </x-slot>
             <p class="text-sm text-gray-600 dark:text-gray-300">
-                The flag lives in Redis and is read by the PWA via <code>GET /api/system/maintenance</code> (unauthenticated, throttled 120/min/IP). Toggling does NOT 503 the admin panel — operator access is preserved during the outage so you can flip it back off.
+                The flag lives in Redis and is read by the PWA via <code>GET /api/system/maintenance</code> (unauthenticated, throttled 120/min/IP). Toggling does NOT 503 the admin panel - operator access is preserved during the outage so you can flip it back off.
             </p>
         </x-filament::section>
     @endif

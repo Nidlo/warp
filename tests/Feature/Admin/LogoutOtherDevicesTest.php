@@ -86,7 +86,7 @@ it('audit-logs admin.logout_other_devices with revoke counts', function (): void
 it('blocks unauthenticated POSTs (redirect or 401)', function (): void {
     $response = $this->post('/admin/security/logout-other-devices');
 
-    // The auth middleware bounces unauthenticated callers — exact status
+    // The auth middleware bounces unauthenticated callers - exact status
     // depends on the app's redirect-to-login binding (302 in browser, 401
     // for JSON-y clients). The point is: not 200/204.
     expect($response->status())->toBeIn([302, 401, 419]);

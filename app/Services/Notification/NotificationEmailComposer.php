@@ -9,13 +9,13 @@ use App\Models\User;
 use Illuminate\Support\Facades\URL;
 
 /**
- * BE-NIDLO-NOTIF-09 — Composes the email subject + Blade-rendered HTML
+ * BE-NIDLO-NOTIF-09 - Composes the email subject + Blade-rendered HTML
  * for a notification. Keeps the per-type wording in ONE place so adding
  * a new NotificationType doesn't require touching ResendMailer or
  * NotificationService.
  *
  * The shape returned by compose() is `{subject, html, unsubscribeUrl}`
- * — ResendMailer takes them as positional args.
+ * - ResendMailer takes them as positional args.
  */
 class NotificationEmailComposer
 {

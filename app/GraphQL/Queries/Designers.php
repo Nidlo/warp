@@ -29,7 +29,7 @@ final readonly class Designers
             'price_min' => $input['priceMin'] ?? null,
             'price_max' => $input['priceMax'] ?? null,
             'min_rating' => isset($input['minRating']) ? (float) $input['minRating'] : null,
-            // Default to filtering OUT paused designers — surfacing unavailable
+            // Default to filtering OUT paused designers - surfacing unavailable
             // designers in search is confusing UX. Clients can opt in to
             // showing paused designers via `acceptingOnly: false` (used by
             // admin tooling and the "show paused too" toggle).

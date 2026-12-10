@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Key/value store for admin-mutable runtime config. The primary key is
- * the string `key` (no surrogate id) — there's only ever one row per
+ * the string `key` (no surrogate id) - there's only ever one row per
  * setting. Reads are cached for an hour because settings change rarely
  * but are read on every request that touches the integration they
  * back. `put()` writes the row + busts the cache atomically.

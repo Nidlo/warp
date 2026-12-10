@@ -20,7 +20,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
 
 /**
- * AD-NIDLO-SPEC-01..02 — Specialization catalog. CRUD + 2 inline toggles.
+ * AD-NIDLO-SPEC-01..02 - Specialization catalog. CRUD + 2 inline toggles.
  * Slug auto-generates on create from name (no Spatie HasSlug on this model;
  * applied via mutateFormDataBeforeCreate). Bulk-edit is_quick_filter is the
  * ONLY allowed bulk action per QA spec.

@@ -36,7 +36,7 @@ return new class extends Migration
             $table->string('side_image_path')->nullable();
             $table->unsignedSmallInteger('height_cm')->nullable();
 
-            // Successful pipeline output — measurements + landmarks + photo refs.
+            // Successful pipeline output - measurements + landmarks + photo refs.
             // Matches the previous `ExtractAiMeasurementsResult` GraphQL shape.
             $table->jsonb('result_data')->nullable();
 

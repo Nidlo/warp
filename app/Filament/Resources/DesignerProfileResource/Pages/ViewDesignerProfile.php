@@ -56,7 +56,7 @@ class ViewDesignerProfile extends ViewRecord
                 && Auth::user()?->can('toggleAccepting', $profile) === true)
             ->requiresConfirmation()
             ->modalHeading($isAccepting ? 'Pause designer (admin override)' : 'Resume designer')
-            ->modalDescription('The designer can still flip this themselves from the PWA — admin override is for ops use cases (suspended pending review, etc.).')
+            ->modalDescription('The designer can still flip this themselves from the PWA - admin override is for ops use cases (suspended pending review, etc.).')
             ->action(function () use ($profile, $isAccepting): void {
                 $this->doToggleAccepting($profile, ! $isAccepting);
             });
@@ -135,7 +135,7 @@ class ViewDesignerProfile extends ViewRecord
                 && Auth::user()?->can('hardDelete', $profile) === true)
             ->requiresConfirmation()
             ->modalHeading('Hard-delete designer profile')
-            ->modalDescription('Cancels every active order (with refund per OrderService) and soft-deletes the DesignerProfile. The user account is preserved — they keep client capability per the platform\'s capability model. Super-admin only.')
+            ->modalDescription('Cancels every active order (with refund per OrderService) and soft-deletes the DesignerProfile. The user account is preserved - they keep client capability per the platform\'s capability model. Super-admin only.')
             ->form([
                 Textarea::make('reason')
                     ->label('Reason')
@@ -159,7 +159,7 @@ class ViewDesignerProfile extends ViewRecord
                 && Auth::user()?->can('restore', $profile) === true)
             ->requiresConfirmation()
             ->modalHeading('Undo hard-delete')
-            ->modalDescription('Brings the designer profile back. Cancelled orders STAY cancelled — those refunds already fired. Use only if the hard-delete itself was a mistake.')
+            ->modalDescription('Brings the designer profile back. Cancelled orders STAY cancelled - those refunds already fired. Use only if the hard-delete itself was a mistake.')
             ->action(function () use ($profile): void {
                 $this->doRestore($profile);
             });
@@ -330,7 +330,7 @@ class ViewDesignerProfile extends ViewRecord
             $orderService = app(OrderService::class);
             // OrderService::cancelOrder requires the actor to be a participant
             // of the order (assertParticipant in OrderService.php). Admin isn't
-            // — so we cancel as the designer (who IS a participant). The
+            // - so we cancel as the designer (who IS a participant). The
             // audit_logs row above records the admin as the actor for the
             // hard-delete itself, plus the order's cancel_reason carries the
             // admin context for cross-reference.
@@ -340,7 +340,7 @@ class ViewDesignerProfile extends ViewRecord
                 // Cancel every active order. Any status that's not terminal
                 // (Delivered / Cancelled / Declined) gets the cascade.
                 // Note: array_diff would coerce enum cases to strings and blow
-                // up — filter by identity instead.
+                // up - filter by identity instead.
                 $terminal = [OrderStatus::Delivered, OrderStatus::Cancelled, OrderStatus::Declined];
                 $activeStatusValues = array_values(array_map(
                     fn (OrderStatus $s) => $s->value,
@@ -377,7 +377,7 @@ class ViewDesignerProfile extends ViewRecord
 
             FilamentNotification::make()
                 ->title('Designer profile hard-deleted')
-                ->body("Cancelled {$cancelled} active order(s)".($cancelFailures > 0 ? ", {$cancelFailures} cancel failure(s) — see laravel.log." : '.'))
+                ->body("Cancelled {$cancelled} active order(s)".($cancelFailures > 0 ? ", {$cancelFailures} cancel failure(s) - see laravel.log." : '.'))
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -433,8 +433,8 @@ class ViewDesignerProfile extends ViewRecord
 
         foreach ($images as $index => $image) {
             $caption = $image['caption'] ?? '(no caption)';
-            $hidden = ($image['is_hidden'] ?? false) ? ' — already hidden' : '';
-            $options[$index] = sprintf('Image %d — %s%s', $index + 1, $caption, $hidden);
+            $hidden = ($image['is_hidden'] ?? false) ? ' - already hidden' : '';
+            $options[$index] = sprintf('Image %d - %s%s', $index + 1, $caption, $hidden);
         }
 
         return $options;
