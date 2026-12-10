@@ -234,7 +234,8 @@ class MeasurementService
     public function claimByPhone(User $user): int
     {
         $phone = $user->phone;
-        if ($phone === null || $phone === '') {
+        // Parked measurements go only to a verified owner of the phone.
+        if ($phone === null || $phone === '' || $user->phone_verified_at === null) {
             return 0;
         }
 

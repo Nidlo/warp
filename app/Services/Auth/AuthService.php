@@ -169,12 +169,71 @@ class AuthService
      * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}}
      */
     /**
+     * Normalise a phone or email the way it is stored, so lookups, OTP
+     * delivery and the final write all use the same value.
+     */
+    public function normalizeContact(string $channel, string $value): string
+    {
+        return $channel === 'PHONE'
+            ? PhoneValidationService::normalize(trim($value))
+            : mb_strtolower(trim($value));
+    }
+
+    /**
+     * Refuse a phone or email that already belongs to someone else. An
+     * email another account only typed in (never verified) is not theirs
+     * yet, so it does not block the change.
+     */
+    public function assertContactAvailable(User $user, string $channel, string $value): void
+    {
+        $taken = User::query()
+            ->whereKeyNot($user->id)
+            ->when(
+                $channel === 'PHONE',
+                fn ($q) => $q->where('phone', $value),
+                fn ($q) => $q->whereRaw('LOWER(email) = ?', [$value])->whereNotNull('email_verified_at'),
+            )
+            ->exists();
+
+        if ($taken) {
+            throw ValidationException::withMessages([
+                'value' => [$channel === 'PHONE'
+                    ? 'That phone number is already linked to another account.'
+                    : 'That email is already linked to another account.'],
+            ]);
+        }
+    }
+
+    /**
+     * Store a phone or email the user has just proven they own (the caller
+     * verified the one-time code sent to it), then claim any orders and
+     * measurements parked against it.
+     */
+    public function applyVerifiedContact(User $user, string $channel, string $value): User
+    {
+        return DB::transaction(function () use ($user, $channel, $value): User {
+            $this->assertContactAvailable($user, $channel, $value);
+
+            if ($channel === 'PHONE') {
+                $user->forceFill(['phone' => $value, 'phone_verified_at' => now()])->save();
+            } else {
+                $this->releaseUnverifiedEmail($value);
+                $user->forceFill(['email' => $value, 'email_verified_at' => now()])->save();
+            }
+
+            $this->linkOrphansByPhone($user);
+
+            return $user->refresh();
+        });
+    }
+
+    /**
      * The provider has just proven ownership of `$email`. Any account that
      * holds the same address without having verified it loses it, so the
      * real owner can sign up; the unverified claim may have been typed by
      * someone else.
      */
-    private function releaseUnverifiedEmail(string $email): void
+    public function releaseUnverifiedEmail(string $email): void
     {
         $holder = User::query()
             ->where('email', $email)
@@ -558,7 +617,9 @@ class AuthService
      */
     public function linkOrdersByPhone(User $user): int
     {
-        if (! $user->phone) {
+        // Only a verified phone proves the orders are this person's: an
+        // unverified number could have been typed in to claim someone else's.
+        if (! $user->phone || $user->phone_verified_at === null) {
             return 0;
         }
 
@@ -586,7 +647,7 @@ class AuthService
      */
     public function linkOrdersByEmail(User $user): int
     {
-        if (! $user->email) {
+        if (! $user->email || $user->email_verified_at === null) {
             return 0;
         }
 
