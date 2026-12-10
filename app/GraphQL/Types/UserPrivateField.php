@@ -6,6 +6,7 @@ namespace App\GraphQL\Types;
 
 use App\Models\DesignerProfile;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -56,6 +57,49 @@ final readonly class UserPrivateField
     public function formattedAddress(User $user): ?string
     {
         return $this->isSelf($user) ? $user->formatted_address : null;
+    }
+
+    /**
+     * Body height is health-adjacent personal data. Reviewers and clients
+     * reach the public graph through reviews and designer pages, so only
+     * the user sees their own value.
+     */
+    public function heightCm(User $user): ?int
+    {
+        return $this->isSelf($user) && $user->height_cm !== null ? (int) $user->height_cm : null;
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    public function tourProgress(User $user): ?array
+    {
+        return $this->isSelf($user) ? $user->tour_progress : null;
+    }
+
+    public function phoneVerifiedAt(User $user): ?CarbonInterface
+    {
+        return $this->isSelf($user) ? $user->phone_verified_at : null;
+    }
+
+    public function emailVerifiedAt(User $user): ?CarbonInterface
+    {
+        return $this->isSelf($user) ? $user->email_verified_at : null;
+    }
+
+    public function onboardedAt(User $user): ?CarbonInterface
+    {
+        return $this->isSelf($user) ? $user->onboarded_at : null;
+    }
+
+    public function termsAcceptedAt(User $user): ?CarbonInterface
+    {
+        return $this->isSelf($user) ? $user->terms_accepted_at : null;
+    }
+
+    public function termsAcceptedVersion(User $user): ?string
+    {
+        return $this->isSelf($user) ? $user->terms_accepted_version : null;
     }
 
     /**
