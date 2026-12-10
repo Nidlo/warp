@@ -167,6 +167,27 @@ class AuthService
      *                                        on first signup. No-op for existing users. (BE-NIDLO-AUTH-21)
      * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}}
      */
+    /**
+     * The provider has just proven ownership of `$email`. Any account that
+     * holds the same address without having verified it loses it, so the
+     * real owner can sign up; the unverified claim may have been typed by
+     * someone else.
+     */
+    private function releaseUnverifiedEmail(string $email): void
+    {
+        $holder = User::query()
+            ->where('email', $email)
+            ->whereNull('email_verified_at')
+            ->first();
+
+        if ($holder === null) {
+            return;
+        }
+
+        $holder->forceFill(['email' => null])->save();
+        Log::warning('Released an unverified email claimed by another account', ['user_id' => $holder->id]);
+    }
+
     public function findOrCreateBySocialProvider(
         string $provider,
         string $providerId,
@@ -191,7 +212,12 @@ class AuthService
         }
 
         if ($email) {
-            $user = User::where('email', $email)->first();
+            // `$email` is provider-verified (SocialAuthService drops
+            // unverified ones). Link only to an account whose own email was
+            // verified too: an email typed into a profile without
+            // verification must not let a provider sign-in land in that
+            // account.
+            $user = User::where('email', $email)->whereNotNull('email_verified_at')->first();
 
             if ($user) {
                 $user->update([
@@ -216,18 +242,24 @@ class AuthService
             $this->guardAgainstSoftDeletedEmail($email);
         }
 
-        $user = DB::transaction(fn () => User::create([
-            'email' => $email,
-            'first_name' => $firstName,
-            'last_name' => $lastName,
-            $providerColumn => $providerId,
-            'email_verified_at' => $email ? now() : null,
-            'is_verified' => true,
-            'last_active_at' => now(),
-            'terms_accepted_at' => now(),
-            'terms_accepted_version' => config('legal.terms_version'),
-            'invitation_token' => $invitationToken,
-        ]));
+        $user = DB::transaction(function () use ($email, $firstName, $lastName, $providerColumn, $providerId, $invitationToken): User {
+            if ($email) {
+                $this->releaseUnverifiedEmail($email);
+            }
+
+            return User::create([
+                'email' => $email,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                $providerColumn => $providerId,
+                'email_verified_at' => $email ? now() : null,
+                'is_verified' => true,
+                'last_active_at' => now(),
+                'terms_accepted_at' => now(),
+                'terms_accepted_version' => config('legal.terms_version'),
+                'invitation_token' => $invitationToken,
+            ]);
+        });
 
         // A fresh social-login user has no phone yet, so claimByPhone is a
         // no-op. linkOrphansByPhone handles that gracefully and we keep
