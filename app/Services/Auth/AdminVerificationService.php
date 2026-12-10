@@ -142,6 +142,7 @@ class AdminVerificationService
             'Your Nidlo admin login code',
             $html,
             null, // Login codes don't carry an unsubscribe header - these are transactional, not marketing.
+            'admin_login_code',
         );
     }
 
@@ -154,6 +155,6 @@ class AdminVerificationService
         }
 
         $body = "Your Nidlo admin code is: {$code}. Expires in 5 minutes. Do not share it.";
-        $this->sms->send($user->phone, $body);
+        $this->sms->send($user->phone, $body, 'admin_login_code', $user->id);
     }
 }

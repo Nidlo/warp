@@ -20,6 +20,14 @@ use Throwable;
 class OutboundMessageLogger
 {
     /**
+     * Categories whose body carries a one-time code. The log is readable by
+     * support staff, so the code itself is never stored.
+     */
+    public const REDACTED_CATEGORIES = ['otp', 'admin_login_code'];
+
+    public const REDACTED_BODY = '[one-time code withheld from the log]';
+
+    /**
      * Persist one delivery attempt.
      *
      * @param  array<string, mixed>|null  $meta  Failover trail / provider extras.
@@ -46,7 +54,7 @@ class OutboundMessageLogger
                 'recipient' => $recipient,
                 'sender_id' => $senderId,
                 'subject' => $subject,
-                'body' => $body,
+                'body' => in_array($category, self::REDACTED_CATEGORIES, true) ? self::REDACTED_BODY : $body,
                 'status' => $status,
                 'provider_message_id' => $providerMessageId,
                 'error' => $error,
