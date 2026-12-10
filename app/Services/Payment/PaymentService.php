@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\OrderStatus;
 use App\Enums\PaymentLinkStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentProvider;
@@ -43,10 +44,11 @@ class PaymentService
         ?string $sessionId = null,
         ?string $idempotencyKey = null,
         ?string $scheduleItemId = null,
+        ?string $redirectUrl = null,
     ): Payment {
         // If resuming OTP verification, find existing payment and verify OTP
         if ($otp !== null && $sessionId !== null) {
-            return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId);
+            return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId, $redirectUrl);
         }
 
         // Idempotency: if the client retries the exact same tap, return the existing pending payment
@@ -126,6 +128,7 @@ class PaymentService
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
+            redirectUrl: $redirectUrl,
             email: $email,
             phone: $phone,
             description: "Nidlo {$type->value} for order",
@@ -261,6 +264,7 @@ class PaymentService
                 'token' => ['This link is no longer attached to an order.'],
             ]);
         }
+        $this->assertOrderAcceptsPayments($order);
 
         // Sweep any stale pending attempt on this same link before we
         // try to insert a fresh one. Mirrors the (order, type) sweep
@@ -391,6 +395,7 @@ class PaymentService
         ?string $phone,
         string $otp,
         string $sessionId,
+        ?string $redirectUrl = null,
     ): Payment {
         $payment = Payment::where('order_id', $order->id)
             ->where('payer_id', $payer->id)
@@ -426,10 +431,13 @@ class PaymentService
 
         $initiationData = new PaymentInitiationData(
             reference: $payment->reference,
-            amountInPesewas: $payment->amount,
+            // The surcharge is part of what the payer owes; charging only the
+            // base amount here silently waived it on OTP-verified payments.
+            amountInPesewas: $payment->total_charged_pesewas ?: $payment->amount,
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
+            redirectUrl: $redirectUrl,
             email: $email,
             phone: $phone,
             otp: $otp,
@@ -495,6 +503,10 @@ class PaymentService
             $payment->update(['provider_status' => $response->providerStatus]);
 
             if ($response->providerStatus === 'success') {
+                if (! $this->reportedAmountMatches($payment, $response->data)) {
+                    return $payment->refresh();
+                }
+
                 return $this->markPaymentSuccess($payment, $response->data);
             }
 
@@ -552,7 +564,66 @@ class PaymentService
             return $payment;
         }
 
+        if (! $this->reportedAmountMatches($payment, $data)) {
+            return $payment->refresh();
+        }
+
         return $this->markPaymentSuccess($payment, $data);
+    }
+
+    /**
+     * A success report only completes the payment when the amount and
+     * currency the gateway says it collected are what we asked for: a
+     * tampered checkout or a provider-side change must not mark a smaller
+     * charge as the full deposit. Fields the gateway omits are not checked.
+     * A mismatch leaves the payment pending and flags it for ops.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function reportedAmountMatches(Payment $payment, array $data): bool
+    {
+        $expected = (int) ($payment->total_charged_pesewas ?: $payment->amount);
+
+        $reported = null;
+        if (isset($data['amount']) && is_numeric($data['amount'])) {
+            // Paystack reports pesewas; Moolre reports cedis with decimals.
+            $reported = $payment->provider === PaymentProvider::Moolre
+                ? (int) round(((float) $data['amount']) * 100)
+                : (int) $data['amount'];
+        }
+
+        $currency = isset($data['currency']) && is_string($data['currency'])
+            ? strtoupper($data['currency'])
+            : null;
+
+        $amountOk = $reported === null || $reported === $expected;
+        $currencyOk = $currency === null || $currency === strtoupper((string) $payment->currency);
+
+        if ($amountOk && $currencyOk) {
+            return true;
+        }
+
+        Log::error('Payment success rejected: amount or currency mismatch', [
+            'payment_id' => $payment->id,
+            'expected_pesewas' => $expected,
+            'reported_pesewas' => $reported,
+            'expected_currency' => $payment->currency,
+            'reported_currency' => $currency,
+        ]);
+
+        $payment->update([
+            'metadata' => array_merge($payment->metadata ?? [], [
+                'needs_review' => true,
+                'amount_mismatch' => [
+                    'expected_pesewas' => $expected,
+                    'reported_pesewas' => $reported,
+                    'reported_currency' => $currency,
+                    'at' => now()->toIso8601String(),
+                ],
+            ]),
+        ]);
+
+        return false;
     }
 
     /**
@@ -672,8 +743,23 @@ class PaymentService
     /**
      * @throws ValidationException
      */
+    /**
+     * Cancelled, declined and paused orders take no new money: a payment
+     * there would have to be refunded by hand.
+     */
+    private function assertOrderAcceptsPayments(Order $order): void
+    {
+        if (in_array($order->status, [OrderStatus::Cancelled, OrderStatus::Declined, OrderStatus::Paused], true)) {
+            throw ValidationException::withMessages([
+                'order' => ['This order is not accepting payments right now.'],
+            ]);
+        }
+    }
+
     private function validatePaymentInitiation(Order $order, User $payer, PaymentType $type, bool $perInstallment = false): void
     {
+        $this->assertOrderAcceptsPayments($order);
+
         if ($order->confirmed_price === null) {
             throw ValidationException::withMessages([
                 'order' => ['Order must have a confirmed price before payment.'],

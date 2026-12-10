@@ -149,6 +149,17 @@ final readonly class UpdateOrder
                 ]);
             }
 
+            // Money already collected stays covered: the price may rise
+            // (extra work) but never drop below what the client has paid.
+            $alreadyPaid = (int) ($order->payment_summary['total_paid'] ?? 0);
+            if ($alreadyPaid > 0
+                && ($newConfirmedPricePesewas === null || $newConfirmedPricePesewas < $alreadyPaid)) {
+                throw ValidationException::withMessages([
+                    'confirmedPrice' => ['The agreed price can\'t be lower than what the client has already paid (GHS '
+                        .number_format($alreadyPaid / 100, 2).').'],
+                ]);
+            }
+
             if ($newConfirmedPricePesewas !== $order->confirmed_price) {
                 $order->confirmed_price = $newConfirmedPricePesewas;
                 $changes[] = $newConfirmedPricePesewas === null
