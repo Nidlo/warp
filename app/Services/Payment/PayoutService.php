@@ -8,8 +8,11 @@ use App\Enums\PayoutStatus;
 use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\PlatformAccount;
+use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class PayoutService
 {
@@ -34,6 +37,16 @@ class PayoutService
 
             return null;
         }
+
+        // A webhook and a status poll can report the same payment at once.
+        // Only one of them may decide whether a payout exists and send it;
+        // the other waits, then finds the payout already there.
+        return Cache::lock('payout:payment:'.$payment->id, 120)
+            ->block(30, fn (): ?Payout => $this->processInstantPayoutLocked($payment));
+    }
+
+    private function processInstantPayoutLocked(Payment $payment): ?Payout
+    {
 
         // Idempotency: skip if a TERMINAL or wallet-holding payout
         // already exists. A previously Failed payout is allowed to
@@ -214,17 +227,25 @@ class PayoutService
             return null;
         }
 
-        if ($payout->isSuccess()) {
-            return $payout;
-        }
-
-        $payout->update([
-            'status' => PayoutStatus::Success,
-            'transferred_at' => now(),
-            'metadata' => array_merge($payout->metadata ?? [], ['success_data' => $data]),
+        return $this->settleAsPaid($payout, fn (Payout $locked): array => [
+            'metadata' => array_merge($locked->metadata ?? [], ['success_data' => $data]),
         ]);
+    }
 
-        return $payout->refresh();
+    /**
+     * Record a payout an admin paid outside the gateway.
+     */
+    public function markManuallyPaid(Payout $payout, string $manualReference, string $reason, ?string $actorId): Payout
+    {
+        return $this->settleAsPaid($payout, fn (Payout $locked): array => [
+            'provider_reference' => $manualReference,
+            'metadata' => array_merge($locked->metadata ?? [], [
+                'manual_override' => true,
+                'manual_override_reason' => $reason,
+                'manual_override_by' => $actorId,
+                'manual_override_at' => now()->toIso8601String(),
+            ]),
+        ]);
     }
 
     /**
@@ -241,30 +262,124 @@ class PayoutService
             return null;
         }
 
-        if ($payout->isFailed()) {
-            return $payout;
-        }
+        return DB::transaction(function () use ($payout, $data): Payout {
+            /** @var Payout $locked */
+            $locked = Payout::query()->lockForUpdate()->findOrFail($payout->id);
 
-        // Reverse the virtual wallet withdrawal: deposit back to designer.
-        try {
-            $designer = $payout->designer;
-            if ($designer !== null) {
-                $designer->deposit($payout->net_amount, [
+            if ($locked->isFailed()) {
+                return $locked;
+            }
+
+            // A payout already confirmed as paid is never turned back into
+            // a failure automatically: re-crediting the designer would pay
+            // them twice if the money did arrive. Ops decide.
+            if ($locked->isSuccess()) {
+                Log::error('Gateway reported failure for a payout already marked paid', [
+                    'payout_id' => $locked->id,
+                ]);
+                $locked->update([
+                    'metadata' => array_merge($locked->metadata ?? [], [
+                        'needs_reconciliation' => true,
+                        'failure_after_success' => $data,
+                    ]),
+                ]);
+
+                return $locked->refresh();
+            }
+
+            // Only a Processing payout has its amount withdrawn from the
+            // designer's wallet; that is the only state with something to give back.
+            /** @var User|null $designer */
+            $designer = $locked->designer;
+            if ($locked->status === PayoutStatus::Processing && $designer !== null) {
+                $designer->deposit($locked->net_amount, [
                     'type' => 'payout_reversal',
-                    'payout_id' => $payout->id,
+                    'payout_id' => $locked->id,
                     'reason' => 'external_transfer_failed',
                 ]);
             }
-        } catch (\Throwable $e) {
-            Log::error('Failed to reverse wallet withdrawal on payout failure', [
-                'payout_id' => $payout->id,
-                'error' => $e->getMessage(),
+
+            $locked->update([
+                'status' => PayoutStatus::Failed,
+                'metadata' => array_merge($locked->metadata ?? [], [
+                    'failure_data' => $data,
+                    'needs_reconciliation' => false,
+                ]),
             ]);
-        }
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Mark a payout paid, keeping the designer's wallet consistent: a
+     * Failed or WalletPending payout has no withdrawal on the ledger (it
+     * was reversed, or never made), so one is recorded now. Without this
+     * a late success, or an admin marking a reversed payout as paid,
+     * would leave the designer both paid and credited.
+     *
+     * @param  callable(Payout): array<string, mixed>  $attributes
+     */
+    private function settleAsPaid(Payout $payout, callable $attributes): Payout
+    {
+        return DB::transaction(function () use ($payout, $attributes): Payout {
+            /** @var Payout $locked */
+            $locked = Payout::query()->lockForUpdate()->findOrFail($payout->id);
+
+            if ($locked->isSuccess()) {
+                return $locked;
+            }
+
+            /** @var User|null $designer */
+            $designer = $locked->designer;
+            $notWithdrawn = in_array($locked->status, [PayoutStatus::Failed, PayoutStatus::WalletPending], true);
+            if ($notWithdrawn && $designer !== null) {
+                // May take the balance below zero if the designer already
+                // spent the reversal; the debt then shows on their wallet.
+                $designer->forceWithdraw($locked->net_amount, [
+                    'type' => 'payout_withdrawal',
+                    'payout_id' => $locked->id,
+                    'reason' => 'paid_after_reversal',
+                ]);
+            }
+
+            $changes = $attributes($locked);
+            $changes['metadata'] = array_merge(
+                $changes['metadata'] ?? ($locked->metadata ?? []),
+                ['needs_reconciliation' => false],
+            );
+
+            $locked->update([
+                'status' => PayoutStatus::Success,
+                'transferred_at' => now(),
+            ] + $changes);
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * The gateway may have sent the money (timeout, 5xx, duplicate
+     * reference). Keep the withdrawal, keep the row Processing, and flag it:
+     * a webhook, a status poll or ops settle it. Retrying here could pay the
+     * designer twice.
+     */
+    private function holdForReconciliation(Payout $payout, GatewayResponse $response): Payout
+    {
+        Log::warning('Payout transfer outcome unknown; holding for reconciliation', [
+            'payout_id' => $payout->id,
+            'reference' => $payout->reference,
+            'provider' => $response->provider->value,
+        ]);
 
         $payout->update([
-            'status' => PayoutStatus::Failed,
-            'metadata' => array_merge($payout->metadata ?? [], ['failure_data' => $data]),
+            'provider' => $response->provider,
+            'status' => PayoutStatus::Processing,
+            'last_error' => substr($response->message, 0, 1000),
+            'metadata' => array_merge($payout->metadata ?? [], [
+                'needs_reconciliation' => true,
+                'unknown_outcome' => $response->data,
+            ]),
         ]);
 
         return $payout->refresh();
@@ -360,6 +475,8 @@ class PayoutService
                     'retry_response' => $response->data,
                 ]),
             ]);
+        } elseif ($response->outcomeUnknown) {
+            return $this->holdForReconciliation($payout, $response);
         } else {
             // Reverse the withdrawal since external transfer failed
             try {
@@ -496,6 +613,10 @@ class PayoutService
             return $payout->refresh();
         }
 
+        if ($response->outcomeUnknown) {
+            return $this->holdForReconciliation($payout, $response);
+        }
+
         // Transfer failed. Reverse the wallet withdrawal so the
         // designer's in-app balance reflects reality, mark the row
         // failed for ops visibility, and THROW so the queued retry
@@ -598,6 +719,8 @@ class PayoutService
                     'transfer_response' => $response->data,
                 ]),
             ]);
+        } elseif ($response->outcomeUnknown) {
+            return $this->holdForReconciliation($payout, $response);
         } else {
             // Reverse the withdrawal
             try {
@@ -650,8 +773,8 @@ class PayoutService
 
     private function generatePayoutReference(string $orderId): string
     {
-        $shortId = substr($orderId, 0, 8);
-
-        return 'PAYOUT-'.$shortId.'-'.time();
+        // Random suffix: second-resolution timestamps collided when two
+        // payouts for the same order were created in the same second.
+        return 'PAYOUT-'.substr($orderId, 0, 8).'-'.Str::lower(Str::ulid()->toBase32());
     }
 }

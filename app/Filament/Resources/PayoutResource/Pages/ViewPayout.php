@@ -218,17 +218,14 @@ class ViewPayout extends ViewRecord
     private function doManualOverride(Payout $payout, string $manualReference, string $reason): void
     {
         try {
-            $payout->update([
-                'status' => PayoutStatus::Success,
-                'provider_reference' => $manualReference,
-                'transferred_at' => now(),
-                'metadata' => array_merge($payout->metadata ?? [], [
-                    'manual_override' => true,
-                    'manual_override_reason' => $reason,
-                    'manual_override_by' => Auth::id(),
-                    'manual_override_at' => now()->toIso8601String(),
-                ]),
-            ]);
+            // Through the service so a reversed payout's wallet credit is
+            // taken back when it is marked paid.
+            app(PayoutService::class)->markManuallyPaid(
+                $payout,
+                $manualReference,
+                $reason,
+                Auth::id() !== null ? (string) Auth::id() : null,
+            );
 
             $this->logAdminAction('payout.manually_overridden', $payout, [
                 'reason' => $reason,

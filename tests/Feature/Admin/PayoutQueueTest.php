@@ -67,11 +67,15 @@ beforeEach(function (): void {
 // ── PayoutResource list (QA-AD-PAYOUT-001) ────────────────────────
 
 it('eager-loads designer + payment + order on the payout query', function (): void {
+    // One payout per payment: each needs its own payment.
     Payout::factory()
         ->count(3)
         ->create([
             'order_id' => $this->order->id,
-            'payment_id' => $this->payment->id,
+            'payment_id' => fn () => Payment::factory()->paystack()->success()->create([
+                'order_id' => $this->order->id,
+                'payer_id' => $this->client->id,
+            ])->id,
             'designer_id' => $this->designer->id,
         ]);
 
@@ -364,7 +368,10 @@ it('renders the payout list page including filter options', function (): void {
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designerNullName->id]);
     Payout::factory()->create([
         'order_id' => $this->order->id,
-        'payment_id' => $this->payment->id,
+        'payment_id' => Payment::factory()->paystack()->success()->create([
+            'order_id' => $this->order->id,
+            'payer_id' => $this->client->id,
+        ])->id,
         'designer_id' => $designerNullName->id,
         'status' => PayoutStatus::Failed,
     ]);

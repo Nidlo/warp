@@ -265,12 +265,22 @@ class MoolreService implements PaymentGateway
                 );
             }
 
-            // Duplicate reference
+            // Duplicate reference: a transfer with this reference already
+            // exists, so it may have been paid. Reconcile, never resend.
             if ($code === 'TP13') {
-                return GatewayResponse::failed(
+                return GatewayResponse::unknown(
                     PaymentProvider::Moolre,
                     'Duplicate transfer reference.',
-                    $body,
+                    $body ?? [],
+                );
+            }
+
+            // A server error may come after the transfer was accepted.
+            if ($response->serverError()) {
+                return GatewayResponse::unknown(
+                    PaymentProvider::Moolre,
+                    'Transfer status unknown.',
+                    is_array($body) ? $body : [],
                 );
             }
 
@@ -291,9 +301,11 @@ class MoolreService implements PaymentGateway
                 'error' => $e->getMessage(),
             ]);
 
-            return GatewayResponse::failed(
+            // Timeout or dropped connection: the request may have reached
+            // Moolre and moved money.
+            return GatewayResponse::unknown(
                 PaymentProvider::Moolre,
-                'Transfer service unavailable. Please try again.',
+                'Transfer status unknown.',
             );
         }
     }
