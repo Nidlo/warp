@@ -206,8 +206,15 @@ final readonly class UpdateOrder
             $changes[] = 'Measurement profile updated';
         }
 
-        // Client linking
+        // Client linking: only to one of the designer's existing clients
+        // (or unlinking), never to an arbitrary account id.
         if (array_key_exists('clientId', $input)) {
+            if ($input['clientId'] !== null
+                && ! Order::designerHasClient($user->id, (string) $input['clientId'])) {
+                throw ValidationException::withMessages([
+                    'clientId' => ['Pick a client from your client list, or enter their phone or email.'],
+                ]);
+            }
             $order->client_id = $input['clientId'];
             $changes[] = 'Client linked';
         }

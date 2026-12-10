@@ -203,9 +203,10 @@ it('allows designer to add reference images', function () use ($updateOrderMutat
     expect($data['blueprint']['reference_images'])->toHaveCount(2);
 });
 
-it('allows designer to link client by ID', function () use ($updateOrderMutation) {
+it('allows designer to link one of their existing clients by ID', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
     $client = User::factory()->client()->create();
+    Order::factory()->create(['designer_id' => $designer->id, 'client_id' => $client->id]);
     $order = Order::factory()->create([
         'designer_id' => $designer->id,
         'is_internal' => true,
@@ -226,6 +227,26 @@ it('allows designer to link client by ID', function () use ($updateOrderMutation
 
     $response->assertOk();
     expect($response->json('data.updateOrder.clientId'))->toBe($client->id);
+});
+
+it('refuses to link an account the designer has no order with', function () use ($updateOrderMutation) {
+    $designer = makeDesigner();
+    $stranger = User::factory()->client()->create();
+    $order = Order::factory()->create([
+        'designer_id' => $designer->id,
+        'is_internal' => true,
+        'client_id' => null,
+        'status' => 'confirmed',
+        'confirmed_price' => 30000,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $updateOrderMutation,
+        'variables' => ['input' => ['orderId' => $order->id, 'clientId' => $stranger->id]],
+    ]);
+
+    expect($response->json('errors.0.extensions.validation.clientId'))->not->toBeNull();
+    expect($order->fresh()->client_id)->toBeNull();
 });
 
 it('auto-links client when phone matches existing user on update', function () use ($updateOrderMutation) {
@@ -296,9 +317,14 @@ it('normalises client_phone on update so local-format input still auto-links (BE
     expect($response->json('data.updateOrder.clientPhone'))->toBe('+233241234567');
 });
 
-it('allows designer to attach measurement', function () use ($updateOrderMutation) {
+it('allows designer to attach a measurement the client shared by ordering from them', function () use ($updateOrderMutation) {
     $designer = makeDesigner();
     $client = User::factory()->client()->create();
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+        'is_internal' => false,
+    ]);
     $measurement = Measurement::factory()->create(['user_id' => $client->id]);
     $order = Order::factory()->create([
         'designer_id' => $designer->id,
