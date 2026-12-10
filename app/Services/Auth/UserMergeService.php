@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Request;
 use RuntimeException;
 
 /**
- * QA-AD-USER-005 / BE-NIDLO-AUTH-05 — Merge two user accounts that ended
+ * QA-AD-USER-005 / BE-NIDLO-AUTH-05 - Merge two user accounts that ended
  * up referring to the same person (typical case: phone signup, then OAuth
  * with the same email creates a duplicate). Migrates data the loser
  * "owns" onto the winner, preserves the loser's audit/admin attribution,
@@ -46,7 +46,7 @@ class UserMergeService
             $winnerId = $winner->getKey();
             $loserId = $loser->getKey();
 
-            // 1:1 profiles — only move when the winner doesn't already have one.
+            // 1:1 profiles - only move when the winner doesn't already have one.
             $counts['client_profile_moved'] = $this->moveOneToOne(
                 'client_profiles', 'user_id', $winnerId, $loserId
             );
@@ -54,7 +54,7 @@ class UserMergeService
                 'designer_profiles', 'user_id', $winnerId, $loserId
             );
 
-            // 1:N data the loser "owns" — re-attribute outright.
+            // 1:N data the loser "owns" - re-attribute outright.
             $counts['orders_as_client'] = $this->reattribute('orders', 'client_id', $winnerId, $loserId);
             $counts['orders_as_designer'] = $this->reattribute('orders', 'designer_id', $winnerId, $loserId);
             $counts['payments'] = $this->reattribute('payments', 'payer_id', $winnerId, $loserId);
@@ -71,7 +71,7 @@ class UserMergeService
             $counts['organizations_owned'] = $this->reattribute('organizations', 'owner_id', $winnerId, $loserId);
             $counts['platform_fee_overrides'] = $this->reattribute('platform_fee_overrides', 'designer_id', $winnerId, $loserId);
 
-            // organization_members has unique(organization_id, user_id) — drop
+            // organization_members has unique(organization_id, user_id) - drop
             // loser's row when winner is already a member of the same org.
             $counts['organization_members_dropped_dupes'] = (int) DB::table('organization_members')
                 ->where('user_id', $loserId)
@@ -83,11 +83,11 @@ class UserMergeService
                 ->delete();
             $counts['organization_members_moved'] = $this->reattribute('organization_members', 'user_id', $winnerId, $loserId);
 
-            // Bavix wallet — sum balance into winner, then drop loser's wallet
+            // Bavix wallet - sum balance into winner, then drop loser's wallet
             // so a duplicate (holder_type, holder_id, slug) row doesn't exist.
             $counts['wallet_balance_transferred'] = $this->mergeWallet($winner, $loser);
 
-            // OAuth identity copy — only if winner lacks the field. Save the
+            // OAuth identity copy - only if winner lacks the field. Save the
             // loser FIRST (clearing the field) so the unique constraint on
             // users.google_id / users.apple_id is free when we save winner.
             $identityCopied = 0;
@@ -145,7 +145,7 @@ class UserMergeService
         $loserHasDesigner = $loser->designerProfile()->exists();
         if ($winnerHasDesigner && $loserHasDesigner) {
             throw new RuntimeException(
-                'Both users have a designer_profile. Pick one to delete manually before merging — auto-collapse is unsafe.',
+                'Both users have a designer_profile. Pick one to delete manually before merging - auto-collapse is unsafe.',
             );
         }
 

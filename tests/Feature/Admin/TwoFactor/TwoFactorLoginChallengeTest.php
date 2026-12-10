@@ -63,7 +63,7 @@ it('rebuilds the form schema in the same request after detecting 2FA (no stale e
     // Regression: Filament caches the form schema for the duration of a
     // single request. Without clearing it after challenged state is set,
     // the admin sees email + password on the post-authenticate render
-    // instead of the TOTP input — the next submit then feeds email+pwd
+    // instead of the TOTP input - the next submit then feeds email+pwd
     // into completeTwoFactorChallenge and dies as "invalid TOTP".
     $service = app(TwoFactorService::class);
     $secret = $service->generateSecret();

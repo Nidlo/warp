@@ -27,7 +27,7 @@ prompt_default() {
 }
 
 # prompt_secret <env_var_name> <prompt_text>
-# Same as prompt_default but doesn't echo input. No default — secrets must be
+# Same as prompt_default but doesn't echo input. No default - secrets must be
 # typed or passed via env.
 prompt_secret() {
     local var_name="$1" prompt_text="$2"

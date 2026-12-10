@@ -20,7 +20,7 @@ class MeasurementScanJobFactory extends Factory
     /**
      * Default state: queued, with a fake front-image path. Tests that need
      * actual file contents should write via Storage::disk('local')->put(...)
-     * themselves — the factory doesn't fake the disk to keep test boundaries
+     * themselves - the factory doesn't fake the disk to keep test boundaries
      * explicit.
      *
      * @return array<string, mixed>

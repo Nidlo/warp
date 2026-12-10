@@ -17,14 +17,14 @@ use Illuminate\Support\Facades\Redis;
  * is enforced in OtpService::isRateLimited as defence in depth.
  *
  * The per-IP @throttle on `requestOtp` is intentionally generous
- * (30/hr) — it's the backstop, not the binding constraint.
+ * (30/hr) - it's the backstop, not the binding constraint.
  */
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
-    // Cache backend used by Laravel RateLimiter — wipe so tests
+    // Cache backend used by Laravel RateLimiter - wipe so tests
     // start clean (and don't bleed into each other).
     Cache::flush();
 
@@ -79,7 +79,7 @@ it('rejects the 4th request for the same phone with a friendly Error', function 
 
     $fourth = fireRequestOtp($phone);
     $fourth->assertOk();
-    // GraphQL Error path — not a {success:false} payload.
+    // GraphQL Error path - not a {success:false} payload.
     expect($fourth->json('errors.0.message'))
         ->toContain('Too many code requests for this number');
     expect($fourth->json('data.requestOtp'))->toBeNull();
@@ -87,7 +87,7 @@ it('rejects the 4th request for the same phone with a friendly Error', function 
 
 it('isolates the rate limit per phone (different phones are not capped together)', function () {
     // Hit phone A three times, then phone B once. B should still
-    // succeed — the limiter is keyed per normalized phone.
+    // succeed - the limiter is keyed per normalized phone.
     $phoneA = '+233241234567';
     $phoneB = '+233557560032';
 
@@ -102,7 +102,7 @@ it('isolates the rate limit per phone (different phones are not capped together)
 
 it('does not count failed SMS sends against the limiter', function () {
     // SMS gateway down → OtpService returns success:false. The
-    // user shouldn't be penalised for that — they didn't get a
+    // user shouldn't be penalised for that - they didn't get a
     // code, so they should be able to retry. The resolver-level
     // limiter (RateLimiter) only ticks on the success path.
     $sms = Mockery::mock(SmsService::class);
@@ -112,7 +112,7 @@ it('does not count failed SMS sends against the limiter', function () {
     $phone = '+233241234567';
 
     // Five SMS-failed attempts. Note: OtpService::isRateLimited
-    // has its OWN per-phone counter that ticks BEFORE SMS — so
+    // has its OWN per-phone counter that ticks BEFORE SMS - so
     // OtpService will start returning "Too many OTP requests..."
     // after 3 calls. That's the defence-in-depth check. What we
     // care about for THIS test: the resolver-level RateLimiter
@@ -122,7 +122,7 @@ it('does not count failed SMS sends against the limiter', function () {
         $r->assertOk();
         expect($r->json('data.requestOtp.success'))->toBeFalse();
         // The resolver-level limiter throws an Error (different
-        // shape from OtpService's success:false) — confirm we're
+        // shape from OtpService's success:false) - confirm we're
         // never hitting that path on SMS failure.
         expect($r->json('errors'))->toBeNull();
     }
@@ -135,12 +135,12 @@ it('does not count failed SMS sends against the limiter', function () {
 
 it('normalizes the phone before keying the limiter', function () {
     // Local-format `0241234567` and international `+233241234567`
-    // are the same number — both must hit the same rate-limit key.
+    // are the same number - both must hit the same rate-limit key.
     fireRequestOtp('0241234567')->assertOk();
     fireRequestOtp('+233241234567')->assertOk();
     fireRequestOtp('0241234567')->assertOk();
 
-    // 4th call — should hit the limit no matter which format.
+    // 4th call - should hit the limit no matter which format.
     $fourth = fireRequestOtp('+233241234567');
     expect($fourth->json('errors.0.message'))
         ->toContain('Too many code requests for this number');
@@ -154,7 +154,7 @@ it('per-IP @throttle is the backstop at 30/hr, not the binding constraint', func
     //
     // Ghana phone format: +233 followed by 9 digits (the local
     // 0XXXXXXXXX with the leading 0 dropped). Using the 24X mobile
-    // prefix range — fabricate 10 distinct valid numbers.
+    // prefix range - fabricate 10 distinct valid numbers.
     for ($i = 0; $i < 10; $i++) {
         $phone = sprintf('+23324%07d', 1234567 + $i);
         $r = fireRequestOtp($phone);

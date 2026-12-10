@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Right-to-be-forgotten cascade. Dispatched after the soft-delete from the
- * admin UI. Stub for now — actual cascade (Fitscan avatar DELETE, ImageKit
+ * admin UI. Stub for now - actual cascade (Fitscan avatar DELETE, ImageKit
  * media purge, KYC document purge) lands when those clients exist as
  * Services. Until then, this job logs the intent so the audit trail
  * matches what's on disk + database.

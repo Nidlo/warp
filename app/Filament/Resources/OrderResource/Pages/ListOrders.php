@@ -13,7 +13,7 @@ class ListOrders extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        // No create — orders originate from the PWA (capability model).
+        // No create - orders originate from the PWA (capability model).
         return [];
     }
 }

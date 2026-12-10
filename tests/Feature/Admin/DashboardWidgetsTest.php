@@ -177,7 +177,7 @@ it('counts pending walk-in measurements and buckets them by retention age', func
     config()->set('measurements.orphan_retention_days', 90);
     config()->set('measurements.reminder_lead_days', 15);
 
-    // Fresh orphan (under reminder lead) — counted in pending_total only.
+    // Fresh orphan (under reminder lead) - counted in pending_total only.
     Measurement::factory()->create([
         'user_id' => null,
         'pending_client_phone' => '+233241000001',
@@ -189,13 +189,13 @@ it('counts pending walk-in measurements and buckets them by retention age', func
         'pending_client_phone' => '+233241000002',
         'created_at' => now()->subDays(80),
     ]);
-    // Past retention — reaper-target.
+    // Past retention - reaper-target.
     Measurement::factory()->create([
         'user_id' => null,
         'pending_client_phone' => '+233241000003',
         'created_at' => now()->subDays(100),
     ]);
-    // Owned (claimed) — must NOT count anywhere.
+    // Owned (claimed) - must NOT count anywhere.
     $client = User::factory()->client()->create();
     Measurement::factory()->create([
         'user_id' => $client->id,

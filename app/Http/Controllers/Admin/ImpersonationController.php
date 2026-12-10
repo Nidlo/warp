@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * QA-AD-USER-012 — Audit-logged user impersonation. Replaces ssh+tinker
+ * QA-AD-USER-012 - Audit-logged user impersonation. Replaces ssh+tinker
  * for reproducing user-only bugs. Super-admin only; cannot impersonate
  * self, other admins, or deactivated users. The session stamps
  * `impersonation_started_at` so the stop handler can compute elapsed
@@ -31,7 +31,7 @@ final class ImpersonationController extends Controller
 
     /**
      * Bypass the redirect() helper: under a Livewire request (Filament
-     * Action path) the helper returns Livewire's Redirector — which is NOT
+     * Action path) the helper returns Livewire's Redirector - which is NOT
      * a Symfony Response, and whose ->to() returns itself for chaining,
      * not a RedirectResponse. Construct a plain RedirectResponse directly
      * so both invocation paths (HTTP route + Livewire action) get the
@@ -74,7 +74,7 @@ final class ImpersonationController extends Controller
         // CRITICAL: lab404's take() does quietLogin() which DOESN'T update
         // the session's password_hash_<guard> key. AuthenticateSession
         // (in our middleware chain) compares that key against the current
-        // user's getAuthPassword() on every request — a mismatch fires
+        // user's getAuthPassword() on every request - a mismatch fires
         // logoutCurrentDevice(), which in turn invalidates the session and
         // produces a 419 "page expired" on the next form post. Sync the
         // hash to the impersonated user so the next request validates.
@@ -89,7 +89,7 @@ final class ImpersonationController extends Controller
             ->warning()
             ->send();
 
-        // Land on the Next.js PWA — the same Sanctum SPA session cookie is
+        // Land on the Next.js PWA - the same Sanctum SPA session cookie is
         // honoured by the frontend, so it'll render as the impersonated user
         // without any frontend code change.
         return new RedirectResponse((string) config('app.frontend_url'));

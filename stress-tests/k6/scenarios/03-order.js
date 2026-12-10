@@ -1,4 +1,4 @@
-// Scenario 3 — createOrder mutation.
+// Scenario 3 - createOrder mutation.
 //
 // Requires a logged-in user (Sanctum bearer token). The token is issued
 // by scripts/seed-staging.sh and passed via env SANCTUM_TOKEN.
@@ -18,13 +18,13 @@ if (!SANCTUM_TOKEN) {
   );
 }
 
-// Designer ID — passed in via env. seed-staging.sh prints one designer
+// Designer ID - passed in via env. seed-staging.sh prints one designer
 // ID alongside the bearer token; export it before running.
 const DESIGNER_ID = __ENV.STAGING_DESIGNER_ID || '';
 if (!DESIGNER_ID) {
   throw new Error(
     'STAGING_DESIGNER_ID env var is required for scenario 03-order. ' +
-    'seed-staging.sh prints one — export it before running.'
+    'seed-staging.sh prints one - export it before running.'
   );
 }
 
@@ -46,7 +46,7 @@ export default function createOrder() {
       budgetMin: 50000,   // 500 GHS in pesewas
       budgetMax: 150000,  // 1500 GHS in pesewas
       deadline: futureDeadline(),
-      notes: 'k6 stress-test order — auto-generated, ignore.',
+      notes: 'k6 stress-test order - auto-generated, ignore.',
     },
   });
 

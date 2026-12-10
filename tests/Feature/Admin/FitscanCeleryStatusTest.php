@@ -113,7 +113,7 @@ it('returns reachable=false on a network exception (timeout, DNS, etc.)', functi
 
     expect($status['reachable'])->toBeFalse();
     // Match either the simulated message OR Guzzle's actual runtime
-    // wording ("Connection refused", "Could not resolve host", etc.) —
+    // wording ("Connection refused", "Could not resolve host", etc.) -
     // we only care that SOME network-level error was surfaced, not the
     // exact phrasing the runtime happens to use this version of Guzzle.
     expect($status['error'])->toMatch('/connect timeout|connection refused|could not resolve|cURL error|unreachable/i');

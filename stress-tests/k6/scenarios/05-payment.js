@@ -1,4 +1,4 @@
-// Scenario 5 — initiatePayment mutation.
+// Scenario 5 - initiatePayment mutation.
 //
 // Hits warp's GraphQL initiatePayment. In staging:
 //   - MOOLRE_* env vars are set to test placeholders, so MoolreService
@@ -25,7 +25,7 @@ const ORDER_ID = __ENV.STAGING_ORDER_ID || '';
 if (!ORDER_ID) {
   throw new Error(
     'STAGING_ORDER_ID env var is required for scenario 05-payment. ' +
-    'seed-staging.sh prints one — export it before running.'
+    'seed-staging.sh prints one - export it before running.'
   );
 }
 

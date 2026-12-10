@@ -20,7 +20,7 @@ return new class extends Migration
             $table->index(['category', 'is_pending']);
         });
 
-        // Every option that exists before this migration was admin-seeded —
+        // Every option that exists before this migration was admin-seeded -
         // mark them as defaults so the admin UI can distinguish curated
         // entries from user-submitted ones at a glance. New user-suggested
         // rows land with is_default=false and is_pending=true.

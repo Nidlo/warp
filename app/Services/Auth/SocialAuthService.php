@@ -43,7 +43,7 @@ class SocialAuthService
                     'id_token' => $token,
                 ]);
             } else {
-                // Access token — use userinfo endpoint
+                // Access token - use userinfo endpoint
                 $response = Http::withToken($token)
                     ->get('https://www.googleapis.com/oauth2/v3/userinfo');
             }
@@ -62,7 +62,7 @@ class SocialAuthService
                 }
             }
 
-            // `sub` is the canonical Google user id — refuse to mint a Nidlo
+            // `sub` is the canonical Google user id - refuse to mint a Nidlo
             // account if it's missing rather than letting `null` propagate
             // and become an empty `google_id`. (BE-NIDLO-AUTH-16)
             if (! isset($data['sub']) || $data['sub'] === '') {

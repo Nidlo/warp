@@ -199,7 +199,7 @@ it('requires authentication to create an order', function () {
 });
 
 it('rejects an order to a paused designer (BE-NIDLO-ORDER-07)', function () {
-    // The pause flag is server-enforced, NOT just UI — a determined client
+    // The pause flag is server-enforced, NOT just UI - a determined client
     // who deep-links the create-order route with a known designerId still
     // gets bounced. Pre-beta blocker.
     $client = User::factory()->client()->create();

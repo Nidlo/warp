@@ -46,12 +46,12 @@ class RecalculateDesignerCompleteness extends Command
         }
 
         if ($dryRun) {
-            $this->info("Dry run complete — {$profiles->count()} profile(s) inspected, nothing persisted.");
+            $this->info("Dry run complete - {$profiles->count()} profile(s) inspected, nothing persisted.");
 
             return self::SUCCESS;
         }
 
-        $this->info("Done — {$updated} updated, {$unchanged} already correct.");
+        $this->info("Done - {$updated} updated, {$unchanged} already correct.");
 
         return self::SUCCESS;
     }

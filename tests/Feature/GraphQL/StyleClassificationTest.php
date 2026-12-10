@@ -150,7 +150,7 @@ it('persists a fallback profile when Fitscan returns a malformed body', function
     $measurement = Measurement::factory()->create(['user_id' => $user->id]);
 
     Http::fake([
-        // Missing required `body_shape` field — service should swap in
+        // Missing required `body_shape` field - service should swap in
         // the deterministic fallback rather than throwing.
         'fitscan.test/api/v1/style/classify' => Http::response([
             'wrong_shape' => 'oops',

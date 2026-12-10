@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S1B — Canonical mm-integer storage + AI baseline / manual override
+ * S1B - Canonical mm-integer storage + AI baseline / manual override
  * separation on `measurements`. Additive: legacy `data` + `unit` columns
  * stay in place during transition; the frontend display path keeps
  * reading `data` until S2 switches it. The four new columns:

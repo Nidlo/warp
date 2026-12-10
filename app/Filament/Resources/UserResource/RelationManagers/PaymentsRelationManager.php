@@ -34,7 +34,7 @@ class PaymentsRelationManager extends RelationManager
                         PaymentStatus::Failed => 'danger',
                         PaymentStatus::Refunded => 'gray',
                     }),
-                TextColumn::make('paid_at')->since()->placeholder('—'),
+                TextColumn::make('paid_at')->since()->placeholder('-'),
                 TextColumn::make('created_at')->since()->sortable(),
             ])
             ->headerActions([])

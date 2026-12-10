@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /**
  * Pure conversion between the three units measurement values can travel in:
  *
- *   - mm  (canonical integer storage — to be enabled in Sprint 1B)
+ *   - mm  (canonical integer storage - to be enabled in Sprint 1B)
  *   - cm  (current `measurements.data` JSONB representation, also Fitscan's
  *         response unit)
  *   - in  (default frontend display unit per the Nidlo measurement-of-record

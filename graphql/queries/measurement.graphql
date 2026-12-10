@@ -9,7 +9,7 @@ extend type Query {
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\MeasurementHistory")
 
-    "Status + result for a queued AI body-scan. The mutation returns the row with status='queued'; the FE polls this every ~3s (or, in Sprint 33b, subscribes to Reverb). Scoped to the authenticated user — non-owners get null, not a 4xx, so the FE can distinguish 'gone / GC'd' from 'wrong user'."
+    "Status + result for a queued AI body-scan. The mutation returns the row with status='queued'; the FE polls this every ~3s (or, in Sprint 33b, subscribes to Reverb). Scoped to the authenticated user - non-owners get null, not a 4xx, so the FE can distinguish 'gone / GC'd' from 'wrong user'."
     measurementScanJob(id: ID!): MeasurementScanJob
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\MeasurementScanJob")

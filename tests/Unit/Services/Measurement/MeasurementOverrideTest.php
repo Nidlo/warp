@@ -66,7 +66,7 @@ it('treats a removed field as an override (current = null)', function () {
     $baseline = ['upper_body' => ['bust' => 914, 'waist' => 720]];
     $current = ['upper_body' => ['bust' => 914]];
 
-    // Removing the field is semantically the same as clearing it — both
+    // Removing the field is semantically the same as clearing it - both
     // come out as null in the override.
     expect($this->service->computeOverrides($baseline, $current))
         ->toBe(['upper_body' => ['waist' => null]]);

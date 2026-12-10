@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S1c — Drop the legacy `data` JSONB and `unit` string columns from
+ * S1c - Drop the legacy `data` JSONB and `unit` string columns from
  * `measurements`. Post-S1B/S2/S4 every read path goes through `data_mm`,
  * the canonical mm-integer storage; the legacy columns have been
  * write-only since their consumers moved over. The frontend kept a
@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Schema;
  * also removes.
  *
  * Both columns are restorable in `down()` from `data_mm` via the
- * existing UnitConverter — every mm-integer value reconstitutes
+ * existing UnitConverter - every mm-integer value reconstitutes
  * cleanly to cm at 1-decimal precision, which is the precision the
  * old `data` column carried in practice.
  */

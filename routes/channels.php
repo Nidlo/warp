@@ -10,12 +10,12 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Channel-auth participants are cached for 60s. Each Reverb subscribe is
  * a separate HTTP request to `/broadcasting/auth`, and a typical page
- * (chat list + order tabs) fires 20+ subscribes — without caching, that's
+ * (chat list + order tabs) fires 20+ subscribes - without caching, that's
  * 20+ DB roundtrips per page render. We cache only the participant
  * tuple `[client_id, designer_id]`, not the full model, so:
  *   - the cache value is two UUIDs (~80 bytes), trivially cheap
  *   - participant changes (rare on conversations, never on orders) take
- *     effect within 60s — acceptable for private beta
+ *     effect within 60s - acceptable for private beta
  *   - admin tooling flipping participants invalidates by deleting the key
  * (BE-NIDLO-RT-04 / BE-H12)
  */

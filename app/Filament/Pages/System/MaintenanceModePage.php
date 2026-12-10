@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * AD-NIDLO-DEPLOY-01 / QA-AD-OPS-011 — Super-admin toggle for the
+ * AD-NIDLO-DEPLOY-01 / QA-AD-OPS-011 - Super-admin toggle for the
  * client-facing maintenance flag. Stays inside the admin panel even
  * when active (the flag does NOT 503 the panel; it's read-only by the
  * PWA via /api/system/maintenance), so the operator can flip it back
@@ -64,11 +64,11 @@ class MaintenanceModePage extends Page
             ->visible(fn (): bool => ! app(MaintenanceModeService::class)->isActive())
             ->requiresConfirmation()
             ->modalHeading('Enable client maintenance mode')
-            ->modalDescription('The PWA will display the banner across all tabs the moment its next /api/system/maintenance poll fires (~30 seconds). The admin panel is NOT affected — flip the flag back off from this page when you\'re done.')
+            ->modalDescription('The PWA will display the banner across all tabs the moment its next /api/system/maintenance poll fires (~30 seconds). The admin panel is NOT affected - flip the flag back off from this page when you\'re done.')
             ->form([
                 Textarea::make('message')
                     ->label('Banner message (optional)')
-                    ->placeholder('Brief deploy in progress — back in ~5 minutes.')
+                    ->placeholder('Brief deploy in progress - back in ~5 minutes.')
                     ->maxLength(500),
             ])
             ->action(function (array $data): void {

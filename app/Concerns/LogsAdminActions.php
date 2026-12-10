@@ -38,7 +38,7 @@ trait LogsAdminActions
             'user_agent' => Request::userAgent(),
         ]);
 
-        // QA-AD-OPS-005 — Mirror every audit-log entry as a Sentry
+        // QA-AD-OPS-005 - Mirror every audit-log entry as a Sentry
         // breadcrumb so a same-request exception lands in Sentry with the
         // full admin-action context (who, what, against whom). Sentry's SDK
         // silently no-ops when SENTRY_LARAVEL_DSN is empty (dev), so this

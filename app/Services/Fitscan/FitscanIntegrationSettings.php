@@ -14,9 +14,9 @@ use App\Models\SystemSetting;
  * deployments don't break on the first request after this rolls out.
  *
  * Storage keys (in `system_settings`):
- *   fitscan.base_url        — string, defaults to config('services.fitscan.url')
- *   fitscan.admin_api_key   — string, defaults to config('services.fitscan.admin_api_key')
- *   fitscan.tenant_api_key  — string, per-tenant `X-API-Key` for /api/v1/measure
+ *   fitscan.base_url        - string, defaults to config('services.fitscan.url')
+ *   fitscan.admin_api_key   - string, defaults to config('services.fitscan.admin_api_key')
+ *   fitscan.tenant_api_key  - string, per-tenant `X-API-Key` for /api/v1/measure
  *                              and other measurement endpoints. Admin endpoints
  *                              use the admin key above instead. Defaults to
  *                              config('services.fitscan.api_key') (FITSCAN_API_KEY).
@@ -51,7 +51,7 @@ class FitscanIntegrationSettings
 
     /**
      * Per-tenant Fitscan API key sent as `X-API-Key` on measurement endpoints
-     * (e.g. POST /api/v1/measure). Empty string when not configured — callers
+     * (e.g. POST /api/v1/measure). Empty string when not configured - callers
      * decide whether to make the request unauthenticated (e.g. local dev with
      * `FITSCAN_REQUIRE_API_KEY=false`) or to surface a configuration error.
      */

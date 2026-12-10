@@ -1,6 +1,6 @@
 <div class="space-y-2">
     <p class="text-sm text-gray-700 dark:text-gray-300">
-        Webhook events applied to this payment (chronological — first applied id first):
+        Webhook events applied to this payment (chronological - first applied id first):
     </p>
     <ol class="list-decimal space-y-1 pl-5 text-sm text-gray-900 dark:text-gray-100">
         @foreach ($events as $eventId)

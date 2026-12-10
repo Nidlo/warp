@@ -45,7 +45,7 @@ class ViewRefund extends ViewRecord
             ->form([
                 Textarea::make('note')
                     ->label('Verification note')
-                    ->placeholder('Confirmed in Moolre dashboard at 10:23 GMT, transaction ABC123…')
+                    ->placeholder('Confirmed in Moolre dashboard at 10:23 GMT, transaction ABC123...')
                     ->required()
                     ->minLength(10)
                     ->maxLength(500),

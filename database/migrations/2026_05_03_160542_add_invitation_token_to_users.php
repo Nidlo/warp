@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Adds `invitation_token` to users — the token consumed when a user
+     * Adds `invitation_token` to users - the token consumed when a user
      * signs up via a curated-beta invite link. Indexed because admin
      * tooling will need to look up "all signups from invite X" for
      * cohort analysis. (BE-NIDLO-AUTH-21)

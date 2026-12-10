@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Storage;
  * for any scan that took more than ~60s (HMR2 with cold SMPL load needs
  * 30-60s routinely). `ExtractAiMeasurements` now persists the upload,
  * creates this row, dispatches `RunAiMeasurementScan`, and returns the
- * jobId immediately — the FE polls (Sprint 33a) or subscribes to Reverb
+ * jobId immediately - the FE polls (Sprint 33a) or subscribes to Reverb
  * (Sprint 33b) for completion.
  *
  * @property string $id
@@ -83,7 +83,7 @@ class MeasurementScanJob extends Model
     }
 
     /**
-     * Mark the job as actively running. Idempotent — re-entry from a
+     * Mark the job as actively running. Idempotent - re-entry from a
      * retried queue worker is treated as the original run continuing.
      */
     public function markRunning(): void
@@ -122,7 +122,7 @@ class MeasurementScanJob extends Model
         ])->save();
     }
 
-    /** Disk-backed reader for the front image — used by the worker job. */
+    /** Disk-backed reader for the front image - used by the worker job. */
     public function frontImageContents(): string
     {
         return Storage::disk(self::STORAGE_DISK)->get($this->front_image_path) ?? '';

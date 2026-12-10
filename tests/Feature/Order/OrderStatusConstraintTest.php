@@ -33,7 +33,7 @@ it('rejects bad status strings via DB CHECK constraint (BE-ORDER-14 / BE-M12)', 
     ]);
 
     // Bypass the model layer (Eloquent + enum cast would block this earlier)
-    // and hit the DB directly — exactly the path a typo'd one-off SQL fix
+    // and hit the DB directly - exactly the path a typo'd one-off SQL fix
     // could take in production. The CHECK constraint must catch it.
     expect(fn () => DB::table('orders')
         ->where('id', $order->id)

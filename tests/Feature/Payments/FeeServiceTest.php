@@ -52,7 +52,7 @@ it('enforces minimum fee', function () {
 it('caps fee at amount when amount is very small', function () {
     $designer = User::factory()->create();
 
-    // 50 pesewas — fee would be 100 (minimum), capped at 50
+    // 50 pesewas - fee would be 100 (minimum), capped at 50
     $result = $this->feeService->calculateFee(50, $designer->id);
 
     expect($result['fee'])->toBe(50)

@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 /*
- * QA-AD-AUTH-004 (rev) — File originally asserted hard enforcement of
+ * QA-AD-AUTH-004 (rev) - File originally asserted hard enforcement of
  * 2FA via the EnforceTwoFactor middleware (redirect to /admin/profile/2fa
  * for any super-admin/finance without 2FA). That policy was rewritten on
- * 2026-05-12 — second factor is now opt-in via TOTP / Email OTP / SMS
+ * 2026-05-12 - second factor is now opt-in via TOTP / Email OTP / SMS
  * OTP with a soft banner. The tests below pin the NEW behaviour:
  *
  *   - admin without ANY second factor can access /admin freely

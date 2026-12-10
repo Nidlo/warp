@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Request;
 
 /**
- * QA-AD-OPS-011 — Client-only maintenance mode. Stores a Redis flag the
- * PWA polls before rendering — so we can put up a "Nidlo is briefly
+ * QA-AD-OPS-011 - Client-only maintenance mode. Stores a Redis flag the
+ * PWA polls before rendering - so we can put up a "Nidlo is briefly
  * offline" banner during a coordinated deploy without 503'ing the admin
  * panel (which would happen with `php artisan down`). Admin tooling
  * stays reachable so an operator can flip the flag back off.

@@ -24,7 +24,7 @@ class FcmService
     public function send(string $fcmToken, string $title, string $body, array $data = []): bool
     {
         if ($this->messaging === null) {
-            Log::debug('FCM not configured — skipping push notification');
+            Log::debug('FCM not configured - skipping push notification');
 
             return false;
         }
@@ -43,7 +43,7 @@ class FcmService
 
             return true;
         } catch (MessagingException $e) {
-            // Invalid/expired token — clear it so we don't keep retrying
+            // Invalid/expired token - clear it so we don't keep retrying
             if ($this->isInvalidTokenError($e)) {
                 $this->clearInvalidToken($fcmToken);
             }

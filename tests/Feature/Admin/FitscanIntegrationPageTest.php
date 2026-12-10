@@ -110,7 +110,7 @@ it('saves the URL + key to system_settings and audit-logs the change without exp
 
     $log = AuditLog::query()->where('action', 'system.fitscan_integration_updated')->first();
     expect($log)->not->toBeNull();
-    // CRITICAL — only "what changed" is in the audit log, not the key itself.
+    // CRITICAL - only "what changed" is in the audit log, not the key itself.
     expect($log->metadata['changed'])->toBe(['base_url', 'admin_api_key']);
     expect(json_encode($log->metadata))->not->toContain('super-secret-test-key');
 });

@@ -132,7 +132,7 @@ class StyleClassificationService
                     'body' => $body,
                 ]);
 
-                // Surface a deterministic fallback rather than throwing —
+                // Surface a deterministic fallback rather than throwing -
                 // the user gets SOMETHING, the UI shows the "fromFallback"
                 // notice + retry CTA. Throwing here would leave the user
                 // staring at an error toast with no useful action.
@@ -168,7 +168,7 @@ class StyleClassificationService
     private function fashionInterestsFor(User $user): array
     {
         // Fashion interests live on client_profiles as a JSONB array of
-        // slugs (per the Sprint 3 onboarding wizard). Empty list is fine —
+        // slugs (per the Sprint 3 onboarding wizard). Empty list is fine -
         // Claude works from measurements alone if interests are absent.
         $clientProfile = $user->clientProfile;
         if ($clientProfile === null) {

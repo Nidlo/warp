@@ -21,7 +21,7 @@ use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
-// ── QA-BE-REVIEW-001 — submission window ──────────────────────────────────
+// ── QA-BE-REVIEW-001 - submission window ──────────────────────────────────
 
 it('rejects review submission past the configured window after delivery', function (): void {
     config(['reviews.submission_window_days' => 30]);
@@ -35,7 +35,7 @@ it('rejects review submission past the configured window after delivery', functi
         'status' => OrderStatus::Delivered,
         'confirmed_price' => 50000,
     ]);
-    // Stamp the OrderUpdate row 60 days ago — past the 30-day window.
+    // Stamp the OrderUpdate row 60 days ago - past the 30-day window.
     $update = OrderUpdate::create([
         'order_id' => $order->id,
         'updated_by' => $designer->id,
@@ -80,7 +80,7 @@ it('skips the window check when no Delivered OrderUpdate row exists (legacy data
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     DesignerProfile::factory()->create(['user_id' => $designer->id]);
-    // Status is Delivered but there's NO OrderUpdate row to anchor on —
+    // Status is Delivered but there's NO OrderUpdate row to anchor on -
     // simulates pre-tracking data. Review must still go through.
     $order = Order::factory()->create([
         'client_id' => $client->id,
@@ -93,7 +93,7 @@ it('skips the window check when no Delivered OrderUpdate row exists (legacy data
     expect($review->rating)->toBe(4);
 });
 
-// ── QA-BE-MEDIA-005 — HEIC allowlist ──────────────────────────────────────
+// ── QA-BE-MEDIA-005 - HEIC allowlist ──────────────────────────────────────
 
 it('accepts HEIC mime type in the image allowlist (iPhone camera default)', function (): void {
     expect(MediaValidator::IMAGE_MIME_ALLOWLIST)->toContain('image/heic');
@@ -104,7 +104,7 @@ it('also accepts HEIC for verification documents', function (): void {
     expect(MediaValidator::DOCUMENT_MIME_ALLOWLIST)->toContain('image/heic');
 });
 
-// ── QA-BE-WALLET-006 — primary rotation cooldown ──────────────────────────
+// ── QA-BE-WALLET-006 - primary rotation cooldown ──────────────────────────
 
 it('blocks a second setPrimary within the 24h cooldown window', function (): void {
     $user = User::factory()->client()->create();
@@ -161,7 +161,7 @@ it('allows setPrimary on a fresh user with no prior cooldown stamped', function 
     Redis::del("wallet:set_primary_cooldown:{$user->id}");
 });
 
-// ── QA-BE-PAY-022 — paymentByReference query ──────────────────────────────
+// ── QA-BE-PAY-022 - paymentByReference query ──────────────────────────────
 
 it('returns the payment to its payer via paymentByReference without triggering a gateway poll', function (): void {
     $client = User::factory()->client()->create();

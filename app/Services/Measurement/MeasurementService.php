@@ -46,7 +46,7 @@ class MeasurementService
      *
      * Writes both the legacy `data` (cm/inches per profile) and the canonical
      * `data_mm` (integer mm) shapes. For AI-sourced rows, captures the AI
-     * extraction as `ai_baseline_mm` — a frozen snapshot used by S2's diff
+     * extraction as `ai_baseline_mm` - a frozen snapshot used by S2's diff
      * UI and by S3's manual-override tracking. (BE-NIDLO-MEAS-S1B)
      *
      * `$landmarks` (S2.5b) carries the user-corrected MediaPipe landmark
@@ -55,7 +55,7 @@ class MeasurementService
      * as-is into `landmarks_normalized`; null when the row is manual or
      * the user didn't touch the overlay.
      *
-     * `$photoUrl` + `$photoPublicId` + `$photoDisk` (S2.5c) — the
+     * `$photoUrl` + `$photoPublicId` + `$photoDisk` (S2.5c) - the
      * disk-agnostic photo reference produced by `MeasurementPhotoStorage`.
      * `photo_disk` records WHICH driver wrote the asset (local /
      * imagekit / s3) so the read-time `photoUrl` resolver can build the
@@ -91,11 +91,11 @@ class MeasurementService
         $dataMm = $this->converter->payloadToMm($data, $unit);
         $isAi = $source === 'ai_photo';
 
-        // ai_baseline_mm is server-set only (B-LV-05) — assigned via property
+        // ai_baseline_mm is server-set only (B-LV-05) - assigned via property
         // accessor after fillable-only create() so a malicious client can't
         // forge a fake baseline by including it in a CreateMeasurementInput.
         // photo_disk defaults to 'local' on rows that DO have a public_id
-        // but didn't pass an explicit disk — covers callers (and tests)
+        // but didn't pass an explicit disk - covers callers (and tests)
         // that pre-date the disk column. Rows without any photo stay null.
         $resolvedDisk = $photoDisk
             ?? ($photoPublicId ? 'local' : null);
@@ -192,7 +192,7 @@ class MeasurementService
                 'photo_public_id' => $photoPublicId,
                 'photo_disk' => $resolvedDisk,
                 'source' => $source,
-                // Pending rows aren't default — that flag belongs to the user
+                // Pending rows aren't default - that flag belongs to the user
                 // after claim. claimByPhone() sets the first claimed row as
                 // default if the user has no other measurements.
                 'is_default' => false,
@@ -227,7 +227,7 @@ class MeasurementService
      *
      * Called from AuthService::findOrCreateByPhone() (always) and
      * findOrCreateBySocialProvider() (when the social user already has a
-     * phone — typically because they previously signed up via OTP).
+     * phone - typically because they previously signed up via OTP).
      */
     public function claimByPhone(User $user): int
     {
@@ -274,7 +274,7 @@ class MeasurementService
     /**
      * Admin force-claim: reassign a pending (orphan) measurement to a
      * specific user. Used by Filament when support fixes a typo'd phone
-     * — e.g. a designer typed +233241234**5**67 but the actual client
+     * - e.g. a designer typed +233241234**5**67 but the actual client
      * phone is +233241234**6**67. Refuses to operate on a row that
      * already has a user_id (use the normal update path for that).
      *
@@ -313,14 +313,14 @@ class MeasurementService
      *
      * Partial-update semantics: only the keys actually present in the input
      * are written. We use `array_key_exists` (not `isset` + `array_filter`)
-     * so explicit nulls aren't silently dropped — that distinction matters
+     * so explicit nulls aren't silently dropped - that distinction matters
      * for any future nullable column. (BE-NIDLO-MEAS-04 / BE-H9)
      *
      * @param  array<string, mixed>  $attributes
      */
     public function update(Measurement $measurement, array $attributes): Measurement
     {
-        // S1c — `unit` and `data` are still mutation-INPUTS (signalling
+        // S1c - `unit` and `data` are still mutation-INPUTS (signalling
         // the user's input unit + values), but no longer columns. They
         // get converted to mm here and the only column we touch is
         // `data_mm` (plus label).
@@ -350,11 +350,11 @@ class MeasurementService
             $this->validateUnit($attributes['unit']);
         }
 
-        // Sprint 36 — accept landmark edits on update. The user can drag
+        // Sprint 36 - accept landmark edits on update. The user can drag
         // dots on the LandmarkOverlay in the edit view; the new positions
         // replace `landmarks_normalized` so the next revisit renders the
         // overlay at the corrected coordinates. A null landmarks payload
-        // here means "no change", NOT "clear the column" — passing null
+        // here means "no change", NOT "clear the column" - passing null
         // would orphan the photo overlay on existing rows.
         if (array_key_exists('landmarks', $attributes)
             && is_array($attributes['landmarks'])
@@ -389,7 +389,7 @@ class MeasurementService
             $measurement->update($changes);
             $measurement->refresh();
 
-            // Snapshot only when the body values actually moved — label-only
+            // Snapshot only when the body values actually moved - label-only
             // edits aren't a measurement-state change.
             if ($dataChanged) {
                 $this->recordSnapshot(
@@ -460,7 +460,7 @@ class MeasurementService
     /**
      * Append a history row capturing the measurement's current state.
      * Called from create / update (when data changed) / reset / applyRescan
-     * — wherever `data_mm` meaningfully moves. Pre-S4 measurements get a
+     * - wherever `data_mm` meaningfully moves. Pre-S4 measurements get a
      * single backfilled snapshot from the migration, so every row has at
      * least one history entry from day one.
      */
@@ -483,9 +483,9 @@ class MeasurementService
      * `data_mm`) against a freshly proposed payload (typically a new AI
      * scan), classifying every per-field delta into one of three tiers:
      *
-     *   - auto:   |Δ| < RESCAN_AUTO_THRESHOLD_MM — silently accept
-     *   - prompt: auto ≤ |Δ| < RESCAN_REJECT_THRESHOLD_MM — ask the user
-     *   - reject: |Δ| ≥ reject — almost certainly an AI failure; refuse
+     *   - auto:   |Δ| < RESCAN_AUTO_THRESHOLD_MM - silently accept
+     *   - prompt: auto ≤ |Δ| < RESCAN_REJECT_THRESHOLD_MM - ask the user
+     *   - reject: |Δ| ≥ reject - almost certainly an AI failure; refuse
      *
      * Fields that didn't change are omitted from the result. Fields that
      * are null in baseline but have a value in proposed (or vice versa)
@@ -620,7 +620,7 @@ class MeasurementService
             $applied[] = ['section' => $d['section'], 'field' => $d['field']];
         }
 
-        // No changes? Skip the write entirely — the rescan was either all
+        // No changes? Skip the write entirely - the rescan was either all
         // unchanged or all rejected/un-confirmed.
         if ($applied === []) {
             return [
@@ -665,7 +665,7 @@ class MeasurementService
     /**
      * Compute the sparse field-level diff between an AI baseline and the
      * current `data_mm`. Only fields whose values differ end up in the
-     * result — empty sections are dropped. Both arguments are mm-integer
+     * result - empty sections are dropped. Both arguments are mm-integer
      * payloads of the shape `{section: {field: int|null}}`.
      *
      * @param  array<string, array<string, int|null>>  $baseline
@@ -708,7 +708,7 @@ class MeasurementService
      * also safe, but soft-delete here preserves the audit trail of "a
      * measurement was attached" without exposing the actual numbers).
      * Wipe `data` to an empty object and `label` to a tombstone string
-     * before soft-deleting — an admin reading the row directly sees no
+     * before soft-deleting - an admin reading the row directly sees no
      * PII. (BE-NIDLO-MEAS-07)
      */
     public function delete(Measurement $measurement): bool
@@ -718,7 +718,7 @@ class MeasurementService
         // state (data wiped but row still active, or default-flag stranded
         // on the dying row). (B-LV-02)
         // Capture the photo reference BEFORE the transaction wipes the
-        // row — the cleanup call lives outside the DB transaction so a
+        // row - the cleanup call lives outside the DB transaction so a
         // network blip on the storage backend doesn't roll back the
         // deletion. We accept the small risk of an orphaned asset over
         // the larger risk of leaving the user with un-deletable PII.
@@ -760,7 +760,7 @@ class MeasurementService
         });
 
         // Best-effort disk cleanup. The storage service swallows its own
-        // errors and logs — the row is already wiped + soft-deleted, so
+        // errors and logs - the row is already wiped + soft-deleted, so
         // any leftover asset is an orphan we sweep with retention tasks.
         $this->photoStorage->delete($photoPublicId, $photoDisk);
 
@@ -774,7 +774,7 @@ class MeasurementService
     {
         // Wrap unset-all + set-one in a transaction. If the second update
         // fails after the first succeeds, the user would lose ALL defaults
-        // — silently. (B-LV-02)
+        // - silently. (B-LV-02)
         return DB::transaction(function () use ($measurement): Measurement {
             Measurement::where('user_id', $measurement->user_id)
                 ->where('is_default', true)

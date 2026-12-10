@@ -12,15 +12,15 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 — One-click unsubscribe handler.
+ * QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe handler.
  *
  * The link is a Laravel signed URL stamped at email-render time, so
- * the route doesn't require auth — clicking from an email client
+ * the route doesn't require auth - clicking from an email client
  * (where the user isn't logged in) still works. The HMAC-pinned
  * signature ensures only the intended recipient's record can be
  * modified by their token.
  *
- * Master toggle only — flips EVERY type's `email` channel off.
+ * Master toggle only - flips EVERY type's `email` channel off.
  * Per-type granularity lives in the in-app preferences page; this
  * route is the legal "one-click unsubscribe from everything" path
  * (CAN-SPAM, GDPR, RFC 8058).

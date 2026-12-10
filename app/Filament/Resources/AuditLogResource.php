@@ -19,9 +19,9 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-AUDIT-03..06 — Read-only audit log surface. Filters by actor,
+ * AD-NIDLO-AUDIT-03..06 - Read-only audit log surface. Filters by actor,
  * action, subject_type, created-range. Resource registers only index + view
- * pages — no create/edit/delete (audit_logs is immutable; the application
+ * pages - no create/edit/delete (audit_logs is immutable; the application
  * layer writes via LogsAdminActions and the Resource is the read surface).
  */
 class AuditLogResource extends Resource
@@ -62,23 +62,23 @@ class AuditLogResource extends Resource
                 TextColumn::make('subject_type')
                     ->label('Subject')
                     ->formatStateUsing(fn (?string $state): string => self::stripModelNamespace($state))
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('subject_id')
                     ->label('Subject ID')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : substr($state, -8))
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : substr($state, -8))
                     ->copyable()
                     ->copyableState(fn (?string $state): string => (string) $state)
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('ip')
                     ->label('IP')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('user_agent')
                     ->label('User agent')
                     ->limit(40)
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
@@ -121,7 +121,7 @@ class AuditLogResource extends Resource
                 ->schema([
                     TextEntry::make('action')->badge()->color(fn (string $state): string => self::actionColor($state)),
                     TextEntry::make('actor.full_name')->label('Actor')->placeholder('System'),
-                    TextEntry::make('actor.email')->label('Actor email')->placeholder('—'),
+                    TextEntry::make('actor.email')->label('Actor email')->placeholder('-'),
                     TextEntry::make('created_at')->dateTime()->label('When'),
                 ])->columns(2),
 
@@ -130,17 +130,17 @@ class AuditLogResource extends Resource
                     TextEntry::make('subject_type')
                         ->label('Type')
                         ->formatStateUsing(fn (?string $state): string => self::stripModelNamespace($state))
-                        ->placeholder('—'),
+                        ->placeholder('-'),
                     TextEntry::make('subject_id')
                         ->label('ID')
                         ->copyable()
-                        ->placeholder('—'),
+                        ->placeholder('-'),
                 ])->columns(2),
 
             Section::make('Request context')
                 ->schema([
-                    TextEntry::make('ip')->placeholder('—'),
-                    TextEntry::make('user_agent')->placeholder('—')->columnSpanFull(),
+                    TextEntry::make('ip')->placeholder('-'),
+                    TextEntry::make('user_agent')->placeholder('-')->columnSpanFull(),
                 ])->columns(2),
 
             Section::make('Metadata')
@@ -155,7 +155,7 @@ class AuditLogResource extends Resource
     }
 
     /**
-     * Top 50 actors by audit_logs row count — keeps the actor SelectFilter
+     * Top 50 actors by audit_logs row count - keeps the actor SelectFilter
      * usable when the table grows past a few thousand rows.
      *
      * @return array<string, string>
@@ -199,7 +199,7 @@ class AuditLogResource extends Resource
     private static function stripModelNamespace(?string $type): string
     {
         if ($type === null || $type === '') {
-            return '—';
+            return '-';
         }
 
         $parts = explode('\\', $type);

@@ -18,13 +18,13 @@
                                 <p class="truncate text-xs text-gray-500 dark:text-gray-400">
                                     {{ class_basename($log->subject_type) }}
                                     @if ($log->subject_id)
-                                        — {{ \Illuminate\Support\Str::limit($log->subject_id, 8, '') }}
+                                        - {{ \Illuminate\Support\Str::limit($log->subject_id, 8, '') }}
                                     @endif
                                 </p>
                             @endif
                         </div>
                         <span class="shrink-0 text-xs text-gray-500 dark:text-gray-400" title="{{ $log->created_at?->toDateTimeString() }}">
-                            {{ $log->created_at?->diffForHumans() ?? '—' }}
+                            {{ $log->created_at?->diffForHumans() ?? '-' }}
                         </span>
                     </li>
                 @endforeach

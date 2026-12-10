@@ -41,7 +41,7 @@ beforeEach(function (): void {
     DesignerProfile::factory()->create(['user_id' => $this->designer->id]);
 
     // Filament view helpers (e.g. `filament()->getPanel(...)`) need a current
-    // panel bound to the request — set it explicitly in tests since there's
+    // panel bound to the request - set it explicitly in tests since there's
     // no HTTP middleware kicking in.
     Filament::setCurrentPanel(Filament::getPanel('admin'));
 });
@@ -176,7 +176,7 @@ it('refuses to reject when reason_code is "other" without notes', function (): v
         ])
         ->assertHasActionErrors(['rejection_notes']);
 
-    // Document should still be pending — rejection blocked by validation
+    // Document should still be pending - rejection blocked by validation
     expect($document->fresh()->status)->toBe(DocumentStatus::Pending);
 });
 
@@ -261,7 +261,7 @@ it('renders reviewer filter options when an admin has null name parts', function
             'reviewed_by' => $reviewerWithoutName->id,
         ]);
 
-    // Inline the same closure the filter uses — exercises the fallback chain.
+    // Inline the same closure the filter uses - exercises the fallback chain.
     $options = User::query()
         ->whereIn(
             'id',

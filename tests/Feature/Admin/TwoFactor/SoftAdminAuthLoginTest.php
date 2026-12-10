@@ -82,7 +82,7 @@ it('prompts for Email OTP when only Email is enabled and verifies it', function 
     expect($component->get('activeMethod'))->toBe('email');
     expect(Auth::check())->toBeFalse();
 
-    // sendCode wrote a hash to redis — pull the user-side plaintext by
+    // sendCode wrote a hash to redis - pull the user-side plaintext by
     // calling the service ourselves so we know what to type in.
     Redis::del("admin_otp:email:{$this->admin->id}");
     $svc = app(AdminVerificationService::class);
@@ -134,7 +134,7 @@ it('switches from TOTP to Email when the admin clicks the fallback', function ()
 
     expect($component->get('activeMethod'))->toBe('totp'); // priority wins
 
-    // Admin lost their phone — switch to email instead.
+    // Admin lost their phone - switch to email instead.
     $component->call('switchMethod', 'email');
     expect($component->get('activeMethod'))->toBe('email');
 
@@ -165,7 +165,7 @@ it('refuses switchMethod to a method the user has not enabled (no escalation)', 
 
     expect($component->get('activeMethod'))->toBe('totp');
 
-    // Try to switch to email — should be a no-op (admin hasn't enabled it).
+    // Try to switch to email - should be a no-op (admin hasn't enabled it).
     $component->call('switchMethod', 'email');
     expect($component->get('activeMethod'))->toBe('totp'); // unchanged
 });

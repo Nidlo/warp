@@ -15,7 +15,7 @@ beforeEach(function (): void {
 });
 
 it('buckets a connection failure into a friendly category on the usage probe', function (): void {
-    // Audit fix (S-13 / B-LV-10) — the admin UI rendered $e->getMessage()
+    // Audit fix (S-13 / B-LV-10) - the admin UI rendered $e->getMessage()
     // verbatim, leaking cURL paths + library versions + internal
     // hostnames. The bucketing helper replaces the raw text with a
     // stable category sentinel; the full exception still lands in the
@@ -29,9 +29,9 @@ it('buckets a connection failure into a friendly category on the usage probe', f
     $usage = app(FitscanService::class)->usage();
 
     expect($usage['reachable'])->toBeFalse();
-    // Bucket — NOT the raw cURL message.
+    // Bucket - NOT the raw cURL message.
     expect($usage['error'])->toBe(
-        'Connection refused — Fitscan is unreachable at the configured URL.'
+        'Connection refused - Fitscan is unreachable at the configured URL.'
     );
     expect($usage['error'])->not->toContain('cURL');
     expect($usage['error'])->not->toContain('port 80');
@@ -48,13 +48,13 @@ it('buckets a connection failure on the celeryStatus probe', function (): void {
 
     expect($status['reachable'])->toBeFalse();
     expect($status['error'])->toBe(
-        'Connection refused — Fitscan is unreachable at the configured URL.'
+        'Connection refused - Fitscan is unreachable at the configured URL.'
     );
     expect($status['error'])->not->toContain('cURL');
 });
 
 it('keeps the existing HTTP-status branch shape for non-2xx responses', function (): void {
-    // Non-network failures still surface "Fitscan returned HTTP NNN" —
+    // Non-network failures still surface "Fitscan returned HTTP NNN" -
     // that branch never went through getMessage() so it didn't need
     // bucketing. Pinning the existing shape so a later refactor can't
     // accidentally drop the status code.

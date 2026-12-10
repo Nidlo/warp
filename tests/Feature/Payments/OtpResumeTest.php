@@ -34,7 +34,7 @@ function otpOrder(): Order
 }
 
 beforeEach(function (): void {
-    // Mock Moolre (primary) — default successful path
+    // Mock Moolre (primary) - default successful path
     $this->moolreMock = Mockery::mock(MoolreService::class);
     $this->moolreMock->shouldReceive('provider')->andReturn(PaymentProvider::Moolre)->byDefault();
     $this->moolreMock->shouldReceive('supportsMethod')->andReturn(true)->byDefault();

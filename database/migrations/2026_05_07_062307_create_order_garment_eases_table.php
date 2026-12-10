@@ -7,14 +7,14 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S3 — Per-order garment ease deltas. Distinct from
+ * S3 - Per-order garment ease deltas. Distinct from
  * `measurements.manual_overrides_mm`, which corrects the body
  * measurement-of-record. An ease is the designer's allowance for THIS
- * order ("this Kaba should sit 1 inch loose at the bust") — same client,
+ * order ("this Kaba should sit 1 inch loose at the bust") - same client,
  * different garment, different ease.
  *
  * Stored as signed mm so designers can both add room (+25) and take-in
- * (-15). Unique per (order, section, field) — only one ease entry per
+ * (-15). Unique per (order, section, field) - only one ease entry per
  * field per order; setting a new value upserts.
  */
 return new class extends Migration

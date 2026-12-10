@@ -79,7 +79,7 @@ it('preserves the token on transient server errors', function () {
     $service = new FcmService(messaging: $messaging);
     $service->send('still-valid-token', 'x', 'y');
 
-    // Token is intact — we don't clear on transient failures.
+    // Token is intact - we don't clear on transient failures.
     expect($user->fresh()->fcm_token)->toBe('still-valid-token');
 });
 

@@ -24,7 +24,7 @@ it('generates a non-empty secret', function (): void {
 
 it('generates an inline QR (renderable as <img src> or raw SVG in a Blade view)', function (): void {
     // BaconQrCode (under Google2FAQRCode) picks its renderer at runtime based
-    // on which PHP image extensions are loaded — local dev typically gets raw
+    // on which PHP image extensions are loaded - local dev typically gets raw
     // SVG markup; CI with `gd` gets a base64 PNG data URL. Both are equally
     // valid for `<x-image>` / `<img src="...">` embedding, so assert structure
     // (a non-trivial blob that's one of the two shapes) rather than format.

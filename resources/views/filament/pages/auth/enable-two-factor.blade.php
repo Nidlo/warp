@@ -19,7 +19,7 @@
 
     @if ($freshRecoveryCodes !== null)
         <x-filament::section>
-            <x-slot name="heading">Recovery codes — save these now</x-slot>
+            <x-slot name="heading">Recovery codes - save these now</x-slot>
             <x-slot name="description">
                 These 8 codes are shown ONCE. Each one logs you in if you lose your authenticator. Treat them like passwords.
             </x-slot>

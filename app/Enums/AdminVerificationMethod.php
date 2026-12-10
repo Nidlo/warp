@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * QA-AD-AUTH-004 (rev) — Second-factor method an admin has enabled on
+ * QA-AD-AUTH-004 (rev) - Second-factor method an admin has enabled on
  * their account. The cascade order at login is:
  *
  *   Totp > Email > Sms > None

@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * QA-AD-LOOKUP-002 — Stores the activate-country wizard's prereq-checklist
+ * QA-AD-LOOKUP-002 - Stores the activate-country wizard's prereq-checklist
  * response (payment_gateway / sms / legal answers + notes) under the
  * `prereq_checks` key. Other ad-hoc per-country flags can colocate here too.
  */

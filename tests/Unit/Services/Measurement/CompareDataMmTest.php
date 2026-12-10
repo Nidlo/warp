@@ -90,7 +90,7 @@ it('walks across multiple sections', function () {
 });
 
 it('threshold boundary: exactly auto threshold is NOT auto', function () {
-    // 13mm is the boundary — `< 13` is auto, `>= 13` is prompt
+    // 13mm is the boundary - `< 13` is auto, `>= 13` is prompt
     $deltas = $this->service->compareDataMm(
         ['upper_body' => ['bust' => 914]],
         ['upper_body' => ['bust' => 927]],

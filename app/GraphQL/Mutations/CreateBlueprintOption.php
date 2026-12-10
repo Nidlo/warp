@@ -17,7 +17,7 @@ final readonly class CreateBlueprintOption
     /**
      * 5 user-submitted blueprint options per user per day. Generous because
      * a single order can touch garment_type + fabric_type + occasion +
-     * several design fields (neckline, additional_detail, ...) — but still
+     * several design fields (neckline, additional_detail, ...) - but still
      * tight enough to keep junk submissions out of the admin moderation
      * queue. Matches the spirit of Specialization (2/day) but broader scope.
      */
@@ -38,7 +38,7 @@ final readonly class CreateBlueprintOption
         $this->assertLabelLength($label);
         $this->assertNotRateLimited($user);
 
-        // Server-side slug derivation — the frontend hint in `value` is
+        // Server-side slug derivation - the frontend hint in `value` is
         // accepted for back-compat but we always re-derive from `label` so
         // a malicious client can't smuggle in arbitrary identifiers. If
         // both forms collide on (category, value) the firstOrCreate dedupe
@@ -46,12 +46,12 @@ final readonly class CreateBlueprintOption
         $value = Str::slug($label, '_');
         if (mb_strlen($value) < 2 || mb_strlen($value) > 100) {
             throw ValidationException::withMessages([
-                'label' => ['Please use letters and numbers — that name didn\'t produce a valid value.'],
+                'label' => ['Please use letters and numbers - that name didn\'t produce a valid value.'],
             ]);
         }
 
         // Existing row in this (category, value) slot? Surface it unchanged
-        // — the admin may have already approved + published it, or another
+        // - the admin may have already approved + published it, or another
         // user may have submitted the same label moments before.
         $existing = BlueprintOption::query()
             ->where('category', $category)
@@ -73,7 +73,7 @@ final readonly class CreateBlueprintOption
             'is_active' => true,
             // User submissions land in the pending bucket. Admin reviews
             // via Filament and toggles is_pending=false to expose publicly.
-            // (BE-NIDLO-LOOKUP-08 — same gate as Specialization/City.)
+            // (BE-NIDLO-LOOKUP-08 - same gate as Specialization/City.)
             'is_pending' => true,
             'is_default' => false,
             'created_by_user_id' => $user->id,
@@ -87,7 +87,7 @@ final readonly class CreateBlueprintOption
 
     /**
      * Whitelist of categories users can extend. Mirrors the seeded
-     * categories in BlueprintOptionSeeder — admin can introduce new
+     * categories in BlueprintOptionSeeder - admin can introduce new
      * categories via Filament without code changes (they then become
      * user-extensible too, since whitelisting is by-presence in the DB).
      */

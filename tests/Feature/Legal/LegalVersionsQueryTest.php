@@ -21,7 +21,7 @@ it('returns the configured terms + privacy versions', function () {
 });
 
 it('does not require auth (legal versions are public)', function () {
-    // Anyone — including guests — can read the current version so the
+    // Anyone - including guests - can read the current version so the
     // re-accept prompt can fire before login state is established.
     $response = $this->postJson('/graphql', [
         'query' => '{ legalVersions { termsVersion } }',
@@ -51,7 +51,7 @@ it('exposes terms_accepted_version on the me query for client-side comparison', 
     expect($response->json('data.me.termsAcceptedVersion'))->toBe('2026-03-01');
     expect($response->json('data.legalVersions.termsVersion'))->toBe('2026-06-01');
 
-    // Frontend mismatch check — this is what FE-NIDLO-SETTINGS-05 will do.
+    // Frontend mismatch check - this is what FE-NIDLO-SETTINGS-05 will do.
     expect($response->json('data.me.termsAcceptedVersion'))
         ->not->toBe($response->json('data.legalVersions.termsVersion'));
 });

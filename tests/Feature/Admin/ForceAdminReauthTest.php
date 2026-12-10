@@ -48,7 +48,7 @@ it('forces re-login with a redirect to /admin/login after the idle window elapse
     // Simulate the admin walking away past the configured idle window by
     // rewriting the stamp directly (travel() also affects now() comparisons
     // inside the middleware, but rewriting the stamp is the surgical
-    // isolation). Window is 24h (1440 min) — push to 25h to be safely past.
+    // isolation). Window is 24h (1440 min) - push to 25h to be safely past.
     session(['admin_last_activity_at' => now()->subMinutes(1500)->getTimestamp()]);
 
     $this->actingAs($this->admin)
@@ -76,7 +76,7 @@ it('does not bounce when hitting /admin/password-reset/request (exempt path)', f
 });
 
 it('does not enforce idle timeout for unauthenticated requests', function (): void {
-    // Without a user, there is no admin session to expire — the middleware
+    // Without a user, there is no admin session to expire - the middleware
     // is a no-op and the next handler (which redirects unauthenticated
     // requests to login) takes over.
     $this->get('/admin')

@@ -39,7 +39,7 @@ class OrderPolicy
 
     public function update(User $actor, Order $order): bool
     {
-        // No generic update — use emergencyEdit for status changes.
+        // No generic update - use emergencyEdit for status changes.
         return false;
     }
 

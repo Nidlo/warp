@@ -17,12 +17,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * QA-AD-LOOKUP-005 — Merges duplicate specializations. Rewrites every
+ * QA-AD-LOOKUP-005 - Merges duplicate specializations. Rewrites every
  * `designer_profiles.specializations` JSONB array to use the winner name
  * (deduplicating if both were already present), then hard-deletes the loser
  * Specialization row. Audit-logged with profile-update count.
  *
- * Idempotent via ShouldBeUnique on `winner_id:loser_id` (5min) — re-dispatch
+ * Idempotent via ShouldBeUnique on `winner_id:loser_id` (5min) - re-dispatch
  * during the lock window is a silent no-op. Once the loser row is gone, a
  * later re-dispatch with the same pair finds nothing to do and exits early.
  */
@@ -77,7 +77,7 @@ class MergeSpecializationsJob implements ShouldBeUnique, ShouldQueue
             // array of strings.
             // Eager-load `user` because Spatie sluggable's getSlugOptions
             // closure reads `$model->user?->full_name` to regenerate the
-            // slug on update — without `with('user')` each loop iteration
+            // slug on update - without `with('user')` each loop iteration
             // triggers an N+1 (and now a LazyLoadingViolationException
             // with Model::preventLazyLoading enabled in non-prod).
             $profiles = DesignerProfile::query()

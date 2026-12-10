@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * QA-AD-AUTH-004 — Hard 2FA gate for super-admin + finance roles. Admins
+ * QA-AD-AUTH-004 - Hard 2FA gate for super-admin + finance roles. Admins
  * with these roles who haven't enrolled are bounced to /admin/profile/2fa
  * (the only path they can reach besides /admin/logout) until they finish
  * enrollment. Support + moderator are NOT enforced (recommended only).

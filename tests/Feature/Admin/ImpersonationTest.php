@@ -116,7 +116,7 @@ it('syncs the session password_hash to the impersonated user (prevents Authentic
         ->post("/admin/impersonate/{$this->target->id}");
 
     // After impersonate, the session's password_hash_<guard> key must
-    // match the IMPERSONATED user's getAuthPassword() — otherwise
+    // match the IMPERSONATED user's getAuthPassword() - otherwise
     // Filament's AuthenticateSession middleware logs the user out on
     // the next request and the operator sees the 419 page-expired error.
     $sessionHash = session('password_hash_'.config('auth.defaults.guard'));
@@ -171,7 +171,7 @@ it('returns isImpersonated=false and null impersonatorEmail when not impersonati
 });
 
 it('the redirect-impersonated-from-admin middleware reroutes when isImpersonated', function (): void {
-    // Direct middleware unit-style assertion — the integration path
+    // Direct middleware unit-style assertion - the integration path
     // (actingAs → POST impersonate → GET /admin) loses session state
     // between requests in the test runtime, so we exercise the
     // middleware itself with a hand-built impersonating User stub.

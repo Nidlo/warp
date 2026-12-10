@@ -15,7 +15,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Sprint 33a — converts the scan from blocking to queued.
+ * Sprint 33a - converts the scan from blocking to queued.
  *
  * Before: this resolver called `AiMeasurementService` directly and held
  * the HTTP connection open for 30-90s while Fitscan ran. Caddy in front
@@ -26,7 +26,7 @@ use Illuminate\Validation\ValidationException;
  * `RunAiMeasurementScan` to the queue → return the job row immediately
  * so the FE can poll (or, in Sprint 33b, subscribe via Reverb).
  *
- * The persisted images double as the retry source — if the job fails,
+ * The persisted images double as the retry source - if the job fails,
  * the FE can re-submit without re-prompting the user for the camera roll.
  */
 final readonly class ExtractAiMeasurements
@@ -55,7 +55,7 @@ final readonly class ExtractAiMeasurements
         /** @var User $user */
         $user = Auth::user();
 
-        // Sprint 35 — when the user explicitly asks the system to estimate
+        // Sprint 35 - when the user explicitly asks the system to estimate
         // their height from the photo, skip BOTH the manual input AND the
         // stored fallback. Claude (downstream in Fitscan) does the actual
         // estimation. The user is opting out of providing a number, full
@@ -63,7 +63,7 @@ final readonly class ExtractAiMeasurements
         $useEstimatedHeight = (bool) ($args['useEstimatedHeight'] ?? false);
         $heightCm = $useEstimatedHeight ? null : $this->resolveHeightCm($args, $user);
 
-        // Sprint 34 Phase D — optional reference-object size in cm. When
+        // Sprint 34 Phase D - optional reference-object size in cm. When
         // the user holds a known-size object visibly in the photo (credit
         // card ≈ 8.56 cm, A4 = 21 cm), Fitscan calibrates pixel-to-cm
         // directly from it instead of relying on the user-typed height.
@@ -98,7 +98,7 @@ final readonly class ExtractAiMeasurements
             'id' => $jobId,
             'user_id' => $user->id,
             // Explicit so the fresh-from-create model has the attribute
-            // populated — Eloquent's create() doesn't apply DB defaults
+            // populated - Eloquent's create() doesn't apply DB defaults
             // back onto the instance.
             'status' => \App\Enums\ScanJobStatus::Queued,
             'front_image_path' => $frontPath,
@@ -158,7 +158,7 @@ final readonly class ExtractAiMeasurements
     {
         $ext = strtolower((string) $file->getClientOriginalExtension());
 
-        // Allowlist — anything weirder gets normalised to .jpg so the disk
+        // Allowlist - anything weirder gets normalised to .jpg so the disk
         // path never carries attacker-controlled extensions.
         return in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)
             ? $ext

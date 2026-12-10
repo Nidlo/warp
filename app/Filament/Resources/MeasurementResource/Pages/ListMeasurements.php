@@ -11,7 +11,7 @@ class ListMeasurements extends ListRecords
 {
     protected static string $resource = MeasurementResource::class;
 
-    // No header CreateAction — measurements are not seeded from the panel.
+    // No header CreateAction - measurements are not seeded from the panel.
     // The Body Vault (user-side) and the order-flow walk-in capture are
     // the only legitimate authoring surfaces.
     protected function getHeaderActions(): array

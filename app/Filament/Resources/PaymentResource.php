@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAY-01..06 — Read-only payments view + manual refund action +
+ * AD-NIDLO-PAY-01..06 - Read-only payments view + manual refund action +
  * provider-dashboard deep-link + replay investigator. Surfaces the full
  * `metadata` JSON (including `applied_event_ids`) so admins can see exactly
  * which webhook events touched a payment when reconciling against gateway logs.
@@ -54,11 +54,11 @@ class PaymentResource extends Resource
                     ->limit(20),
                 TextColumn::make('order_id')
                     ->label('Order')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : substr($state, 0, 8))
-                    ->placeholder('—'),
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : substr($state, 0, 8))
+                    ->placeholder('-'),
                 TextColumn::make('payer.full_name')
                     ->label('Payer')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->searchable(['users.first_name', 'users.last_name', 'users.email']),
                 TextColumn::make('provider')
                     ->badge()
@@ -81,7 +81,7 @@ class PaymentResource extends Resource
                 TextColumn::make('paid_at')
                     ->label('Paid')
                     ->since()
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('created_at')
                     ->label('Initiated')
@@ -129,17 +129,17 @@ class PaymentResource extends Resource
                         TextEntry::make('provider_reference')
                             ->label('Provider reference')
                             ->copyable()
-                            ->placeholder('—'),
-                        TextEntry::make('paid_at')->label('Paid at')->dateTime()->placeholder('—'),
-                        TextEntry::make('refunded_at')->label('Refunded at')->dateTime()->placeholder('—'),
-                        TextEntry::make('refund_reason')->columnSpanFull()->placeholder('—'),
+                            ->placeholder('-'),
+                        TextEntry::make('paid_at')->label('Paid at')->dateTime()->placeholder('-'),
+                        TextEntry::make('refunded_at')->label('Refunded at')->dateTime()->placeholder('-'),
+                        TextEntry::make('refund_reason')->columnSpanFull()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Order + Payer')
                     ->schema([
                         TextEntry::make('order_id')->label('Order ID')->copyable(),
-                        TextEntry::make('payer.full_name')->label('Payer')->placeholder('—'),
-                        TextEntry::make('payer.phone')->label('Payer phone')->placeholder('—'),
+                        TextEntry::make('payer.full_name')->label('Payer')->placeholder('-'),
+                        TextEntry::make('payer.phone')->label('Payer phone')->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Webhook + idempotency')
@@ -157,7 +157,7 @@ class PaymentResource extends Resource
     public static function formatGhs(?int $pesewas): string
     {
         if ($pesewas === null) {
-            return '—';
+            return '-';
         }
 
         return 'GHS '.number_format($pesewas / 100, 2);
@@ -170,12 +170,12 @@ class PaymentResource extends Resource
     public static function prettyJson(?array $value): string
     {
         if ($value === null || $value === []) {
-            return '—';
+            return '-';
         }
 
         $encoded = json_encode($value, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-        return $encoded === false ? '—' : $encoded;
+        return $encoded === false ? '-' : $encoded;
     }
 
     /**

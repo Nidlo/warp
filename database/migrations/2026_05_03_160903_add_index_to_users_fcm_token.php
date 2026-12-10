@@ -10,7 +10,7 @@ return new class extends Migration
 {
     /**
      * Adds an index on `users.fcm_token`. The token is looked up by value
-     * during FCM unregister handling — when Firebase reports a token as
+     * during FCM unregister handling - when Firebase reports a token as
      * `UNREGISTERED` we run `User::where('fcm_token', $token)->update(...)`
      * to clear the stale row. Without the index that's a sequential scan
      * over the entire users table on every push-notification failure.

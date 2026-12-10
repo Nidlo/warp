@@ -16,7 +16,7 @@ it('adds a Sentry breadcrumb every time logAdminAction writes', function (): voi
     $actor = User::factory()->create();
     $subject = User::factory()->create();
     // logAdminAction() reads Auth::id() for actor_id, which is NOT NULL on
-    // the audit_logs table — gate the test through actingAs so the insert
+    // the audit_logs table - gate the test through actingAs so the insert
     // succeeds and the breadcrumb fires after.
     $this->actingAs($actor);
 
@@ -36,7 +36,7 @@ it('adds a Sentry breadcrumb every time logAdminAction writes', function (): voi
     $breadcrumbs = [];
     // Sentry's Scope keeps $breadcrumbs private and exposes no read API
     // (it's typically read via applyToEvent at flush time). Use reflection
-    // to peek at the in-memory list — this test is a wiring assertion, not
+    // to peek at the in-memory list - this test is a wiring assertion, not
     // a transport-level integration test.
     configureScope(function (Scope $scope) use (&$breadcrumbs): void {
         $reflection = new ReflectionProperty($scope, 'breadcrumbs');

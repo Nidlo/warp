@@ -32,7 +32,7 @@ input CreateMeasurementInput {
     photoUrl: String
     "Disk-specific identifier the storage layer needs to delete the asset (path on local, fileId on ImageKit, S3 key on Backblaze)."
     photoPublicId: String
-    "Which storage disk wrote the asset — 'local', 'imagekit', or 's3'. Returned by `extractAiMeasurements`; pass through verbatim."
+    "Which storage disk wrote the asset - 'local', 'imagekit', or 's3'. Returned by `extractAiMeasurements`; pass through verbatim."
     photoDisk: String
     "Designer-only: when present, the measurement is parked against this phone (E.164) for a walk-in client who doesn't yet have an account. AuthService::claimMeasurementsByPhone() rebinds the row to a user_id when they sign up with the matching phone. Throws if the caller isn't a designer."
     pendingClientPhone: String
@@ -42,7 +42,7 @@ input UpdateMeasurementInput {
     label: String
     unit: String
     data: JSON
-    "User-corrected MediaPipe landmark coordinates. Optional — when present, replaces the row's existing `landmarks_normalized` so the LandmarkOverlay shows the new dot positions on revisit. Same shape as `CreateMeasurementInput.landmarks`."
+    "User-corrected MediaPipe landmark coordinates. Optional - when present, replaces the row's existing `landmarks_normalized` so the LandmarkOverlay shows the new dot positions on revisit. Same shape as `CreateMeasurementInput.landmarks`."
     landmarks: JSON
 }
 
@@ -88,7 +88,7 @@ type MeasurementFieldRef {
     field: String!
 }
 
-"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). The `photo*` triplet describes where the front image was persisted by the disk-pluggable `MeasurementPhotoStorage` — `photoUrl` is set only when the disk returns a stable URL (ImageKit); for local/s3 the resolver builds the URL at read time on the saved row. `photoPublicId` + `photoDisk` are what `MeasurementService.create` needs to persist so the right driver can later delete the asset. `degradedModes` carries structured signals about the AI run (e.g. `[\"validators_disagree\"]` when rule + Claude validators disagreed) so the FE can flag manual review."
+"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). The `photo*` triplet describes where the front image was persisted by the disk-pluggable `MeasurementPhotoStorage` - `photoUrl` is set only when the disk returns a stable URL (ImageKit); for local/s3 the resolver builds the URL at read time on the saved row. `photoPublicId` + `photoDisk` are what `MeasurementService.create` needs to persist so the right driver can later delete the asset. `degradedModes` carries structured signals about the AI run (e.g. `[\"validators_disagree\"]` when rule + Claude validators disagreed) so the FE can flag manual review."
 type ExtractAiMeasurementsResult {
     data: JSON!
     landmarks: JSON
@@ -106,7 +106,7 @@ type ApplyRescanResult {
     rejected: [MeasurementFieldRef!]!
 }
 
-"Lifecycle of one AI body-scan attempt. The synchronous `extractAiMeasurements` mutation 504'd at the proxy whenever the Fitscan pipeline took more than ~60s (HMR2 with a cold SMPL load is routinely 30-90s). It's now a thin dispatcher that returns this row immediately with status='queued'; the FE polls `measurementScanJob(id)` (Sprint 33a) or subscribes to Reverb (Sprint 33b) for completion. `result` carries the same shape the old synchronous resolver returned — pass through to ManualForm on save."
+"Lifecycle of one AI body-scan attempt. The synchronous `extractAiMeasurements` mutation 504'd at the proxy whenever the Fitscan pipeline took more than ~60s (HMR2 with a cold SMPL load is routinely 30-90s). It's now a thin dispatcher that returns this row immediately with status='queued'; the FE polls `measurementScanJob(id)` (Sprint 33a) or subscribes to Reverb (Sprint 33b) for completion. `result` carries the same shape the old synchronous resolver returned - pass through to ManualForm on save."
 type MeasurementScanJob {
     id: ID!
     "queued | running | completed | failed | image_rejected"

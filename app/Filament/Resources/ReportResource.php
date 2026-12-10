@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-MOD-01..02 — Unified report queue across messages / designer
+ * AD-NIDLO-MOD-01..02 - Unified report queue across messages / designer
  * profiles / reviews / users. Workflow lives on ViewReport.
  */
 class ReportResource extends Resource
@@ -55,12 +55,12 @@ class ReportResource extends Resource
                     ->formatStateUsing(fn (?string $state): string => self::stripModelNamespace($state)),
                 TextColumn::make('target_id')
                     ->label('Target ID')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : substr($state, -8))
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : substr($state, -8))
                     ->copyable()
                     ->copyableState(fn (?string $state): string => (string) $state)
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
-                TextColumn::make('reporter.full_name')->label('Reporter')->placeholder('—'),
+                TextColumn::make('reporter.full_name')->label('Reporter')->placeholder('-'),
                 TextColumn::make('category')
                     ->badge()
                     ->color(fn (ReportCategory $state): string => match ($state) {
@@ -115,16 +115,16 @@ class ReportResource extends Resource
                     TextEntry::make('category')->badge(),
                     TextEntry::make('target_type')->formatStateUsing(fn (?string $state) => self::stripModelNamespace($state)),
                     TextEntry::make('target_id')->copyable(),
-                    TextEntry::make('reporter.full_name')->label('Reporter')->placeholder('—'),
+                    TextEntry::make('reporter.full_name')->label('Reporter')->placeholder('-'),
                     TextEntry::make('created_at')->dateTime(),
-                    TextEntry::make('resolved_at')->dateTime()->placeholder('—'),
-                    TextEntry::make('resolvedBy.full_name')->label('Resolved by')->placeholder('—'),
+                    TextEntry::make('resolved_at')->dateTime()->placeholder('-'),
+                    TextEntry::make('resolvedBy.full_name')->label('Resolved by')->placeholder('-'),
                 ])->columns(3),
 
             Section::make('Reason + resolution')
                 ->schema([
                     TextEntry::make('reason')->columnSpanFull(),
-                    TextEntry::make('resolution_notes')->columnSpanFull()->placeholder('—'),
+                    TextEntry::make('resolution_notes')->columnSpanFull()->placeholder('-'),
                 ]),
         ]);
     }
@@ -132,7 +132,7 @@ class ReportResource extends Resource
     private static function stripModelNamespace(?string $type): string
     {
         if ($type === null || $type === '') {
-            return '—';
+            return '-';
         }
         $parts = explode('\\', $type);
 

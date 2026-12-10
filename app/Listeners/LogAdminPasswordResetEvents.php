@@ -11,13 +11,13 @@ use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Support\Facades\Request;
 
 /**
- * QA-AD-AUTH-009 — Audit-logs admin password-reset events. Filament fires
+ * QA-AD-AUTH-009 - Audit-logs admin password-reset events. Filament fires
  * the framework events `PasswordResetLinkSent` (when the reset email is
  * dispatched) and `PasswordReset` (when the user submits a new password).
  * Both events also fire for non-admin password resets on other guards /
- * panels — each handler filters to admin roles before writing.
+ * panels - each handler filters to admin roles before writing.
  *
- * Auto-discovered via Laravel's typed-handle event-listener discovery —
+ * Auto-discovered via Laravel's typed-handle event-listener discovery -
  * which uses ReflectionNamedType (NOT ReflectionUnionType), so each event
  * needs its own typed method.
  */

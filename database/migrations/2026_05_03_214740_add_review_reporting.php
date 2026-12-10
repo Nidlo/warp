@@ -17,7 +17,7 @@ return new class extends Migration
      *   it back out.
      * - `reviews.hide_reason` short tag, e.g. `auto_threshold`, used for
      *   admin moderation queue grouping.
-     * - `review_reports` audit row per report — unique (review_id, reporter_id)
+     * - `review_reports` audit row per report - unique (review_id, reporter_id)
      *   so a single user can't double-report to inflate the count.
      */
     public function up(): void

@@ -7,10 +7,10 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Unified moderation queue. Polymorphic — target_type holds the FQ model name
+ * Unified moderation queue. Polymorphic - target_type holds the FQ model name
  * (Message / DesignerProfile / Review / User). Independent of the existing
  * `review_reports` table which records the per-user-per-review dedup row used
- * to drive auto-hide thresholds — `reports` is the admin-side queue.
+ * to drive auto-hide thresholds - `reports` is the admin-side queue.
  */
 return new class extends Migration
 {

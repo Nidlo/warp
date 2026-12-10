@@ -17,7 +17,7 @@ use Illuminate\Console\Command;
  * Dumps every per-field row from the `correction_examples` view to a
  * JSONL file under `storage/app/private/fitscan-training/`. The
  * Python training pipeline (Phase 5, not built yet) consumes these
- * files. The split — Laravel exports / Python trains — keeps body-PII
+ * files. The split - Laravel exports / Python trains - keeps body-PII
  * inside the Laravel boundary even after a future ML pipeline lands.
  */
 class FitscanExportCorrections extends Command

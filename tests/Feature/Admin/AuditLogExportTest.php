@@ -80,7 +80,7 @@ it('streams a JSONL export with one record per line', function (): void {
 
     $lines = array_values(array_filter(explode("\n", $body)));
     // 3 seeded rows + the audit_log.exported entry that doExport() writes
-    // before streaming, so the export includes itself (intentional — keeps
+    // before streaming, so the export includes itself (intentional - keeps
     // the audit trail self-consistent for any downstream B2 backup).
     expect($lines)->toHaveCount(4);
 

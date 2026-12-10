@@ -10,7 +10,7 @@ use App\Services\Measurement\MeasurementPhotoStorage;
 /**
  * Computed fields on `MeasurementType`.
  *
- * `photoUrl` is intentionally NOT a column read — the URL shape depends
+ * `photoUrl` is intentionally NOT a column read - the URL shape depends
  * on which storage disk holds the photo (local signed route /
  * ImageKit CDN URL / S3 temporary URL). Building it at read time means
  * we can flip the disk via env without rewriting any persisted data.

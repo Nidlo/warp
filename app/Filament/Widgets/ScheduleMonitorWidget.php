@@ -10,9 +10,9 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Support\Htmlable;
 
 /**
- * AD-NIDLO-DASHBOARD-08 — Surfaces every artisan schedule task. The
+ * AD-NIDLO-DASHBOARD-08 - Surfaces every artisan schedule task. The
  * `payouts:refund-unclaimed` job is the highest-stakes one (refunds clients
- * when designers don't claim payouts within 24h) — if it stops firing, the
+ * when designers don't claim payouts within 24h) - if it stops firing, the
  * red badge here is the first warning.
  */
 class ScheduleMonitorWidget extends Widget
@@ -50,7 +50,7 @@ class ScheduleMonitorWidget extends Widget
             return $event->description ?? '(closure)';
         }
 
-        // The artisan binary path leaks into the command string — strip it
+        // The artisan binary path leaks into the command string - strip it
         // so the UI shows just the artisan signature.
         $cleaned = preg_replace('/^.+ artisan /', '', $event->command);
 

@@ -13,7 +13,7 @@ use App\Models\MeasurementScanJob;
  * `result` exposes the persisted `result_data` JSON shaped as
  * `ExtractAiMeasurementsResult`. The JSON is null until the worker
  * stamps `status='completed'`; surfacing null in any other state keeps
- * the FE pipeline simple — "if result is null, keep polling".
+ * the FE pipeline simple - "if result is null, keep polling".
  */
 final readonly class MeasurementScanJobField
 {

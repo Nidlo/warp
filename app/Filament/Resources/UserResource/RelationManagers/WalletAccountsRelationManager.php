@@ -21,11 +21,11 @@ class WalletAccountsRelationManager extends RelationManager
             ->recordTitleAttribute('account_name')
             ->defaultSort('created_at', 'desc')
             ->columns([
-                TextColumn::make('account_name')->placeholder('—'),
+                TextColumn::make('account_name')->placeholder('-'),
                 TextColumn::make('account_number')
                     ->label('Number')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : '••••'.substr($state, -4)),
-                TextColumn::make('network')->badge()->placeholder('—'),
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : '••••'.substr($state, -4)),
+                TextColumn::make('network')->badge()->placeholder('-'),
                 IconColumn::make('is_primary')->label('Primary')->boolean(),
                 IconColumn::make('is_verified')->label('Verified')->boolean(),
                 TextColumn::make('created_at')->since(),

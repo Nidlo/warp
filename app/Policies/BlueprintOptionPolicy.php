@@ -11,7 +11,7 @@ use App\Models\User;
  * Master-data lookup, same shape as SpecializationPolicy. super-admin gets
  * blanket access via Gate::before; support / finance / moderator can read
  * via user.view permission. Only super-admin can curate (create / edit /
- * approve / delete) — the public path is the rate-limited GraphQL mutation
+ * approve / delete) - the public path is the rate-limited GraphQL mutation
  * which lands new entries in is_pending=true awaiting admin approval here.
  */
 class BlueprintOptionPolicy

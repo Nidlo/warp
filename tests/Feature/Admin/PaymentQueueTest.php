@@ -84,7 +84,7 @@ it('formats pesewas as GHS with 2 decimal places', function (): void {
     expect(PaymentResource::formatGhs(50_000))->toBe('GHS 500.00');
     expect(PaymentResource::formatGhs(99))->toBe('GHS 0.99');
     expect(PaymentResource::formatGhs(0))->toBe('GHS 0.00');
-    expect(PaymentResource::formatGhs(null))->toBe('—');
+    expect(PaymentResource::formatGhs(null))->toBe('-');
 });
 
 // ── Refund happy path - Paystack (QA-AD-PAY-003) ──────────────────
@@ -166,7 +166,7 @@ it('shows Moolre dashboard guidance instead of attempting a Moolre refund', func
             'payer_id' => $this->client->id,
         ]);
 
-    // PaymentService::initiateRefund must NOT be called for Moolre — assert that.
+    // PaymentService::initiateRefund must NOT be called for Moolre - assert that.
     $this->mock(PaymentService::class, function ($mock): void {
         $mock->shouldNotReceive('initiateRefund');
     });
@@ -177,9 +177,9 @@ it('shows Moolre dashboard guidance instead of attempting a Moolre refund', func
         ->callAction('refund', data: ['reason' => 'Customer requested via WhatsApp']);
 
     $fresh = $payment->fresh();
-    // Moolre payment stays Success — admin completes the refund manually
+    // Moolre payment stays Success - admin completes the refund manually
     expect($fresh->status)->toBe(PaymentStatus::Success);
-    // …but the reason is captured for the audit trail
+    // ...but the reason is captured for the audit trail
     expect($fresh->refund_reason)->toBe('Customer requested via WhatsApp');
 
     $log = AuditLog::query()->where('action', 'payment.refund_attempted_moolre')->first();
@@ -302,7 +302,7 @@ it('shows investigate-replay action when applied_event_ids has > 1 entries', fun
         ->assertActionVisible('investigate_replay');
 });
 
-// ── RefundResource — list scoped to Refunded ──────────────────────
+// ── RefundResource - list scoped to Refunded ──────────────────────
 
 it('lists only refunded payments on the Refunds resource', function (): void {
     Payment::factory()->paystack()->success()->create([

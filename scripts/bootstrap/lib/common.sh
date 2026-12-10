@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for bootstrap-warp.sh and bootstrap-fitscan.sh.
-# All functions are idempotent — safe to call repeatedly. None of them
-# return non-zero on "already done" cases (that's the whole point — re-runs
+# All functions are idempotent - safe to call repeatedly. None of them
+# return non-zero on "already done" cases (that's the whole point - re-runs
 # should sail through completed steps).
 #
 # Source this from the calling script:
@@ -25,7 +25,7 @@ fi
 log_step() { printf "\n${_C_BOLD}${_C_BLUE}▶ %s${_C_RESET}\n" "$*"; }
 log_info() { printf "  ${_C_BLUE}ℹ${_C_RESET} %s\n" "$*"; }
 log_ok()   { printf "  ${_C_GREEN}✓${_C_RESET} %s\n" "$*"; }
-log_skip() { printf "  ${_C_YELLOW}↷${_C_RESET} %s ${_C_YELLOW}(already done — skipping)${_C_RESET}\n" "$*"; }
+log_skip() { printf "  ${_C_YELLOW}↷${_C_RESET} %s ${_C_YELLOW}(already done - skipping)${_C_RESET}\n" "$*"; }
 log_warn() { printf "  ${_C_YELLOW}⚠${_C_RESET} %s\n" "$*" >&2; }
 log_error(){ printf "  ${_C_RED}✗${_C_RESET} %s\n" "$*" >&2; }
 
@@ -40,7 +40,7 @@ require_root() {
 }
 
 require_ubuntu_24_04() {
-    [ -f /etc/os-release ] || die "/etc/os-release missing — not Ubuntu?"
+    [ -f /etc/os-release ] || die "/etc/os-release missing - not Ubuntu?"
     local id ver
     id=$(awk -F= '$1=="ID"{print $2}' /etc/os-release | tr -d '"')
     ver=$(awk -F= '$1=="VERSION_ID"{print $2}' /etc/os-release | tr -d '"')
@@ -131,7 +131,7 @@ add_authorized_key() {
     touch "$auth_keys"
     chmod 600 "$auth_keys"
 
-    # Compare by the key body (column 2 of the pubkey line) — same key with
+    # Compare by the key body (column 2 of the pubkey line) - same key with
     # different comments still counts as duplicate.
     local key_body
     key_body=$(echo "$pubkey" | awk '{print $2}')
@@ -173,7 +173,7 @@ ensure_postgres_database() {
 # .env file editing
 # ============================================================================
 
-# Set or append a KEY=VALUE line in a .env file. Idempotent — replaces the
+# Set or append a KEY=VALUE line in a .env file. Idempotent - replaces the
 # existing line if present, appends if not.
 # Uses | as sed delimiter; values containing | will need a different delim
 # but URLs/keys/passwords from openssl don't include it.

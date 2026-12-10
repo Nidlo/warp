@@ -29,7 +29,7 @@ class JSON extends ScalarType
 
     public function parseValue(mixed $value): mixed
     {
-        // Value is already decoded from the JSON request body — pass through.
+        // Value is already decoded from the JSON request body - pass through.
         // This handles arrays, objects, numbers, booleans, and nulls directly.
         if (! is_string($value)) {
             return $value;

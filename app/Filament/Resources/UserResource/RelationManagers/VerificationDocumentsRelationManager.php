@@ -29,8 +29,8 @@ class VerificationDocumentsRelationManager extends RelationManager
                         DocumentStatus::Approved => 'success',
                         DocumentStatus::Rejected => 'danger',
                     }),
-                TextColumn::make('reviewed_at')->since()->placeholder('—'),
-                TextColumn::make('rejection_reason')->limit(40)->placeholder('—'),
+                TextColumn::make('reviewed_at')->since()->placeholder('-'),
+                TextColumn::make('rejection_reason')->limit(40)->placeholder('-'),
                 TextColumn::make('created_at')->label('Uploaded')->since()->sortable(),
             ])
             ->headerActions([])

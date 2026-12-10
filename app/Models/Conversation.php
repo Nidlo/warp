@@ -49,7 +49,7 @@ class Conversation extends Model
 
     public function messages(): HasMany
     {
-        // Plain relation — resolvers / services apply their own ordering.
+        // Plain relation - resolvers / services apply their own ordering.
         // The previous DESC default was surprising for callers that wanted
         // chronological iteration (e.g. exports, replays). The dedicated
         // `latestMessage()` HasOne below covers the "most recent" case.

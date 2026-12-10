@@ -144,7 +144,7 @@ it('handles unknown reference in Moolre webhook gracefully', function () {
 });
 
 it('keeps payment pending on txstatus=0 (no-op, BE-PAY-17)', function () {
-    // Moolre fires txstatus=0 to mean "still pending" — this should NOT
+    // Moolre fires txstatus=0 to mean "still pending" - this should NOT
     // flip the payment to success or failed; just log and ack 200.
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
@@ -171,7 +171,7 @@ it('keeps payment pending on txstatus=0 (no-op, BE-PAY-17)', function () {
 });
 
 it('acks unhandled txstatus values without throwing (BE-PAY-17)', function () {
-    // Anything outside {0,1,2} hits the `default` arm in the match — log
+    // Anything outside {0,1,2} hits the `default` arm in the match - log
     // and return 200 so Moolre doesn't keep retrying. Exercising txstatus=99
     // as a stand-in for any future / unknown status code.
     $client = User::factory()->client()->create();
@@ -194,7 +194,7 @@ it('acks unhandled txstatus values without throwing (BE-PAY-17)', function () {
 
     $response->assertOk();
     expect($response->json('status'))->toBe('ok');
-    // Payment unchanged — no transition fired.
+    // Payment unchanged - no transition fired.
     expect($payment->fresh()->status->value)->toBe('pending');
 });
 
@@ -239,7 +239,7 @@ it('rejects an out-of-order success after the payment is already failed (BE-H1)'
     // canTransition only permits Pending→Success, Pending→Failed,
     // Success→Refunded. A success arriving for a Failed payment without
     // the locally-expired marker is suspicious (gateway out-of-order
-    // delivery, or a misrouted webhook) — log + ack 200, do not flip.
+    // delivery, or a misrouted webhook) - log + ack 200, do not flip.
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     DesignerProfile::factory()->create(['user_id' => $designer->id]);
@@ -300,7 +300,7 @@ it('rejects an out-of-order failed after the payment is already success (BE-H1)'
 });
 
 it('rejects Moolre webhook with non-JSON content type (BE-H14)', function () {
-    // Replay attack with form-encoded body — Moolre's secret-field check might
+    // Replay attack with form-encoded body - Moolre's secret-field check might
     // pass on a misencoded payload, but the request never reaches the verifier.
     $payload = moolreWebhookPayload(1, 'STITCH-anything');
 

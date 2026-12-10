@@ -62,7 +62,7 @@ class BlueprintOptionResource extends Resource
             TextInput::make('value')
                 ->required()
                 ->maxLength(100)
-                ->helperText('Slug-like identifier — auto-derived from label, edit if needed. Must be unique within category.'),
+                ->helperText('Slug-like identifier - auto-derived from label, edit if needed. Must be unique within category.'),
             Toggle::make('is_active')
                 ->default(true)
                 ->helperText('Inactive options are hidden from public dropdowns and admin filters.'),
@@ -102,7 +102,7 @@ class BlueprintOptionResource extends Resource
                     ->label('Default'),
                 TextColumn::make('createdBy.email')
                     ->label('Added by')
-                    ->placeholder('— seed —')
+                    ->placeholder('- seed -')
                     ->toggleable(),
                 TextColumn::make('created_at')
                     ->since()

@@ -258,7 +258,7 @@ class DesignerSearchService
      * Haversine formula as a raw SQL expression for PostgreSQL.
      * Returns distance in kilometers between given coordinates and the
      * designer's effective location. Studio (`workshop_lat`/`workshop_lng`
-     * on `designer_profiles`) wins when set — that's the shopfront a
+     * on `designer_profiles`) wins when set - that's the shopfront a
      * client is trying to find. Falls back to the user's personal
      * `location_lat`/`location_lng` for designers who haven't pinned a
      * studio yet, then to 0 to avoid NULL contagion in the trig functions.

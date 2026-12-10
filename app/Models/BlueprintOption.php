@@ -49,10 +49,10 @@ class BlueprintOption extends Model
     }
 
     /**
-     * Public-lookup scope — active AND not awaiting admin approval. User-
+     * Public-lookup scope - active AND not awaiting admin approval. User-
      * suggested entries land as is_pending=true so the public dropdowns
      * stay clean; admin can edit/approve via Filament before exposure.
-     * (BE-NIDLO-LOOKUP-08 — same gate as Specialization/City lookups.)
+     * (BE-NIDLO-LOOKUP-08 - same gate as Specialization/City lookups.)
      */
     public function scopeApproved(Builder $query): Builder
     {

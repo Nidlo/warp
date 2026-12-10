@@ -22,7 +22,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-DISPUTE-01..06 — Dispute admin surface. Read+workflow Resource;
+ * AD-NIDLO-DISPUTE-01..06 - Dispute admin surface. Read+workflow Resource;
  * mutations are gated to support+super-admin via DisputePolicy. Workflow
  * lives on ViewDispute as header actions, not on the list (bulk-resolve
  * would be too dangerous).
@@ -57,10 +57,10 @@ class DisputeResource extends Resource
                     ->copyableState(fn (string $state): string => $state),
                 TextColumn::make('order_id')
                     ->label('Order')
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '—' : '#'.substr($state, -8))
-                    ->placeholder('—'),
-                TextColumn::make('openedBy.full_name')->label('Opened by')->placeholder('—')->toggleable(),
-                TextColumn::make('assignedTo.full_name')->label('Assignee')->placeholder('—'),
+                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : '#'.substr($state, -8))
+                    ->placeholder('-'),
+                TextColumn::make('openedBy.full_name')->label('Opened by')->placeholder('-')->toggleable(),
+                TextColumn::make('assignedTo.full_name')->label('Assignee')->placeholder('-'),
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (DisputeStatus $state): string => match ($state) {
@@ -72,15 +72,15 @@ class DisputeResource extends Resource
                 TextColumn::make('resolution')
                     ->badge()
                     ->color('success')
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('amount')
                     ->label('Amount')
                     ->formatStateUsing(fn (?int $state): string => PaymentResource::formatGhs($state))
-                    ->placeholder('—')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('opened_at')->since()->sortable(),
-                TextColumn::make('resolved_at')->since()->placeholder('—')->toggleable(),
+                TextColumn::make('resolved_at')->since()->placeholder('-')->toggleable(),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -116,23 +116,23 @@ class DisputeResource extends Resource
                             DisputeStatus::Resolved => 'success',
                             DisputeStatus::Closed => 'gray',
                         }),
-                    TextEntry::make('resolution')->badge()->placeholder('—'),
+                    TextEntry::make('resolution')->badge()->placeholder('-'),
                     TextEntry::make('amount')
                         ->label('Amount')
                         ->formatStateUsing(fn (?int $state): string => PaymentResource::formatGhs($state))
-                        ->placeholder('—'),
+                        ->placeholder('-'),
                     TextEntry::make('reason')->columnSpanFull(),
-                    TextEntry::make('resolution_notes')->columnSpanFull()->placeholder('—'),
+                    TextEntry::make('resolution_notes')->columnSpanFull()->placeholder('-'),
                     TextEntry::make('opened_at')->dateTime(),
-                    TextEntry::make('resolved_at')->dateTime()->placeholder('—'),
-                    TextEntry::make('closed_at')->dateTime()->placeholder('—'),
+                    TextEntry::make('resolved_at')->dateTime()->placeholder('-'),
+                    TextEntry::make('closed_at')->dateTime()->placeholder('-'),
                 ])->columns(3),
 
             Section::make('Parties')
                 ->schema([
                     TextEntry::make('order_id')->label('Order ID')->copyable(),
-                    TextEntry::make('openedBy.full_name')->label('Opened by')->placeholder('—'),
-                    TextEntry::make('assignedTo.full_name')->label('Assigned to')->placeholder('—'),
+                    TextEntry::make('openedBy.full_name')->label('Opened by')->placeholder('-'),
+                    TextEntry::make('assignedTo.full_name')->label('Assigned to')->placeholder('-'),
                 ])->columns(3),
         ]);
     }

@@ -18,16 +18,16 @@ use Illuminate\Support\Str;
  * The configured disk (`config('measurements.photo_disk')`) decides where
  * the photo physically lives:
  *
- *   - 'local'    — `storage/app/private/measurements/`. Default. The
+ *   - 'local'    - `storage/app/private/measurements/`. Default. The
  *                  GraphQL `photoUrl` resolver returns a signed Laravel
  *                  route that streams the file behind Sanctum auth.
- *   - 'imagekit' — uploaded via the existing ImageKitService. The
+ *   - 'imagekit' - uploaded via the existing ImageKitService. The
  *                  returned URL is stable so we cache it on the row.
- *   - 's3'       — Backblaze B2 (or any S3-compatible bucket). The
+ *   - 's3'       - Backblaze B2 (or any S3-compatible bucket). The
  *                  resolver returns a fresh `temporaryUrl` per query.
  *
  * Adding a new disk is one new branch in `store()`, `delete()`, and
- * `urlFor()` — the rest of the system stays disk-agnostic.
+ * `urlFor()` - the rest of the system stays disk-agnostic.
  */
 class MeasurementPhotoStorage
 {
@@ -37,7 +37,7 @@ class MeasurementPhotoStorage
 
     /**
      * Persist an uploaded photo on the configured disk. Returns null on
-     * failure — callers fall back to "save measurements without a photo"
+     * failure - callers fall back to "save measurements without a photo"
      * rather than blocking the whole AI extraction.
      *
      * @return array{url: ?string, public_id: string, disk: string}|null
@@ -63,7 +63,7 @@ class MeasurementPhotoStorage
     }
 
     /**
-     * Best-effort delete. A failure logs but never re-throws — the
+     * Best-effort delete. A failure logs but never re-throws - the
      * measurement row has already been wiped + soft-deleted upstream;
      * a leftover asset is an orphan we sweep with retention tasks.
      */

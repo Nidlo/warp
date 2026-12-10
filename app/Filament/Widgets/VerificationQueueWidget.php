@@ -11,7 +11,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-05 — Verification backlog. Pending count drives an
+ * AD-NIDLO-DASHBOARD-05 - Verification backlog. Pending count drives an
  * SLA-style alert: above 50 the tile turns red so support can drain the
  * queue before designers churn waiting for approval.
  */
@@ -40,7 +40,7 @@ class VerificationQueueWidget extends StatsOverviewWidget
                 ->description($isAlerting ? 'Above SLA threshold ('.self::ALERT_THRESHOLD.')' : 'Within SLA')
                 ->descriptionIcon($isAlerting ? 'heroicon-m-exclamation-triangle' : 'heroicon-m-check-circle')
                 ->color($isAlerting ? 'danger' : 'success'),
-            Stat::make('Oldest pending', $stats['oldest_days'] !== null ? $stats['oldest_days'].'d' : '—')
+            Stat::make('Oldest pending', $stats['oldest_days'] !== null ? $stats['oldest_days'].'d' : '-')
                 ->description($stats['oldest_days'] !== null ? 'Days waiting in queue' : 'Queue empty')
                 ->color(($stats['oldest_days'] ?? 0) > 3 ? 'warning' : 'info'),
             Stat::make('Approved today', number_format((int) $stats['approved_today']))

@@ -10,7 +10,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-01 — DAU / WAU / MAU plus total user count.
+ * AD-NIDLO-DASHBOARD-01 - DAU / WAU / MAU plus total user count.
  * Activity is derived from `users.last_active_at`, which the auth flow
  * keeps fresh on every request. Cached 5 minutes to keep the dashboard snappy.
  */

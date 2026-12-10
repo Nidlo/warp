@@ -31,7 +31,7 @@ class OrderUpdatesRelationManager extends RelationManager
                     ->label('From')
                     ->badge()
                     ->color(fn (?OrderStatus $state): string => self::statusColor($state))
-                    ->placeholder('—'),
+                    ->placeholder('-'),
                 TextColumn::make('to_status')
                     ->label('To')
                     ->badge()
@@ -51,7 +51,7 @@ class OrderUpdatesRelationManager extends RelationManager
                 TextColumn::make('notes')
                     ->label('Notes')
                     ->wrap()
-                    ->placeholder('—'),
+                    ->placeholder('-'),
             ])
             ->headerActions([])
             ->actions([])
@@ -75,7 +75,7 @@ class OrderUpdatesRelationManager extends RelationManager
 
     /**
      * Origin badge. Admin marker fires when the actor holds any admin-tier
-     * role (super-admin / support / finance / moderator) — the same set used
+     * role (super-admin / support / finance / moderator) - the same set used
      * by AppServiceProvider's Filament panel-access guard. Falls back to the
      * order participant role.
      */

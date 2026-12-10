@@ -20,7 +20,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * AD-NIDLO-DISPUTE-01..06 — Dispute lifecycle. open → investigate → resolve → close.
+ * AD-NIDLO-DISPUTE-01..06 - Dispute lifecycle. open → investigate → resolve → close.
  * resolve() with Refund/PartialRefund cascades through OrderRefundClawbackService
  * (shared with the OrderResource refund admin action) and fanouts a notification
  * to both client + designer via the existing NotificationService. Every transition
@@ -190,7 +190,7 @@ class DisputeService
     }
 
     /**
-     * Audit-log under the supplied actor regardless of Auth state — service
+     * Audit-log under the supplied actor regardless of Auth state - service
      * methods are sometimes called from console (no Auth::id()).
      *
      * @param  array<string, mixed>  $metadata

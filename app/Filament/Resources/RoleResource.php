@@ -20,7 +20,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 /**
- * AD-NIDLO-ADMIN-16 — Spatie Role admin surface. Full CRUD for super-admin;
+ * AD-NIDLO-ADMIN-16 - Spatie Role admin surface. Full CRUD for super-admin;
  * list/view for any privileged role. Permissions render as a CheckboxList
  * grouped by dot-prefix (user.*, payment.*, etc.). The "super-admin" role
  * is locked from rename + delete in the page-level guards (rename would

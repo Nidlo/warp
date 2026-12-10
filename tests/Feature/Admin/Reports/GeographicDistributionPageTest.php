@@ -82,7 +82,7 @@ it('ranks countries by order count and resolves country_name from the lookup tab
     expect($rows[0]['distinct_clients'])->toBe(3);
     expect($rows[0]['pct_of_total'])->toBe('60.0%');
 
-    // US should appear without a Country row — name falls back to the iso2.
+    // US should appear without a Country row - name falls back to the iso2.
     $us = collect($rows)->first(fn ($r) => $r['country_code'] === 'US');
     expect($us['country_name'])->toBe('US');
 });

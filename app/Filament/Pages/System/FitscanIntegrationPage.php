@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * AD-NIDLO-OPS-12 — Admin-managed Fitscan integration credentials.
+ * AD-NIDLO-OPS-12 - Admin-managed Fitscan integration credentials.
  * Stores base URL + admin API key in `system_settings` so an admin
  * can rotate the key from the UI without redeploying or touching
  * `.env`. The .env values stay as a legacy fallback until a row
@@ -106,7 +106,7 @@ class FitscanIntegrationPage extends Page implements HasForms
         }
 
         if ($changed !== []) {
-            // NEVER log the key itself — only which fields changed.
+            // NEVER log the key itself - only which fields changed.
             $this->logAdminAction('system.fitscan_integration_updated', null, [
                 'changed' => $changed,
             ]);
@@ -133,7 +133,7 @@ class FitscanIntegrationPage extends Page implements HasForms
 
         Notification::make()
             ->title('New key generated')
-            ->body('Copy it now — re-display requires reading from the input field below.')
+            ->body('Copy it now - re-display requires reading from the input field below.')
             ->success()
             ->send();
     }
@@ -143,7 +143,7 @@ class FitscanIntegrationPage extends Page implements HasForms
         $settings = app(FitscanIntegrationSettings::class);
         if (! $settings->isConfigured()) {
             Notification::make()
-                ->title('Cannot test — URL and key required')
+                ->title('Cannot test - URL and key required')
                 ->danger()
                 ->send();
 
@@ -190,7 +190,7 @@ class FitscanIntegrationPage extends Page implements HasForms
                 ->icon('heroicon-o-key')
                 ->color('warning')
                 ->requiresConfirmation()
-                ->modalDescription('Mints a fresh 64-character hex key and stores it. The current key (if any) is overwritten — running Fitscan instances with the old key stop authenticating until you propagate the new value to them.')
+                ->modalDescription('Mints a fresh 64-character hex key and stores it. The current key (if any) is overwritten - running Fitscan instances with the old key stop authenticating until you propagate the new value to them.')
                 ->action('generateNewKey'),
             Action::make('test_connection')
                 ->label('Test connection')

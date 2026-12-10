@@ -20,7 +20,7 @@ final readonly class OrderDetail
             'updates.updatedBy',
             'materials',
             'measurement',
-            // BE-C8: paymentSummary computes from these — without eager
+            // BE-C8: paymentSummary computes from these - without eager
             // loading, it issues 2 extra SELECTs every time the field is
             // requested.
             'payments',

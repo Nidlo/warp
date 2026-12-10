@@ -20,7 +20,7 @@ class MeasurementFactory extends Factory
      */
     public function definition(): array
     {
-        // Random sensible adult measurements in canonical mm — legacy
+        // Random sensible adult measurements in canonical mm - legacy
         // `data` + `unit` columns were dropped in S1c.
         return [
             'user_id' => User::factory(),

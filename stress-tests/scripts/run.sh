@@ -2,8 +2,8 @@
 # Runs a k6 profile against staging.
 #
 # Usage:
-#   ./scripts/run.sh smoke      # 5 VUs × 30s — sanity check
-#   ./scripts/run.sh load       # ramp to 50 VUs × 5min — characterization
+#   ./scripts/run.sh smoke      # 5 VUs × 30s - sanity check
+#   ./scripts/run.sh load       # ramp to 50 VUs × 5min - characterization
 #
 # Sources .env.staging (created by scripts/seed-staging.sh) for the
 # Sanctum + fitscan tokens. Refuses to run if .env.staging is missing

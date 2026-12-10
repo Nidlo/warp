@@ -8,11 +8,11 @@ use App\Services\MaintenanceModeService;
 use Illuminate\Http\JsonResponse;
 
 /**
- * QA-AD-OPS-011 — Public read of the maintenance flag. Unauthenticated;
+ * QA-AD-OPS-011 - Public read of the maintenance flag. Unauthenticated;
  * the PWA polls this on each app load (and a periodic heartbeat) to
  * decide whether to render the "Nidlo is briefly offline" banner.
  *
- * Cache headers tell intermediaries not to cache the response — a stale
+ * Cache headers tell intermediaries not to cache the response - a stale
  * "active=false" cached during an outage would defeat the whole point.
  */
 final class SystemMaintenanceController extends Controller

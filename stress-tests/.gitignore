@@ -5,5 +5,5 @@ k6/results/
 # Generated fixture image (recreated by install-k6.sh)
 k6/fixtures/body-scan-sample.jpg
 
-# Per-environment secrets (Sanctum token, fitscan API key) — never commit
+# Per-environment secrets (Sanctum token, fitscan API key) - never commit
 .env.staging

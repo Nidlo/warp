@@ -11,9 +11,9 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-04 — Payout-pipeline health. Counts every PayoutStatus
+ * AD-NIDLO-DASHBOARD-04 - Payout-pipeline health. Counts every PayoutStatus
  * so finance can spot stuck transfers before designers complain. Wallet-pending
- * is the most actionable bucket — those need the designer to add a wallet
+ * is the most actionable bucket - those need the designer to add a wallet
  * before the auto-refund cron (every 4h) reverses the deposit.
  */
 class PayoutsHealthWidget extends StatsOverviewWidget

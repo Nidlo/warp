@@ -9,7 +9,7 @@ use App\Models\WalletAccount;
 
 /**
  * Admin-side access to designer wallet accounts. Designers manage their own
- * wallets via the PWA — admin only views and re-resolves names against the
+ * wallets via the PWA - admin only views and re-resolves names against the
  * gateway (audit BE-C3 closure).
  */
 class WalletAccountPolicy

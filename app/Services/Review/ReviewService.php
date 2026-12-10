@@ -169,7 +169,7 @@ class ReviewService
             ]);
         }
 
-        // QA-BE-REVIEW-001 — submission window. Anchor on the most recent
+        // QA-BE-REVIEW-001 - submission window. Anchor on the most recent
         // OrderUpdate row that flipped status to Delivered, NOT on
         // orders.updated_at (which moves for unrelated reasons such as
         // admin status overrides or blueprint patches). When that row

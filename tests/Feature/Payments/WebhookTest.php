@@ -202,7 +202,7 @@ it('rejects an out-of-order failed event after success', function () {
 
     $response->assertOk();
     $payment->refresh();
-    // Status stays success — the late failed event is rejected.
+    // Status stays success - the late failed event is rejected.
     expect($payment->status->value)->toBe('success');
 });
 

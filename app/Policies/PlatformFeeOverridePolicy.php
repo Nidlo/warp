@@ -9,7 +9,7 @@ use App\Models\User;
 
 /**
  * Per-designer platform-fee override. Both setting (a write) and viewing
- * are finance-team operations — gated by `payout.retry` since no dedicated
+ * are finance-team operations - gated by `payout.retry` since no dedicated
  * `fee.override` permission exists yet (using the closest-fitting existing
  * permission rather than expanding the seeded set; super-admin Gate::before
  * still grants blanket access).

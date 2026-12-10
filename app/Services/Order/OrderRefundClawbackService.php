@@ -22,7 +22,7 @@ use Throwable;
  * Refunds every successful payment for the order (calling PaymentService::initiateRefund)
  * AND force-debits the designer's virtual wallet for every successful payout. forceWithdraw
  * is intentional: the clawback must succeed even after the designer has already withdrawn
- * to their MoMo wallet — the ledger goes negative until reconciled.
+ * to their MoMo wallet - the ledger goes negative until reconciled.
  */
 class OrderRefundClawbackService
 {

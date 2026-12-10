@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Auth;
  *   - The job ID doesn't exist (GC swept it)
  *   - The job belongs to another user (don't disclose membership)
  *
- * The FE treats null as "scan dropped — restart from upload step".
+ * The FE treats null as "scan dropped - restart from upload step".
  */
 final readonly class MeasurementScanJob
 {

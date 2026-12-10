@@ -134,7 +134,7 @@ it('narrows audit logs to a created date range', function (): void {
     // after create to override the DB default for this test.
     $oldLog->forceFill(['created_at' => now()->subWeek()])->save();
 
-    // Mirror the filter's query closure body directly — the filter just
+    // Mirror the filter's query closure body directly - the filter just
     // chains whereDate from/until on the base query.
     $from = now()->subDays(2)->toDateString();
     $until = now()->toDateString();

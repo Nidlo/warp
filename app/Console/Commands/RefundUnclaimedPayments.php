@@ -74,7 +74,7 @@ class RefundUnclaimedPayments extends Command
                         'reason' => 'designer_no_payout_account_'.$hours.'h',
                     ]);
                 } elseif ($designer !== null) {
-                    // Force withdraw even if balance is insufficient — the
+                    // Force withdraw even if balance is insufficient - the
                     // platform absorbs the difference. This is rare and
                     // financially material, so escalate it: Log::warning
                     // routes to Sentry, the alert payload carries enough

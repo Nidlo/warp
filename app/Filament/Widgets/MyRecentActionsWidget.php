@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-DASHBOARD-10 — A "did I do this?" trail for the current admin.
+ * AD-NIDLO-DASHBOARD-10 - A "did I do this?" trail for the current admin.
  * Surfaces the last 10 entries from `audit_logs` keyed on the actor so a
  * support agent can quickly recall what they touched in this session.
  */

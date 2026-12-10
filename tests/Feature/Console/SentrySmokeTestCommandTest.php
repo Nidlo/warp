@@ -23,7 +23,7 @@ it('uses --message override when supplied with DSN unset (skip path)', function 
     // The --message flag is processed BEFORE the DSN check, so we can
     // verify it's wired by passing it on the skip path. The actual
     // "event lands in Sentry" behaviour is what the operator runs
-    // the command for in the first place — that IS the smoke test
+    // the command for in the first place - that IS the smoke test
     // and doesn't need a unit test of its own.
     config(['sentry.dsn' => null]);
 

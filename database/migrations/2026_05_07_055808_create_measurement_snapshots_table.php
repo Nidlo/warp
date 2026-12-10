@@ -8,14 +8,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * S4 — Per-measurement snapshot history. One row per "moment the values
+ * S4 - Per-measurement snapshot history. One row per "moment the values
  * meaningfully changed": create, update, AI re-scan apply, override
  * reset. Powers the longitudinal diff Snad asked for in the original
  * brief ("if I gain weight I take another picture, the system should
  * notice the calf has reduced and update").
  *
  * Per-field history is computed at query time by walking these JSONB
- * payloads — keeping snapshots whole avoids an N-row write on every
+ * payloads - keeping snapshots whole avoids an N-row write on every
  * measurement update and matches how the diff UI consumes them
  * (full-state-vs-full-state).
  *
@@ -33,7 +33,7 @@ return new class extends Migration
                 ->constrained('measurements')
                 ->cascadeOnDelete();
             $table->jsonb('data_mm')->default('{}');
-            // Provenance — used by the history UI to badge each entry
+            // Provenance - used by the history UI to badge each entry
             // ("Initial AI extraction" / "You corrected 3 fields" /
             // "Re-scan diff applied" / etc.).
             $table->string('source_kind', 32);

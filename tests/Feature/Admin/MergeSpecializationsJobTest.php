@@ -30,9 +30,9 @@ it('rewrites designer_profiles.specializations and deletes the loser', function 
     ]);
 
     // 3 sample profiles:
-    //  A — only loser
-    //  B — both winner + loser (dedup expected)
-    //  C — neither (unchanged)
+    //  A - only loser
+    //  B - both winner + loser (dedup expected)
+    //  C - neither (unchanged)
     $userA = User::factory()->designer()->create();
     $userB = User::factory()->designer()->create();
     $userC = User::factory()->designer()->create();
@@ -66,14 +66,14 @@ it('rewrites designer_profiles.specializations and deletes the loser', function 
     expect($log->metadata['loser']['name'])->toBe('Wedding Gown');
 });
 
-it('is idempotent — re-running with a deleted loser is a silent no-op', function (): void {
+it('is idempotent - re-running with a deleted loser is a silent no-op', function (): void {
     $admin = User::factory()->create();
     $winner = Specialization::query()->create([
         'name' => 'Suit', 'slug' => 'suit', 'is_default' => true, 'is_quick_filter' => false, 'is_pending' => false,
     ]);
 
     $job = new MergeSpecializationsJob($winner->id, '019df999-0000-7000-0000-000000000000', $admin->id);
-    $job->handle(); // missing loser — early return
+    $job->handle(); // missing loser - early return
 
     // No audit log written for a no-op
     expect(AuditLog::query()->where('action', 'specialization.merged')->count())->toBe(0);

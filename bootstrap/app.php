@@ -10,7 +10,7 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         channels: __DIR__.'/../routes/channels.php',
-        // Custom health route registered in routes/web.php — see HealthController.
+        // Custom health route registered in routes/web.php - see HealthController.
         // (Laravel's default `health: '/up'` returns a 1.8KB HTML page that
         // leaks the app name; we serve lean JSON instead.)
     )

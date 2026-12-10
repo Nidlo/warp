@@ -8,9 +8,9 @@ use App\Models\Review;
 use App\Models\User;
 
 /**
- * AD-NIDLO-MOD-07 — Review admin gates. View open to any privileged role;
+ * AD-NIDLO-MOD-07 - Review admin gates. View open to any privileged role;
  * hide requires moderation.remove_content. Reviews are user-created (clients
- * post them) — admin never creates / edits / deletes.
+ * post them) - admin never creates / edits / deletes.
  */
 class ReviewPolicy
 {

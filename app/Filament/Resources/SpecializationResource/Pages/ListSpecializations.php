@@ -40,7 +40,7 @@ class ListSpecializations extends ListRecords
             ->visible(fn (): bool => Auth::user()?->hasRole('super-admin') === true)
             ->requiresConfirmation()
             ->modalHeading('Merge two specializations')
-            ->modalDescription('Rewrites every designer_profiles.specializations JSONB array (replaces loser name with winner name + dedupes), then hard-deletes the loser. Irreversible from the panel — restore via DB backup if needed.')
+            ->modalDescription('Rewrites every designer_profiles.specializations JSONB array (replaces loser name with winner name + dedupes), then hard-deletes the loser. Irreversible from the panel - restore via DB backup if needed.')
             ->form([
                 Select::make('winner_id')
                     ->label('Winner (kept)')
