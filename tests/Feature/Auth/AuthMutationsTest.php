@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Country;
+use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
@@ -295,8 +296,10 @@ it('lets a new user immediately call becomeDesigner after verifyOtp', function (
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ])->assertOk();
 
+    $code = DesignerInvitation::issue(null)['code'];
     $become = $this->postJson('/graphql', [
-        'query' => 'mutation { becomeDesigner { id isDesigner designerProfile { slug } } }',
+        'query' => 'mutation ($code: String) { becomeDesigner(inviteCode: $code) { id isDesigner designerProfile { slug } } }',
+        'variables' => ['code' => $code],
     ]);
     $become->assertOk();
     $become->assertJsonMissingPath('errors');
@@ -368,16 +371,17 @@ it('rejects wrong OTP code', function () {
     expect($response->json('errors.0.message'))->toContain('Invalid code');
 });
 
-it('allows user to become a designer', function () {
+it('allows an invited user to become a designer', function () {
     $user = User::create([
         'phone' => '+233241234567',
         'is_verified' => true,
     ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'variables' => ['code' => DesignerInvitation::issue(null)['code']],
         'query' => '
-            mutation {
-                becomeDesigner {
+            mutation ($code: String) {
+                becomeDesigner(inviteCode: $code) {
                     id
                     isDesigner
                     designerProfile {

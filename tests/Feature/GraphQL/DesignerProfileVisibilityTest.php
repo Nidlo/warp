@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\DesignerInvitation;
 use App\Models\DesignerProfile;
 use App\Models\User;
 use App\Services\Auth\AuthService;
@@ -24,7 +25,7 @@ function makeVisibilityDesigner(array $profileAttrs = [], array $userAttrs = [])
 it('becomeDesigner gives the profile a non-null slug even with no name', function () {
     $user = User::factory()->create(['first_name' => null, 'last_name' => null]);
 
-    app(AuthService::class)->becomeDesigner($user);
+    app(AuthService::class)->becomeDesigner($user, DesignerInvitation::issue(null)['code']);
 
     $slug = $user->refresh()->designerProfile->slug;
     expect($slug)->not->toBeNull();
@@ -34,7 +35,7 @@ it('becomeDesigner gives the profile a non-null slug even with no name', functio
 it('slug prefers the personal name when present', function () {
     $user = User::factory()->create(['first_name' => 'Ama', 'last_name' => 'Boateng']);
 
-    app(AuthService::class)->becomeDesigner($user);
+    app(AuthService::class)->becomeDesigner($user, DesignerInvitation::issue(null)['code']);
 
     expect($user->refresh()->designerProfile->slug)->toBe('ama-boateng');
 });

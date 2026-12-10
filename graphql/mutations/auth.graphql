@@ -24,9 +24,10 @@ extend type Mutation {
         @throttle(name: "email-otp-verify")
         @field(resolver: "App\\GraphQL\\Mutations\\VerifyEmailOtp")
 
-    "Activate designer capabilities for the current user."
-    becomeDesigner: User!
+    "Activate designer capabilities for the current user. Designer signup is invite-only: pass the one-time code an admin issued. Users who are already designers need no code."
+    becomeDesigner(inviteCode: String): User!
         @guard
+        @throttle(maxAttempts: 10, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\BecomeDesigner")
 
     "Mark onboarding as complete for the current user."
