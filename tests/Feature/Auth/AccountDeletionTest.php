@@ -116,7 +116,7 @@ it('verifyOtp flags a pending restore for a soft-deleted phone inside the window
     $response = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
             verifyOtp(phone: $phone, code: $code) {
-                token isNew
+                isNew
                 user { id phone }
                 pendingRestore { deletedAt expiresAt daysRemaining }
             }
@@ -128,7 +128,6 @@ it('verifyOtp flags a pending restore for a soft-deleted phone inside the window
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
 
-    expect($data['token'])->toBeNull();
     expect($data['user']['id'])->toBe($user->id);
     expect($data['pendingRestore'])->not->toBeNull();
     expect($data['pendingRestore']['daysRemaining'])->toBeGreaterThanOrEqual(0);
@@ -156,14 +155,14 @@ it('restoreAccount revives the soft-deleted user and signs them in', function ()
     ])->assertOk();
 
     $response = $this->postJson('/graphql', [
-        'query' => 'mutation { restoreAccount { token user { id phone } pendingRestore { daysRemaining } } }',
+        'query' => 'mutation { restoreAccount { user { id phone } pendingRestore { daysRemaining } } }',
     ]);
 
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.restoreAccount');
 
-    expect($data['token'])->not->toBeEmpty();
+    expect(auth('web')->id())->toBe($user->id);
     expect($data['user']['id'])->toBe($user->id);
     expect($data['pendingRestore'])->toBeNull();
 
@@ -177,7 +176,7 @@ it('restoreAccount revives the soft-deleted user and signs them in', function ()
 
 it('restoreAccount errors when no pending-restore marker exists on the session', function () {
     $response = $this->postJson('/graphql', [
-        'query' => 'mutation { restoreAccount { token user { id } } }',
+        'query' => 'mutation { restoreAccount { user { id } } }',
     ]);
 
     expect($response->json('errors.0.message'))->toContain('No pending restore');

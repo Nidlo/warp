@@ -448,12 +448,10 @@ class AuthService
     }
 
     /**
-     * Start a Sanctum session for the user (cookie-based SPA auth).
-     * Also issues a token for backward compatibility during transition.
-     *
-     * @return string|null The plaintext token (null if session-only).
+     * Start a Sanctum SPA session for the user. The httpOnly session cookie
+     * is the only credential the PWA holds; no bearer token is minted.
      */
-    public function loginSession(User $user): ?string
+    public function loginSession(User $user): void
     {
         if ($user->isSuspended()) {
             throw ValidationException::withMessages([
@@ -470,20 +468,6 @@ class AuthService
         // as "Internal server error" on verifyOtp / socialLogin.
         Auth::guard('web')->login($user);
         Session::regenerate();
-
-        // Also issue a token for backward compatibility with clients
-        // still using Bearer auth during the transition period.
-        return $user->createToken('session')->plainTextToken;
-    }
-
-    /**
-     * Issue a Sanctum token for the user.
-     *
-     * @deprecated Use loginSession() for SPA auth. Kept for backward compat.
-     */
-    public function issueToken(User $user, string $deviceName = 'default'): string
-    {
-        return $user->createToken($deviceName)->plainTextToken;
     }
 
     /**

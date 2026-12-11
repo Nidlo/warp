@@ -90,7 +90,6 @@ it('verifies OTP and returns auth payload with new user', function () {
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
                     user {
                         id
@@ -108,9 +107,10 @@ it('verifies OTP and returns auth payload with new user', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
-    expect($data['token'])->not()->toBeEmpty();
     expect($data['isNew'])->toBeTrue();
     expect($data['user']['phone'])->toBe('+233241234567');
+    expect(auth('web')->id())->toBe($data['user']['id']);
+    expect(User::find($data['user']['id'])->tokens()->count())->toBe(0);
 
     $this->assertDatabaseHas('users', ['phone' => '+233241234567']);
 });
@@ -143,7 +143,6 @@ it('verifies OTP for existing user returns isNew false', function () {
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
                 }
             }
@@ -182,7 +181,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Wrong attempt
     $wrong = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew }
+            verifyOtp(phone: $phone, code: $code) { isNew }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => '000000'],
     ]);
@@ -191,7 +190,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Correct attempt - same TTL window, no resend
     $right = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew user { id phone } }
+            verifyOtp(phone: $phone, code: $code) { isNew user { id phone } }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ]);
@@ -262,9 +261,9 @@ it('AuthService::loginSession works when Sanctum is the active guard', function 
         'is_verified' => true,
     ]);
 
-    $token = app(AuthService::class)->loginSession($user);
+    app(AuthService::class)->loginSession($user);
 
-    expect($token)->not()->toBeEmpty();
+    expect($user->tokens()->count())->toBe(0);
     expect(Auth::guard('web')->user()?->id)->toBe($user->id);
 });
 
@@ -360,7 +359,6 @@ it('rejects wrong OTP code', function () {
         'query' => '
             mutation {
                 verifyOtp(phone: "+233241234567", code: "000000") {
-                    token
                     isNew
                 }
             }
