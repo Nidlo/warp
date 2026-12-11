@@ -47,6 +47,10 @@ return [
             // middleware, this delegates auth and permission checks to the field level.
             Nuwave\Lighthouse\Http\Middleware\AttemptAuthentication::class,
 
+            // Signs out sessions revoked by "sign out everywhere" and
+            // suspended accounts before any field resolves.
+            \App\Http\Middleware\EnsureSessionIsValid::class,
+
             // Logs every incoming GraphQL query.
             // Nuwave\Lighthouse\Http\Middleware\LogGraphQLQueries::class,
         ],

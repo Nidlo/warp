@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureSessionIsValid;
 use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
@@ -33,45 +33,20 @@ it('revokes all Sanctum tokens when called via web session (no current bearer)',
     expect($this->admin->tokens()->count())->toBe(0);
 });
 
-it('revokes other database sessions but preserves the current one', function (): void {
-    // Seed two stale session rows for the admin (these would represent
-    // other browsers / devices the admin had logged into).
-    DB::table('sessions')->insert([
-        'id' => 'other-session-1',
-        'user_id' => $this->admin->id,
-        'ip_address' => '203.0.113.10',
-        'user_agent' => 'Other Device 1',
-        'payload' => base64_encode('a:0:{}'),
-        'last_activity' => now()->getTimestamp(),
-    ]);
-    DB::table('sessions')->insert([
-        'id' => 'other-session-2',
-        'user_id' => $this->admin->id,
-        'ip_address' => '203.0.113.11',
-        'user_agent' => 'Other Device 2',
-        'payload' => base64_encode('a:0:{}'),
-        'last_activity' => now()->getTimestamp(),
-    ]);
-
+it('signs out other browser sessions but preserves the current one', function (): void {
     $this->actingAs($this->admin)
+        ->withSession([EnsureSessionIsValid::GENERATION_KEY => 0])
         ->post('/admin/security/logout-other-devices')
         ->assertStatus(302);
 
-    $remaining = DB::table('sessions')->where('user_id', $this->admin->id)->pluck('id')->all();
-    expect($remaining)->not->toContain('other-session-1');
-    expect($remaining)->not->toContain('other-session-2');
+    // Sessions still stamped with generation 0 (other devices) are now stale;
+    // the current one was re-stamped with the new generation.
+    expect($this->admin->fresh()->session_generation)->toBe(1);
+    expect(session(EnsureSessionIsValid::GENERATION_KEY))->toBe(1);
 });
 
-it('audit-logs admin.logout_other_devices with revoke counts', function (): void {
+it('audit-logs admin.logout_other_devices with the revoked token count', function (): void {
     $this->admin->createToken('phone');
-    DB::table('sessions')->insert([
-        'id' => 'fake-other',
-        'user_id' => $this->admin->id,
-        'ip_address' => '203.0.113.5',
-        'user_agent' => 'Fake',
-        'payload' => base64_encode('a:0:{}'),
-        'last_activity' => now()->getTimestamp(),
-    ]);
 
     $this->actingAs($this->admin)
         ->post('/admin/security/logout-other-devices')
@@ -80,7 +55,7 @@ it('audit-logs admin.logout_other_devices with revoke counts', function (): void
     $log = AuditLog::query()->where('action', 'admin.logout_other_devices')->first();
     expect($log)->not->toBeNull();
     expect($log->actor_id)->toBe($this->admin->id);
-    expect($log->metadata)->toHaveKeys(['tokens_revoked', 'sessions_revoked']);
+    expect($log->metadata)->toBe(['tokens_revoked' => 1]);
 });
 
 it('blocks unauthenticated POSTs (redirect or 401)', function (): void {

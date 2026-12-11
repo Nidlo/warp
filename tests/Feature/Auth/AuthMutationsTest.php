@@ -519,23 +519,16 @@ it('logs out and revokes all tokens', function () {
     expect($user->tokens()->count())->toBe(0);
 });
 
-it('signs out of all devices - revokes every token and deletes every session row', function () {
+it('signs out of all devices - revokes every token and every browser session', function () {
     $user = User::create([
         'phone' => '+233241234568',
         'is_verified' => true,
     ]);
 
-    // Simulate three logged-in devices: three Sanctum tokens + three session rows.
     $user->createToken('phone');
     $user->createToken('tablet');
     $user->createToken('laptop');
     expect($user->tokens()->count())->toBe(3);
-
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-phone', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-tablet', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-laptop', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -548,26 +541,20 @@ it('signs out of all devices - revokes every token and deletes every session row
     $response->assertOk();
     expect($response->json('data.signOutAllDevices'))->toBeTrue();
     expect($user->tokens()->count())->toBe(0);
-    expect(\DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+    expect($user->fresh()->session_generation)->toBe(1);
 });
 
 it('signOutAllDevices does not affect other users sessions', function () {
     $alice = User::create(['phone' => '+233241000001', 'is_verified' => true]);
     $bob = User::create(['phone' => '+233241000002', 'is_verified' => true]);
 
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-alice', 'user_id' => $alice->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-bob', 'user_id' => $bob->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
-
     $response = $this->actingAs($alice, 'sanctum')->postJson('/graphql', [
         'query' => 'mutation { signOutAllDevices }',
     ]);
 
     $response->assertOk();
-    expect(\DB::table('sessions')->where('user_id', $alice->id)->count())->toBe(0);
-    // Bob's session is intact.
-    expect(\DB::table('sessions')->where('user_id', $bob->id)->count())->toBe(1);
+    expect($alice->fresh()->session_generation)->toBe(1);
+    expect($bob->fresh()->session_generation)->toBe(0);
 });
 
 // ─── T&C version capture (BE-NIDLO-AUTH-03 + AUTH-20) ────────────────────────

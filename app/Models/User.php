@@ -98,6 +98,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'deactivated_until' => 'datetime',
+            'session_generation' => 'integer',
             'warning_count' => 'integer',
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
@@ -174,7 +175,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
      */
     public function canBeImpersonated(): bool
     {
-        if ($this->deactivated_at !== null) {
+        if ($this->isSuspended()) {
             return false;
         }
 
@@ -267,12 +268,25 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 
     // ── Helpers ────────────────────────────────────────────────
 
+    /**
+     * A suspension with an end date stops applying once that date passes,
+     * even before the hourly users:lift-expired-suspensions sweep clears it.
+     */
+    public function isSuspended(): bool
+    {
+        if ($this->deactivated_at === null) {
+            return false;
+        }
+
+        return $this->deactivated_until === null || now()->lt($this->deactivated_until);
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
-        // Suspended admins (deactivated_at IS NOT NULL) lose panel access at
-        // the boundary, even if their roles still attach. Prevents a
-        // suspended super-admin from opening the panel during incident review.
-        if ($this->deactivated_at !== null) {
+        // Suspended admins lose panel access at the boundary, even if their
+        // roles still attach. Prevents a suspended super-admin from opening
+        // the panel during incident review.
+        if ($this->isSuspended()) {
             return false;
         }
 

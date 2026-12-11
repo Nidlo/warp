@@ -468,16 +468,15 @@ class ViewUser extends ViewRecord
     {
         try {
             $user->update(['deactivated_at' => now()]);
-            $sessionsCleared = app(AuthService::class)->signOutAllDevices($user);
+            app(AuthService::class)->revokeAllSessions($user);
 
             $this->logAdminAction('user.suspended', $user, [
                 'reason' => $reason,
-                'sessions_cleared' => $sessionsCleared,
             ]);
 
             FilamentNotification::make()
                 ->title('User suspended')
-                ->body("Cleared {$sessionsCleared} active session(s).")
+                ->body('Every device is signed out at its next request.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -497,7 +496,7 @@ class ViewUser extends ViewRecord
     private function doUnsuspend(User $user): void
     {
         try {
-            $user->update(['deactivated_at' => null]);
+            $user->update(['deactivated_at' => null, 'deactivated_until' => null]);
 
             $this->logAdminAction('user.unsuspended', $user, []);
 
@@ -522,15 +521,13 @@ class ViewUser extends ViewRecord
     private function doForceLogout(User $user): void
     {
         try {
-            $sessionsCleared = app(AuthService::class)->signOutAllDevices($user);
+            app(AuthService::class)->revokeAllSessions($user);
 
-            $this->logAdminAction('user.force_logout', $user, [
-                'sessions_cleared' => $sessionsCleared,
-            ]);
+            $this->logAdminAction('user.force_logout', $user, []);
 
             FilamentNotification::make()
                 ->title('Devices logged out')
-                ->body("Cleared {$sessionsCleared} active session(s). Account remains active.")
+                ->body('Every device is signed out at its next request. Account remains active.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -664,7 +661,7 @@ class ViewUser extends ViewRecord
             // applies. Real cascade lands once Fitscan + ImageKit clients
             // ship - until then the queued job logs intent.
             $user->delete();
-            app(AuthService::class)->signOutAllDevices($user);
+            app(AuthService::class)->revokeAllSessions($user);
             PurgeUserCascadeJob::dispatch($user->id);
 
             $this->logAdminAction('user.rtbf_initiated', $user, [

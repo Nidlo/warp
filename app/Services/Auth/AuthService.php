@@ -455,6 +455,12 @@ class AuthService
      */
     public function loginSession(User $user): ?string
     {
+        if ($user->isSuspended()) {
+            throw ValidationException::withMessages([
+                'account' => ['Your account is suspended. Contact support if you think this is a mistake.'],
+            ]);
+        }
+
         // Use the `web` guard explicitly. The bare `Auth::login` call goes
         // through the AuthManager's default guard, which Lighthouse's
         // AttemptAuthentication middleware swaps to `sanctum` for the
@@ -493,35 +499,30 @@ class AuthService
     }
 
     /**
-     * Sign the user out of every device. Revokes all Sanctum personal access
-     * tokens AND deletes every session row owned by the user, so cookie-based
-     * SPA sessions on other devices invalidate at their next request.
-     *
-     * Returns the number of sessions deleted (excludes the current one, which
-     * is also wiped; the count is purely informational).
+     * Revoke every credential the user holds: Sanctum tokens are deleted and
+     * the session generation moves on, so EnsureSessionIsValid signs out each
+     * browser session at its next request, whatever the session driver.
      */
-    public function signOutAllDevices(User $user): int
+    public function revokeAllSessions(User $user): void
     {
         $user->tokens()->delete();
-
-        // The `database` session driver stores rows keyed by `user_id`.
-        // Deleting them invalidates every browser session this user holds,
-        // including the current one, which then re-asserts via
-        // `EnsureFrontendRequestsAreStateful` and gets bounced to /auth/phone
-        // on the next request.
-        $sessionsDeleted = DB::table('sessions')
-            ->where('user_id', $user->id)
-            ->delete();
-
-        Session::invalidate();
-        Session::regenerateToken();
-
-        return $sessionsDeleted;
+        $user->increment('session_generation');
     }
 
     /**
-     * Soft-delete the given user. Revokes every Sanctum token, wipes every
-     * session row owned by the user, and stamps `deleted_at`. The daily
+     * Sign the user out of every device, the current one included.
+     */
+    public function signOutAllDevices(User $user): void
+    {
+        $this->revokeAllSessions($user);
+
+        Session::invalidate();
+        Session::regenerateToken();
+    }
+
+    /**
+     * Soft-delete the given user. Revokes every token and session the user
+     * holds, and stamps `deleted_at`. The daily
      * `users:purge-soft-deleted` cron force-deletes the row (and runs the
      * cascade job) once it has been trashed for longer than
      * `RECOVERY_WINDOW_DAYS`. Until then the user can restore via the
@@ -530,11 +531,7 @@ class AuthService
     public function softDeleteUser(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            $user->tokens()->delete();
-
-            DB::table('sessions')
-                ->where('user_id', $user->id)
-                ->delete();
+            $this->revokeAllSessions($user);
 
             $user->delete();
         });
@@ -558,8 +555,7 @@ class AuthService
     {
         $userId = $user->id;
 
-        $user->tokens()->delete();
-        DB::table('sessions')->where('user_id', $userId)->delete();
+        $this->revokeAllSessions($user);
 
         \App\Jobs\PurgeUserCascadeJob::dispatch($userId);
         $user->forceDelete();

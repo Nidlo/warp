@@ -27,6 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'graphql/*',
             'broadcasting/auth',
         ]);
+
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnsureSessionIsValid::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

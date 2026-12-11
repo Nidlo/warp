@@ -83,6 +83,9 @@ it('suspends a user, revokes tokens, and writes audit log', function (): void {
     $fresh = $this->target->fresh();
     expect($fresh->deactivated_at)->not->toBeNull();
     expect($this->target->tokens()->count())->toBe(0);
+    expect($fresh->session_generation)->toBe(1);
+    // The acting admin's own session must survive suspending someone else.
+    expect(auth()->check())->toBeTrue();
 
     $log = AuditLog::query()->where('action', 'user.suspended')->first();
     expect($log)->not->toBeNull();
@@ -112,7 +115,7 @@ it('Policy refuses to suspend self for non-super-admin (Gate::before still grant
 // ── Unsuspend (QA-AD-USER-003) ────────────────────────────────────
 
 it('unsuspends a suspended user with audit log', function (): void {
-    $this->target->update(['deactivated_at' => now()]);
+    $this->target->update(['deactivated_at' => now(), 'deactivated_until' => now()->addDay()]);
 
     $this->actingAs($this->support);
 
@@ -120,6 +123,7 @@ it('unsuspends a suspended user with audit log', function (): void {
         ->callAction('unsuspend');
 
     expect($this->target->fresh()->deactivated_at)->toBeNull();
+    expect($this->target->fresh()->deactivated_until)->toBeNull();
 
     $log = AuditLog::query()->where('action', 'user.unsuspended')->first();
     expect($log)->not->toBeNull();
@@ -143,6 +147,8 @@ it('force-logs-out without changing deactivated_at status', function (): void {
 
     expect($this->target->tokens()->count())->toBe(0);
     expect($this->target->fresh()->deactivated_at)->toBeNull(); // still active
+    expect($this->target->fresh()->session_generation)->toBe(1);
+    expect(auth()->check())->toBeTrue();
 
     $log = AuditLog::query()->where('action', 'user.force_logout')->first();
     expect($log)->not->toBeNull();
