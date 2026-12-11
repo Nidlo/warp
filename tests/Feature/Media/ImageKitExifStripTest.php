@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Services\Media\ImageKitService;
+use App\Services\Media\ImageMetadataStripper;
 
 /**
  * Pre-launch privacy gate (BE-M7): every JPEG that lands in ImageKit must
@@ -48,13 +48,7 @@ it('strips EXIF metadata from JPEG uploads (BE-M7)', function () {
     // Sanity: the source file actually contains the marker we want stripped.
     expect(file_get_contents($upload->getRealPath()))->toContain('LEAK_GPS_DATA__');
 
-    // Reach the private method via reflection - we want to assert behaviour
-    // independent of whether the ImageKit SDK is bound.
-    $svc = new ImageKitService(imageKit: null);
-    $reflection = new ReflectionClass($svc);
-    $method = $reflection->getMethod('stripExif');
-    $method->setAccessible(true);
-    $stripped = $method->invoke($svc, $upload);
+    $stripped = ImageMetadataStripper::strip($upload);
 
     expect($stripped)->not->toContain('LEAK_GPS_DATA__');
     // It's still a valid JPEG (starts with SOI marker).
@@ -62,13 +56,9 @@ it('strips EXIF metadata from JPEG uploads (BE-M7)', function () {
 });
 
 it('passes PNG and WebP through unchanged (no EXIF in our pipeline)', function () {
-    $svc = new ImageKitService(imageKit: null);
-    $reflection = new ReflectionClass($svc);
-    $method = $reflection->getMethod('stripExif');
-    $method->setAccessible(true);
 
     $png = \Illuminate\Http\UploadedFile::fake()->image('clean.png', 1, 1);
     $original = file_get_contents($png->getRealPath());
 
-    expect($method->invoke($svc, $png))->toBe($original);
+    expect(ImageMetadataStripper::strip($png))->toBe($original);
 });

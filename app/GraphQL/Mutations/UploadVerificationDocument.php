@@ -8,10 +8,12 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Models\VerificationDocument;
 use App\Services\Media\ImageKitService;
+use App\Services\Media\ImageMetadataStripper;
 use App\Services\Media\MediaValidator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 final readonly class UploadVerificationDocument
@@ -65,24 +67,51 @@ final readonly class UploadVerificationDocument
             ->whereIn('status', [DocumentStatus::Pending, DocumentStatus::Rejected])
             ->get();
 
-        $result = $this->imageKitService->upload($args['file'], 'verification');
+        // Identity documents never go to the public CDN: they are stored on
+        // the private disk (images stripped of GPS / camera metadata) and
+        // viewed only through short-lived signed URLs.
+        $path = $this->storePrivately($args['file'], (string) $user->id);
 
-        return DB::transaction(function () use ($user, $type, $hash, $result, $obsolete) {
+        return DB::transaction(function () use ($user, $type, $hash, $path, $obsolete) {
             foreach ($obsolete as $stale) {
-                if ($stale->document_public_id) {
-                    $this->imageKitService->delete($stale->document_public_id);
-                }
+                $this->deleteStoredFile($stale);
                 $stale->delete();
             }
 
             return VerificationDocument::create([
                 'user_id' => $user->id,
                 'type' => $type,
-                'document_url' => $result['url'],
-                'document_public_id' => $result['public_id'],
+                'document_url' => null,
+                'document_public_id' => $path,
                 'document_file_hash' => $hash,
                 'status' => DocumentStatus::Pending,
             ]);
         });
+    }
+
+    private function storePrivately(UploadedFile $file, string $userId): string
+    {
+        $extension = $file->guessExtension() ?: 'bin';
+        $path = "verification/{$userId}/".bin2hex(random_bytes(16)).".{$extension}";
+        $bytes = str_starts_with((string) $file->getMimeType(), 'image/')
+            ? ImageMetadataStripper::strip($file)
+            : (string) file_get_contents($file->getRealPath());
+
+        Storage::disk(VerificationDocument::PRIVATE_DISK)->put($path, $bytes);
+
+        return $path;
+    }
+
+    private function deleteStoredFile(VerificationDocument $document): void
+    {
+        if (! $document->document_public_id) {
+            return;
+        }
+
+        if ($document->isPrivate()) {
+            Storage::disk(VerificationDocument::PRIVATE_DISK)->delete($document->document_public_id);
+        } else {
+            $this->imageKitService->delete($document->document_public_id);
+        }
     }
 }

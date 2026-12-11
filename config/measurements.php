@@ -22,16 +22,10 @@ return [
     |                resolver returns a short-lived signed URL each read.
     |
     */
-    // Sprint 36 - when MEASUREMENTS_PHOTO_DISK is set, that wins.
-    // Otherwise we auto-detect: if ImageKit credentials are configured
-    // (production + staging are), upload there so the FE gets a stable
-    // CDN URL the LandmarkOverlay can render on review. Falls back to
-    // local on dev machines that haven't set up ImageKit yet. Set
-    // MEASUREMENTS_PHOTO_DISK=local explicitly to opt out.
-    'photo_disk' => env(
-        'MEASUREMENTS_PHOTO_DISK',
-        env('IMAGEKIT_URL_ENDPOINT') ? 'imagekit' : 'local',
-    ),
+    // Body photos default to the private local disk, served only through
+    // the signed, owner-checked photo route. ImageKit is a public CDN, so
+    // it is used only when MEASUREMENTS_PHOTO_DISK=imagekit is set on purpose.
+    'photo_disk' => env('MEASUREMENTS_PHOTO_DISK', 'local'),
 
     /*
     | Lifetime (in minutes) of the signed URL the GraphQL resolver returns

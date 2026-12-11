@@ -68,6 +68,7 @@ class VerificationDocumentResource extends Resource
             ->defaultSort('created_at', 'asc') // oldest first → drains queue
             ->columns([
                 ImageColumn::make('document_url')
+                    ->getStateUsing(fn (VerificationDocument $record): string => $record->fileUrl())
                     ->label('Preview')
                     ->square()
                     ->size(60),
@@ -168,6 +169,7 @@ class VerificationDocumentResource extends Resource
                 Section::make('Document')
                     ->schema([
                         ImageEntry::make('document_url')
+                            ->getStateUsing(fn (VerificationDocument $record): string => $record->fileUrl())
                             ->label('Full preview')
                             ->size(640),
                         TextEntry::make('type')

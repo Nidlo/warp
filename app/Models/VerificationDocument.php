@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\URL;
 
 class VerificationDocument extends Model
 {
@@ -34,6 +35,28 @@ class VerificationDocument extends Model
             'status' => DocumentStatus::class,
             'reviewed_at' => 'datetime',
         ];
+    }
+
+    /** Disk holding identity documents uploaded since they went private. */
+    public const PRIVATE_DISK = 'local';
+
+    /**
+     * Private documents have no public URL; older ones still live on the CDN.
+     */
+    public function isPrivate(): bool
+    {
+        return $this->document_url === null || $this->document_url === '';
+    }
+
+    /**
+     * A URL to view the document: a 10-minute signed link for private
+     * documents, the stored CDN URL for older ones.
+     */
+    public function fileUrl(): string
+    {
+        return $this->isPrivate()
+            ? URL::temporarySignedRoute('verification-documents.file', now()->addMinutes(10), ['document' => $this->id])
+            : (string) $this->document_url;
     }
 
     public function user(): BelongsTo

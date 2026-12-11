@@ -69,3 +69,9 @@ Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationControlle
 Route::match(['get', 'post'], '/notifications/unsubscribe/{user}', UnsubscribeController::class)
     ->middleware(['web', 'signed'])
     ->name('notifications.unsubscribe');
+
+// Identity documents are private: a signed, short-lived URL, and the
+// controller allows only the owner or a verification reviewer.
+Route::get('/verification-documents/{document}/file', \App\Http\Controllers\VerificationDocumentFileController::class)
+    ->middleware(['web', 'auth', 'signed'])
+    ->name('verification-documents.file');

@@ -49,7 +49,7 @@ class ImageKitService
         // Strip EXIF (incl. GPS, timestamp, camera serial) server-side
         // BEFORE upload so the original asset on ImageKit is metadata-free.
         // Pre-launch privacy gate (BE-M7).
-        $bytes = $this->stripExif($file);
+        $bytes = ImageMetadataStripper::strip($file);
 
         $result = $this->imageKit->uploadFile([
             'file' => base64_encode($bytes),
@@ -109,38 +109,6 @@ class ImageKitService
         $path = substr($url, strlen($endpoint));
 
         return $endpoint.'/tr:w-'.$width.',h-'.$width.',c-maintain_ratio,fo-auto'.$path;
-    }
-
-    /**
-     * Re-encode JPEGs to drop EXIF / IPTC / XMP metadata. PNG and WebP in
-     * the ImageKit-allowed set don't carry meaningful EXIF in our
-     * pipeline (PHP's GD WebP encoder doesn't preserve EXIF either), so
-     * we no-op and return the raw bytes for those types. (BE-M7)
-     */
-    private function stripExif(UploadedFile $file): string
-    {
-        $contents = file_get_contents($file->getRealPath());
-        if ($contents === false) {
-            return '';
-        }
-
-        if ($file->getMimeType() !== 'image/jpeg') {
-            return $contents;
-        }
-
-        $image = @imagecreatefromstring($contents);
-        if ($image === false) {
-            // Should be unreachable after MediaValidator's mime-sniff, but
-            // fail soft -- uploading the original is still safer than 500ing.
-            return $contents;
-        }
-
-        ob_start();
-        imagejpeg($image, null, 90);
-        $stripped = ob_get_clean();
-        imagedestroy($image);
-
-        return $stripped !== false && $stripped !== '' ? $stripped : $contents;
     }
 
     /**
