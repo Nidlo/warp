@@ -122,3 +122,11 @@ type MeasurementScanJob {
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
 }
+
+"A user's consent to send one scan's photo to the AI measurer."
+type AiPhotoConsent {
+    id: ID!
+    "Version of the consent wording the user agreed to."
+    consentVersion: String! @rename(attribute: "consent_version")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}

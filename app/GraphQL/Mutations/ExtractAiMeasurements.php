@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Jobs\RunAiMeasurementScan;
+use App\Models\AiPhotoConsent;
 use App\Models\MeasurementScanJob;
 use App\Models\User;
 use App\Services\Media\MediaValidator;
@@ -82,6 +83,8 @@ final readonly class ExtractAiMeasurements
             $referenceObjectCm = $ref;
         }
 
+        $consentId = $this->usableConsentId($args['consentId'] ?? null, $user);
+
         $jobId = (string) Str::uuid();
         $disk = Storage::disk(MeasurementScanJob::STORAGE_DISK);
 
@@ -106,6 +109,7 @@ final readonly class ExtractAiMeasurements
             'height_cm' => $heightCm !== null ? (int) round($heightCm) : null,
             'reference_object_cm' => $referenceObjectCm,
             'use_estimated_height' => $useEstimatedHeight,
+            'ai_photo_consent_id' => $consentId,
             // Retention window covers a leisurely retry; the worker bumps
             // this down to 5 minutes once it stamps `completed`.
             'expires_at' => now()->addHours(MeasurementScanJob::RETENTION_HOURS),
@@ -114,6 +118,32 @@ final readonly class ExtractAiMeasurements
         RunAiMeasurementScan::dispatch($job->id);
 
         return $job;
+    }
+
+    /**
+     * The consent must be the caller's own, still in force, and not already
+     * used for another scan: one consent covers one photo.
+     */
+    private function usableConsentId(?string $consentId, User $user): ?string
+    {
+        if ($consentId === null || $consentId === '') {
+            return null;
+        }
+
+        $consent = AiPhotoConsent::query()
+            ->whereKey($consentId)
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->doesntHave('scanJob')
+            ->first();
+
+        if ($consent === null) {
+            throw ValidationException::withMessages([
+                'consentId' => ['Please confirm the AI check again before scanning.'],
+            ]);
+        }
+
+        return $consent->id;
     }
 
     /**

@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $side_image_path
  * @property int|null $height_cm
  * @property array<string, mixed>|null $result_data
+ * @property string|null $ai_photo_consent_id
  * @property ScanJobErrorCategory|null $error_category
  * @property string|null $error_message
  * @property \Illuminate\Support\Carbon|null $started_at
@@ -54,6 +55,7 @@ class MeasurementScanJob extends Model
         'height_cm',
         'reference_object_cm',
         'use_estimated_height',
+        'ai_photo_consent_id',
         'result_data',
         'error_category',
         'error_message',
