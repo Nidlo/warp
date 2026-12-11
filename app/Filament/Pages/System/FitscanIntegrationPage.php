@@ -16,6 +16,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -95,7 +96,11 @@ class FitscanIntegrationPage extends Page implements HasForms
         $changed = [];
         $newUrl = (string) ($state['base_url'] ?? '');
         if ($newUrl !== '' && rtrim($newUrl, '/') !== $settings->baseUrl()) {
-            $settings->setBaseUrl($newUrl);
+            try {
+                $settings->setBaseUrl($newUrl);
+            } catch (ValidationException $e) {
+                throw ValidationException::withMessages(['data.base_url' => $e->errors()['url'] ?? []]);
+            }
             $changed[] = 'base_url';
         }
 

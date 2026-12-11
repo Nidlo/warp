@@ -22,15 +22,16 @@ beforeEach(function (): void {
     Filament::setCurrentPanel(Filament::getPanel('admin'));
 });
 
-it('logs the admin in directly when 2FA is not enabled', function (): void {
+it('sends an email code instead of logging in when no second factor is set up', function (): void {
+    // A password alone never opens the admin panel.
     Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
         ->set('data.password', 'password')
         ->call('authenticate')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('activeMethod', 'email');
 
-    expect(Auth::check())->toBeTrue();
-    expect(Auth::id())->toBe($this->admin->id);
+    expect(Auth::check())->toBeFalse();
 });
 
 it('rejects an invalid password without committing a session', function (): void {

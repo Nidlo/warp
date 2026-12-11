@@ -73,6 +73,13 @@ return [
 
     'fitscan' => [
         'url' => env('FITSCAN_URL', 'http://localhost:8008'),
+        // Hosts the admin panel may point Fitscan at. Body photos and the
+        // API key go to that host, so it can only be the service's own
+        // machine (or an extra host listed here by ops).
+        'allowed_hosts' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('FITSCAN_ALLOWED_HOSTS', '127.0.0.1,localhost'))
+        ))),
         // First-time SMPL load + Claude validation can take 60-90s. The
         // previous 30s default killed legitimate scans mid-pipeline,
         // which then logged as "AI measurement service is currently
