@@ -1,0 +1,4 @@
+extend type Query {
+    "Chat apps connected to the signed-in user."
+    contactChannels: [MessagingChannel!]! @guard @field(resolver: "App\\GraphQL\\Queries\\ContactChannels")
+}

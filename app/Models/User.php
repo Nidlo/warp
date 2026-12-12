@@ -230,6 +230,12 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $this->hasOne(ClientProfile::class);
     }
 
+    /** @return HasMany<ContactChannel, $this> */
+    public function contactChannels(): HasMany
+    {
+        return $this->hasMany(ContactChannel::class);
+    }
+
     public function measurements(): HasMany
     {
         return $this->hasMany(Measurement::class);
