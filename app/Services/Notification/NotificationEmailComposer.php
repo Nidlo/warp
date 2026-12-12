@@ -82,6 +82,7 @@ class NotificationEmailComposer
             NotificationType::VerificationRejected => 'Verification update',
             NotificationType::WalletSetupRequired => 'Set up your payout wallet',
             NotificationType::DisputeResolved => 'Your dispute has been resolved',
+            NotificationType::ReviewReminder => 'How did your order turn out?',
         };
     }
 
@@ -97,6 +98,7 @@ class NotificationEmailComposer
             NotificationType::VerificationApproved, NotificationType::VerificationRejected => 'Verification status',
             NotificationType::WalletSetupRequired => 'Set up wallet',
             NotificationType::DisputeResolved => 'View resolution',
+            NotificationType::ReviewReminder => 'Leave a review',
         };
     }
 }
