@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\ScanJobErrorCategory;
 use App\Enums\ScanJobStatus;
+use App\Services\Measurement\MeasurementPhotoStorage;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -150,5 +151,23 @@ class MeasurementScanJob extends Model
         if ($this->side_image_path !== null) {
             $disk->delete($this->side_image_path);
         }
+    }
+
+    /**
+     * Delete the job with its uploads and, when no saved measurement adopted
+     * it, the body photo the scan stored before the user decided to save.
+     */
+    public function purge(MeasurementPhotoStorage $photos): void
+    {
+        $this->deleteImages();
+
+        $publicId = $this->result_data['photoPublicId'] ?? null;
+        if (is_string($publicId) && $publicId !== ''
+            && ! Measurement::query()->where('photo_public_id', $publicId)->exists()) {
+            $disk = $this->result_data['photoDisk'] ?? null;
+            $photos->delete($publicId, is_string($disk) ? $disk : null);
+        }
+
+        $this->delete();
     }
 }

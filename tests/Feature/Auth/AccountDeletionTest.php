@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Jobs\PurgeUserCascadeJob;
 use App\Models\Country;
 use App\Models\User;
 use App\Services\Auth\AuthService;
@@ -10,7 +9,6 @@ use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 
 uses(RefreshDatabase::class);
@@ -76,8 +74,7 @@ it('soft-deletes the current user, revokes sessions, and keeps the row recoverab
     expect(User::onlyTrashed()->find($user->id))->not->toBeNull(); // but recoverable
 });
 
-it('immediate deletion hard-deletes the row and dispatches the cascade job', function () {
-    Queue::fake();
+it('immediate deletion anonymises the account straight away', function () {
 
     $user = User::create([
         'phone' => '+233241234567',
@@ -96,10 +93,10 @@ it('immediate deletion hard-deletes the row and dispatches the cascade job', fun
     expect($response->json('data.deleteMyAccount.deletedAt'))->toBeNull();
     expect($response->json('data.deleteMyAccount.recoverableUntil'))->toBeNull();
 
-    expect(User::onlyTrashed()->find($user->id))->toBeNull();
     expect(User::find($user->id))->toBeNull();
-
-    Queue::assertPushed(PurgeUserCascadeJob::class, fn (PurgeUserCascadeJob $job) => $job->userId === $user->id);
+    $tombstone = User::onlyTrashed()->find($user->id);
+    expect($tombstone->anonymized_at)->not->toBeNull()
+        ->and($tombstone->phone)->toBeNull();
 });
 
 it('verifyOtp flags a pending restore for a soft-deleted phone inside the window', function () {

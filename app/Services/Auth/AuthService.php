@@ -530,24 +530,22 @@ class AuthService
     }
 
     /**
-     * Force-delete the given user immediately. Dispatches the cascade job
-     * first so the same Fitscan + media cleanup the daily cron does still
-     * fires, then hard-deletes the row. Used by `deleteMyAccount(immediate: true)`
-     * when the caller opts out of the recovery window.
+     * Delete the account now, without a recovery window: it is signed out
+     * everywhere, soft-deleted and anonymised straight away. Used by
+     * `deleteMyAccount(immediate: true)`.
      */
     public function forceDeleteUser(User $user): void
     {
         $userId = $user->id;
 
         $this->revokeAllSessions($user);
-
-        \App\Jobs\PurgeUserCascadeJob::dispatch($userId);
-        $user->forceDelete();
+        $user->delete();
+        \App\Jobs\PurgeUserCascadeJob::dispatchSync($userId);
 
         Session::invalidate();
         Session::regenerateToken();
 
-        Log::info('User force-deleted (immediate, no recovery window)', [
+        Log::info('User deleted immediately (anonymised, no recovery window)', [
             'user_id' => $userId,
         ]);
     }
@@ -573,7 +571,7 @@ class AuthService
         }
 
         $window = self::RECOVERY_WINDOW_DAYS;
-        if ($user->deleted_at?->lt(now()->subDays($window))) {
+        if ($user->anonymized_at !== null || $user->deleted_at?->lt(now()->subDays($window))) {
             throw ValidationException::withMessages([
                 'account' => "The {$window}-day recovery window has closed. Please sign up for a fresh account.",
             ]);

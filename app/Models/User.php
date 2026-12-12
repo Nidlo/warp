@@ -99,6 +99,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'deactivated_at' => 'datetime',
             'deactivated_until' => 'datetime',
             'session_generation' => 'integer',
+            'anonymized_at' => 'datetime',
             'warning_count' => 'integer',
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
@@ -224,6 +225,16 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
     public function measurements(): HasMany
     {
         return $this->hasMany(Measurement::class);
+    }
+
+    public function scanJobs(): HasMany
+    {
+        return $this->hasMany(MeasurementScanJob::class);
+    }
+
+    public function aiPhotoConsents(): HasMany
+    {
+        return $this->hasMany(AiPhotoConsent::class);
     }
 
     public function defaultMeasurement(): HasOne

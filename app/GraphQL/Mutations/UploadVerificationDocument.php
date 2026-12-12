@@ -74,7 +74,7 @@ final readonly class UploadVerificationDocument
 
         return DB::transaction(function () use ($user, $type, $hash, $path, $obsolete) {
             foreach ($obsolete as $stale) {
-                $this->deleteStoredFile($stale);
+                $stale->deleteStoredFile($this->imageKitService);
                 $stale->delete();
             }
 
@@ -102,18 +102,5 @@ final readonly class UploadVerificationDocument
         Storage::disk(VerificationDocument::PRIVATE_DISK)->put($path, $bytes);
 
         return $path;
-    }
-
-    private function deleteStoredFile(VerificationDocument $document): void
-    {
-        if (! $document->document_public_id) {
-            return;
-        }
-
-        if ($document->isPrivate()) {
-            Storage::disk(VerificationDocument::PRIVATE_DISK)->delete($document->document_public_id);
-        } else {
-            $this->imageKitService->delete($document->document_public_id);
-        }
     }
 }

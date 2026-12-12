@@ -6,10 +6,12 @@ namespace App\Models;
 
 use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
+use App\Services\Media\ImageKitService;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 
 class VerificationDocument extends Model
@@ -52,6 +54,23 @@ class VerificationDocument extends Model
      * A URL to view the document: a 10-minute signed link for private
      * documents, the stored CDN URL for older ones.
      */
+    /**
+     * Remove the stored file: private uploads from the private disk, older
+     * ones from ImageKit.
+     */
+    public function deleteStoredFile(ImageKitService $imageKit): void
+    {
+        if (! $this->document_public_id) {
+            return;
+        }
+
+        if ($this->isPrivate()) {
+            Storage::disk(self::PRIVATE_DISK)->delete($this->document_public_id);
+        } else {
+            $imageKit->delete($this->document_public_id);
+        }
+    }
+
     public function fileUrl(): string
     {
         return $this->isPrivate()

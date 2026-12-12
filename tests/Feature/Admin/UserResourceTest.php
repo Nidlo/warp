@@ -211,7 +211,7 @@ it('produces a GDPR JSON export and audit-logs record counts', function (): void
 
 // ── RTBF (QA-AD-USER-007) ─────────────────────────────────────────
 
-it('initiates RTBF cascade for super-admin: soft-deletes + dispatches purge job', function (): void {
+it('starts RTBF for super-admin: deletes now and leaves anonymising to the end of the recovery window', function (): void {
     Queue::fake();
 
     $this->target->createToken('phone');
@@ -226,14 +226,13 @@ it('initiates RTBF cascade for super-admin: soft-deletes + dispatches purge job'
     expect($fresh->deleted_at)->not->toBeNull();
     expect($this->target->tokens()->count())->toBe(0);
 
-    Queue::assertPushed(PurgeUserCascadeJob::class, function (PurgeUserCascadeJob $job) {
-        return $job->userId === $this->target->id;
-    });
+    // The user can still restore within 30 days, so nothing is anonymised yet.
+    Queue::assertNotPushed(PurgeUserCascadeJob::class);
+    expect($fresh->anonymized_at)->toBeNull();
 
     $log = AuditLog::query()->where('action', 'user.rtbf_initiated')->first();
     expect($log)->not->toBeNull();
     expect($log->metadata['reason'])->toContain('SMS code');
-    expect($log->metadata['cascade_job'])->toBe('PurgeUserCascadeJob');
 });
 
 it('hides RTBF action for non-super-admin', function (): void {
