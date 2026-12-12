@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\MomoNetwork;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentLinkStatus;
 use App\Enums\PaymentMethod;
@@ -18,6 +19,7 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class PaymentService
@@ -663,10 +665,15 @@ class PaymentService
     }
 
     /**
-     * Initiate a refund for a successful payment.
-     * Uses the gateway that processed the original payment.
+     * Refund a successful payment through the gateway that took it. A null
+     * amount refunds everything the payer was charged; a partial amount is
+     * capped at that. Moolre has no refund API, so the money is sent back
+     * to the payer's MoMo number with a transfer.
+     *
+     * The payment becomes Refunded only when the gateway confirms. An
+     * unknown outcome is held as a processing attempt and never resent.
      */
-    public function initiateRefund(Payment $payment): Payment
+    public function initiateRefund(Payment $payment, ?int $amountInPesewas = null): Payment
     {
         if (! $payment->isSuccess()) {
             Log::warning('Attempted refund on non-successful payment', [
@@ -677,30 +684,145 @@ class PaymentService
             return $payment;
         }
 
-        $response = $this->gatewayManager->initiateRefund(
-            $payment->provider,
-            $payment->reference,
-        );
+        if ($payment->refundIsProcessing()) {
+            Log::info('Refund already in progress; not resending', ['payment_id' => $payment->id]);
+
+            return $payment;
+        }
+
+        $amount = min($amountInPesewas ?? $payment->refundableAmount(), $payment->refundableAmount());
+
+        $response = $payment->provider === PaymentProvider::Moolre
+            ? $this->refundByTransfer($payment, $amount)
+            : $this->gatewayManager->initiateRefund(
+                $payment->provider,
+                $payment->reference,
+                $amountInPesewas === null ? null : $amount,
+            );
+
+        if ($response->outcomeUnknown || ($response->success && $response->providerStatus === 'pending')) {
+            $this->recordRefundAttempt($payment, 'processing', $amount, $response->message);
+
+            Log::warning('Refund outcome unknown; held for finance to confirm', [
+                'payment_id' => $payment->id,
+            ]);
+
+            return $payment->refresh();
+        }
 
         if ($response->success) {
             $payment->update([
                 'status' => PaymentStatus::Refunded,
                 'refunded_at' => now(),
-                'metadata' => array_merge($payment->metadata ?? [], [
+                'metadata' => array_merge($payment->metadataWithoutRefundAttempt(), [
                     'refund' => $response->data,
+                    'refunded_amount_pesewas' => $amount,
                 ]),
             ]);
 
             $this->dispatchPaymentStatusChanged($payment->refresh());
-        } else {
-            Log::error('Refund failed', [
-                'payment_id' => $payment->id,
-                'provider' => $payment->provider->value,
-                'message' => $response->message,
-            ]);
+
+            return $payment;
         }
 
+        $this->recordRefundAttempt($payment, 'failed', $amount, $response->message);
+
+        Log::error('Refund failed', [
+            'payment_id' => $payment->id,
+            'provider' => $payment->provider->value,
+            'message' => $response->message,
+        ]);
+
         return $payment->refresh();
+    }
+
+    /**
+     * Finance confirmed a processing refund reached the payer.
+     */
+    public function confirmRefundSent(Payment $payment): Payment
+    {
+        if (! $payment->refundIsProcessing()) {
+            return $payment;
+        }
+
+        $amount = (int) ($payment->refundAttempt()['amount'] ?? $payment->refundableAmount());
+        $payment->update([
+            'status' => PaymentStatus::Refunded,
+            'refunded_at' => now(),
+            'metadata' => array_merge($payment->metadataWithoutRefundAttempt(), ['refunded_amount_pesewas' => $amount]),
+        ]);
+
+        $this->dispatchPaymentStatusChanged($payment->refresh());
+
+        return $payment;
+    }
+
+    /**
+     * Finance confirmed a processing refund never reached the payer, so a
+     * new attempt is allowed.
+     */
+    public function markRefundNotSent(Payment $payment): Payment
+    {
+        if (! $payment->refundIsProcessing()) {
+            return $payment;
+        }
+
+        $attempt = $payment->refundAttempt();
+        $this->recordRefundAttempt($payment, 'failed', (int) ($attempt['amount'] ?? 0), 'Confirmed not sent by finance.');
+
+        return $payment->refresh();
+    }
+
+    /**
+     * Send a Moolre refund as a MoMo transfer to the number that paid. The
+     * attempt is stored as processing before the call, so a crash mid-call
+     * leaves it held for finance instead of being sent a second time.
+     */
+    private function refundByTransfer(Payment $payment, int $amount): GatewayResponse
+    {
+        $payerNumber = $payment->metadata['payer_msisdn'] ?? null;
+
+        if (! is_string($payerNumber) || $payerNumber === '') {
+            return GatewayResponse::failed(
+                $payment->provider,
+                'No MoMo number was recorded for this payment, so it must be refunded from the Moolre dashboard.',
+            );
+        }
+
+        $reference = 'REFUND-'.Str::lower((string) Str::ulid());
+        $this->recordRefundAttempt($payment, 'processing', $amount, 'Transfer sent.', $reference);
+
+        return $this->gatewayManager->transferFor(
+            $payment->provider,
+            $reference,
+            $amount,
+            $payerNumber,
+            MomoNetwork::fromPhone($payerNumber)->value,
+            $payment->payer?->full_name ?? 'Nidlo customer',
+            'Nidlo refund',
+        );
+    }
+
+    private function recordRefundAttempt(
+        Payment $payment,
+        string $status,
+        int $amount,
+        string $message,
+        ?string $reference = null,
+    ): void {
+        $previous = $payment->refundAttempt() ?? [];
+
+        $payment->update([
+            'metadata' => array_merge($payment->metadata ?? [], [
+                'refund_attempt' => [
+                    'status' => $status,
+                    'reference' => $reference ?? ($previous['reference'] ?? null),
+                    'amount' => $amount,
+                    'message' => $message,
+                    'at' => now()->toIso8601String(),
+                ],
+            ]),
+        ]);
     }
 
     /**
@@ -820,6 +942,7 @@ class PaymentService
                     'ip_address' => $data['ip_address'] ?? null,
                     'transaction_id' => $data['transactionid'] ?? null,
                     'third_party_ref' => $data['thirdpartyref'] ?? null,
+                    'payer_msisdn' => $data['payer'] ?? ($payment->metadata['payer_msisdn'] ?? null),
                 ]),
             ]);
 
@@ -1119,10 +1242,19 @@ class PaymentService
             'amount_pesewas' => $payment->amount,
         ]);
 
-        $response = $this->gatewayManager->initiateRefund(
-            $payment->provider,
-            $payment->reference,
-        );
+        if ($payment->provider === PaymentProvider::Moolre && isset($data['payer'])) {
+            $payment->update(['metadata' => array_merge($payment->metadata ?? [], ['payer_msisdn' => $data['payer']])]);
+        }
+
+        $response = $payment->provider === PaymentProvider::Moolre
+            ? $this->refundByTransfer($payment, $payment->refundableAmount())
+            : $this->gatewayManager->initiateRefund($payment->provider, $payment->reference);
+
+        if ($response->success && ! $response->outcomeUnknown && $response->providerStatus !== 'pending') {
+            $payment->update(['metadata' => $payment->metadataWithoutRefundAttempt()]);
+        } elseif (! $response->success && ! $response->outcomeUnknown) {
+            $this->recordRefundAttempt($payment, 'failed', $payment->refundableAmount(), $response->message);
+        }
 
         if (! $response->success) {
             Log::error('Auto-refund of late-success payment failed - manual intervention required', [

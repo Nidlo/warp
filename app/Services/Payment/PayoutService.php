@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\MomoNetwork;
 use App\Enums\PayoutStatus;
 use App\Models\Payment;
 use App\Models\Payout;
@@ -147,7 +148,7 @@ class PayoutService
                 feeData: $feeData,
                 reference: $reference,
                 phone: $walletAccount->account_number,
-                network: $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number),
+                network: $walletAccount->network?->value ?? MomoNetwork::fromPhone($walletAccount->account_number)->value,
                 name: $walletAccount->account_name,
             );
         }
@@ -684,7 +685,7 @@ class PayoutService
             'triggered_by' => 'wallet_account_added',
         ]);
 
-        $network = $walletAccount->network?->value ?? $this->detectNetwork($walletAccount->account_number);
+        $network = $walletAccount->network?->value ?? MomoNetwork::fromPhone($walletAccount->account_number)->value;
 
         $payout->update([
             'reference' => $newReference,
@@ -746,29 +747,6 @@ class PayoutService
         }
 
         return $payout->refresh();
-    }
-
-    /**
-     * Detect MoMo network from phone number prefix.
-     * Ghana: MTN (024/054/055/059), Telecel (020/050), AT (026/056/027/057).
-     */
-    private function detectNetwork(string $phone): string
-    {
-        $local = $phone;
-        if (str_starts_with($phone, '+233')) {
-            $local = '0'.substr($phone, 4);
-        } elseif (str_starts_with($phone, '233')) {
-            $local = '0'.substr($phone, 3);
-        }
-
-        $prefix = substr($local, 0, 3);
-
-        return match (true) {
-            in_array($prefix, ['024', '054', '055', '059'], true) => 'mtn',
-            in_array($prefix, ['020', '050'], true) => 'vodafone',
-            in_array($prefix, ['026', '056', '027', '057'], true) => 'airteltigo',
-            default => 'mtn',
-        };
     }
 
     private function generatePayoutReference(string $orderId): string

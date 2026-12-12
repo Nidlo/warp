@@ -143,19 +143,20 @@ class MoolreService implements PaymentGateway
     }
 
     /**
-     * Moolre does not have a dedicated refund API endpoint.
-     * Refunds are handled manually or via the dashboard.
+     * Moolre has no refund API. PaymentService refunds Moolre payments by
+     * transferring the money back to the payer's MoMo number instead, so
+     * this gateway-level call only reports that it is unsupported.
      */
     public function initiateRefund(string $reference, ?int $amountInPesewas = null): GatewayResponse
     {
-        Log::info('Moolre refund requested (manual process)', [
+        Log::warning('Moolre initiateRefund called directly; refunds go through PaymentService transfers', [
             'reference' => $reference,
             'amount_pesewas' => $amountInPesewas,
         ]);
 
         return GatewayResponse::failed(
             PaymentProvider::Moolre,
-            'Moolre refunds must be processed manually via the dashboard.',
+            'Moolre refunds are sent as MoMo transfers.',
         );
     }
 

@@ -6,6 +6,7 @@ namespace App\Filament\Resources\PayoutResource\Pages;
 
 use App\Concerns\LogsAdminActions;
 use App\Enums\NotificationType;
+use App\Enums\PaymentStatus;
 use App\Enums\PayoutStatus;
 use App\Filament\Resources\PayoutResource;
 use App\Models\Payout;
@@ -276,14 +277,31 @@ class ViewPayout extends ViewRecord
         }
 
         try {
-            DB::transaction(function () use ($payment, $payout, $designer, $reason): void {
-                // 1) Reverse the designer's virtual-wallet credit. A
-                //    failed payout reverse-deposited the net amount
-                //    back into the wallet via initiateExternalTransfer;
-                //    that money has to leave when we refund. forceWithdraw
-                //    allows a negative balance (admin can reconcile)
-                //    in the edge case the designer has already drawn
-                //    funds against this credit.
+            // Refund first. The ledger is reversed only once the payment is
+            // confirmed refunded, so a failed or unconfirmed refund never
+            // leaves the designer debited while the customer is unpaid.
+            $payment->forceFill(['refund_reason' => $reason])->save();
+            $refunded = app(PaymentService::class)->initiateRefund($payment);
+
+            if ($refunded->status !== PaymentStatus::Refunded) {
+                $processing = $refunded->refundIsProcessing();
+
+                FilamentNotification::make()
+                    ->title($processing ? 'Refund sent, outcome not confirmed' : 'Refund could not be issued')
+                    ->body($processing
+                        ? 'Confirm it on the payment page, then run this action again to reverse the wallet.'
+                        : ($refunded->refundAttempt()['message'] ?? 'The gateway rejected the refund. Nothing was reversed.'))
+                    ->status($processing ? 'warning' : 'danger')
+                    ->send();
+
+                return;
+            }
+
+            DB::transaction(function () use ($payout, $designer, $reason): void {
+                // A failed payout reverse-deposited the net amount back into
+                // the wallet; that money leaves now the customer is refunded.
+                // forceWithdraw allows a negative balance for admin to
+                // reconcile if the designer already drew against it.
                 $designer->forceWithdraw($payout->net_amount, [
                     'type' => 'payout_refund_clawback',
                     'payout_id' => $payout->id,
@@ -291,8 +309,6 @@ class ViewPayout extends ViewRecord
                     'reason' => $reason,
                 ]);
 
-                // 2) Claw back the platform commission so our wallet
-                //    nets to zero on this payment.
                 if ($payout->platform_fee > 0) {
                     PlatformAccount::resolve()->withdraw($payout->platform_fee, [
                         'type' => 'refund_clawback_platform_fee',
@@ -301,14 +317,6 @@ class ViewPayout extends ViewRecord
                     ]);
                 }
 
-                // 3) Refund the customer via the original gateway. If
-                //    this throws, the wallet reversals roll back so
-                //    we don't end up in a state where the wallet is
-                //    debited but the customer still has the money.
-                $payment->forceFill(['refund_reason' => $reason])->save();
-                app(PaymentService::class)->initiateRefund($payment);
-
-                // 4) Mark the payout closed-out as Refunded.
                 $payout->update([
                     'status' => PayoutStatus::Refunded,
                     'metadata' => array_merge($payout->metadata ?? [], [
@@ -326,8 +334,8 @@ class ViewPayout extends ViewRecord
             ]);
 
             FilamentNotification::make()
-                ->title('Refund initiated')
-                ->body('Customer is being refunded via the original gateway. Designer wallet + platform fee reversed.')
+                ->title('Customer refunded')
+                ->body('Refunded through the original gateway. Designer wallet and platform fee reversed.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -339,7 +347,7 @@ class ViewPayout extends ViewRecord
 
             FilamentNotification::make()
                 ->title('Could not refund customer')
-                ->body('Wallet reversals were rolled back; nothing was charged. Check storage/logs and try again.')
+                ->body('Something went wrong. Check the payment page before trying again.')
                 ->danger()
                 ->send();
         }
