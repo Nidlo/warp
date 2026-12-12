@@ -17,6 +17,11 @@ return [
     'default' => env('MAIL_MAILER', 'log'),
 
     /*
+    | Provider for sign-in and verification codes: "resend" or "brevo".
+    */
+    'otp_driver' => env('MAIL_DRIVER_OTP', 'resend'),
+
+    /*
     |--------------------------------------------------------------------------
     | Mailer Configurations
     |--------------------------------------------------------------------------
