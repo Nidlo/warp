@@ -10,15 +10,15 @@ use Illuminate\Support\Facades\Redis;
 
 class OtpService
 {
-    private const OTP_TTL = 300; // 5 minutes
+    private const PHONE_OTP_TTL = 300; // 5 minutes
 
     private const MAX_REQUESTS_PER_HOUR = 3;
 
     private const REQUEST_WINDOW = 3600; // 1 hour
 
-    private const MAX_FAILED_ATTEMPTS = 3;
+    private const PHONE_MAX_FAILED_ATTEMPTS = 3;
 
-    private const LOCKOUT_DURATION = 900; // 15 minutes
+    private const PHONE_LOCKOUT_DURATION = 900; // 15 minutes
 
     // Channel discriminators for Redis key prefixes. Lets the email and
     // phone OTP flows share lockout / rate-limit / hashed-code-at-rest
@@ -171,7 +171,7 @@ class OtpService
     {
         Redis::setex(
             $this->otpKey($channel, $handle),
-            self::OTP_TTL,
+            $this->codeTtl($channel),
             hash('sha256', $code),
         );
         $this->incrementRequestCount($channel, $handle);
@@ -240,16 +240,16 @@ class OtpService
 
             if ($lockedOut) {
                 $this->logBranch('lockout_triggered', $channel, $handle, [
-                    'fails_counter' => self::MAX_FAILED_ATTEMPTS,
+                    'fails_counter' => $this->maxFailedAttempts($channel),
                 ]);
 
                 return [
                     'success' => false,
-                    'message' => 'Too many failed attempts. Try again in 15 minutes.',
+                    'message' => "Too many failed attempts. Try again in {$this->formatMinutes($this->lockoutDuration($channel))}.",
                 ];
             }
 
-            $remaining = self::MAX_FAILED_ATTEMPTS - $this->getFailedAttempts($channel, $handle);
+            $remaining = $this->maxFailedAttempts($channel) - $this->getFailedAttempts($channel, $handle);
             $this->logBranch('wrong_code', $channel, $handle, [
                 'fails_counter' => $this->getFailedAttempts($channel, $handle),
                 'remaining_attempts' => $remaining,
@@ -361,10 +361,10 @@ LUA;
         // facade stub caps it at 3 params, so PHPStan misreads any LUA call
         // with both KEYS and ARGV as having too many arguments.
         // @phpstan-ignore arguments.count
-        $attempts = (int) Redis::eval($lua, 1, $key, (string) self::LOCKOUT_DURATION);
+        $attempts = (int) Redis::eval($lua, 1, $key, (string) $this->lockoutDuration($channel));
 
-        if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
-            Redis::setex($this->lockoutKey($channel, $handle), self::LOCKOUT_DURATION, '1');
+        if ($attempts >= $this->maxFailedAttempts($channel)) {
+            Redis::setex($this->lockoutKey($channel, $handle), $this->lockoutDuration($channel), '1');
             Redis::del($this->otpKey($channel, $handle));
             Redis::del($key);
 
@@ -372,6 +372,25 @@ LUA;
         }
 
         return false;
+    }
+
+    /**
+     * Seconds a stored code stays valid. Email codes follow
+     * config('auth.otp.ttl'); phone codes keep their fixed lifetime.
+     */
+    private function codeTtl(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.ttl') : self::PHONE_OTP_TTL;
+    }
+
+    private function maxFailedAttempts(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.max_attempts') : self::PHONE_MAX_FAILED_ATTEMPTS;
+    }
+
+    private function lockoutDuration(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.lockout_seconds') : self::PHONE_LOCKOUT_DURATION;
     }
 
     private function formatMinutes(int $seconds): string

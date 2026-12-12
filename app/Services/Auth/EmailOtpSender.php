@@ -32,7 +32,7 @@ class EmailOtpSender
         try {
             $html = (string) View::make('emails.otp', [
                 'code' => $code,
-                'minutes' => 5,
+                'minutes' => intdiv((int) config('auth.otp.ttl'), 60),
             ])->render();
 
             $id = $this->mailer->send(

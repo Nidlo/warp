@@ -160,20 +160,78 @@ it('rejects an expired code with the prompt to request a new one', function () {
     expect($response->json('errors.0.message'))->toContain('expired');
 });
 
-it('locks out the email after 3 wrong attempts', function () {
+it('keeps an email code for ten minutes', function () {
+    $this->postJson('/graphql', [
+        'query' => 'mutation ($email: String!) { requestEmailOtp(email: $email) { success } }',
+        'variables' => ['email' => 'ttl@example.com'],
+    ]);
+
+    expect(Redis::ttl('otp:email:ttl@example.com'))->toBeGreaterThan(590)->toBeLessThanOrEqual(600);
+});
+
+it('allows four wrong email codes and still accepts the right one', function () {
+    Redis::setex('otp:email:four@example.com', 600, hash('sha256', '000000'));
+    $service = app(\App\Services\Auth\OtpService::class);
+
+    for ($i = 0; $i < 4; $i++) {
+        expect($service->verifyEmailOtp('four@example.com', '999999')['message'])->toContain('Invalid code');
+    }
+
+    expect($service->verifyEmailOtp('four@example.com', '000000')['success'])->toBeTrue();
+});
+
+it('locks the email for 15 minutes on the 5th wrong code, even against the right code', function () {
     // We exercise the lockout via the service directly so we don't
     // burn the per-IP / per-email throttle bucket the resolver-layer
     // limiter would otherwise hit first.
-    Redis::setex('otp:email:locked@example.com', 300, hash('sha256', '000000'));
+    Redis::setex('otp:email:locked@example.com', 600, hash('sha256', '000000'));
     $service = app(\App\Services\Auth\OtpService::class);
 
-    for ($i = 0; $i < 3; $i++) {
+    for ($i = 0; $i < 4; $i++) {
         $service->verifyEmailOtp('locked@example.com', '999999');
     }
-    $final = $service->verifyEmailOtp('locked@example.com', '999999');
+    $fifth = $service->verifyEmailOtp('locked@example.com', '999999');
 
-    expect($final['success'])->toBeFalse();
-    expect($final['message'])->toContain('locked');
+    expect($fifth['success'])->toBeFalse()
+        ->and($fifth['message'])->toBe('Too many failed attempts. Try again in 15 minutes.')
+        ->and(Redis::ttl('otp_lockout:email:locked@example.com'))->toBeGreaterThan(890);
+
+    Redis::setex('otp:email:locked@example.com', 600, hash('sha256', '000000'));
+    $right = $service->verifyEmailOtp('locked@example.com', '000000');
+
+    expect($right['success'])->toBeFalse()
+        ->and($right['message'])->toContain('locked');
+});
+
+it('lifts the email lockout once it expires', function () {
+    Redis::setex('otp:email:lifted@example.com', 600, hash('sha256', '000000'));
+    $service = app(\App\Services\Auth\OtpService::class);
+
+    for ($i = 0; $i < 5; $i++) {
+        $service->verifyEmailOtp('lifted@example.com', '999999');
+    }
+    Redis::del('otp_lockout:email:lifted@example.com');
+    Redis::setex('otp:email:lifted@example.com', 600, hash('sha256', '000000'));
+
+    expect($service->verifyEmailOtp('lifted@example.com', '000000')['success'])->toBeTrue();
+});
+
+it('accepts an email code only once', function () {
+    Redis::setex('otp:email:once@example.com', 600, hash('sha256', '000000'));
+    $service = app(\App\Services\Auth\OtpService::class);
+
+    expect($service->verifyEmailOtp('once@example.com', '000000')['success'])->toBeTrue()
+        ->and($service->verifyEmailOtp('once@example.com', '000000')['message'])->toContain('expired');
+});
+
+it('keeps the phone lockout at three wrong codes', function () {
+    Redis::setex('otp:phone:+233241234567', 300, hash('sha256', '000000'));
+    $service = app(\App\Services\Auth\OtpService::class);
+
+    $service->verifyOtp('+233241234567', '999999');
+    $service->verifyOtp('+233241234567', '999999');
+
+    expect($service->verifyOtp('+233241234567', '999999')['message'])->toContain('Too many failed attempts');
 });
 
 // --- AuthService::findOrCreateByEmail (direct service-level coverage) ---
