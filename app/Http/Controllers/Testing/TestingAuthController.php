@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Testing;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Testing\TestingLoginRequest;
+use App\Models\DesignerInvitation;
+use App\Models\User;
+use App\Services\Auth\AuthService;
+use Illuminate\Http\JsonResponse;
+
+/**
+ * E2e helpers: sign a browser in without a code, and hand out designer
+ * invite codes. Reachable only when APP_ENV is testing.
+ */
+class TestingAuthController extends Controller
+{
+    public function __construct(private readonly AuthService $authService) {}
+
+    /**
+     * Find or create a user with a verified email, optionally as an onboarded
+     * client or designer, and start a session for them.
+     */
+    public function login(TestingLoginRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $this->authService->findOrCreateByEmail($request->validated('email'))['user'];
+
+        if ($request->validated('role') === 'designer' && ! $user->isDesigner()) {
+            $this->authService->becomeDesigner($user, DesignerInvitation::issue(null, 'e2e')['code']);
+        }
+
+        if ($request->boolean('onboarded')) {
+            $this->authService->completeOnboarding($user);
+        }
+
+        $this->authService->loginSession($user);
+
+        return response()->json(['id' => $user->id]);
+    }
+
+    /**
+     * Issue a one-time designer invite code for an e2e signup.
+     */
+    public function designerInvite(): JsonResponse
+    {
+        return response()->json(['code' => DesignerInvitation::issue(null, 'e2e')['code']]);
+    }
+}

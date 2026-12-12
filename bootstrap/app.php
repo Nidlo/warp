@@ -13,6 +13,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // Custom health route registered in routes/web.php - see HealthController.
         // (Laravel's default `health: '/up'` returns a 1.8KB HTML page that
         // leaks the app name; we serve lean JSON instead.)
+        then: function (): void {
+            if (app()->environment('testing')) {
+                \Illuminate\Support\Facades\Route::group([], base_path('routes/testing.php'));
+            }
+        },
     )
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
@@ -28,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'graphql',
             'graphql/*',
             'broadcasting/auth',
+            '__testing/*',
         ]);
 
         $middleware->prependToGroup('web', \App\Http\Middleware\UseAdminSessionCookie::class);
