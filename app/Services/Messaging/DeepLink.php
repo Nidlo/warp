@@ -16,8 +16,16 @@ final class DeepLink
 {
     public static function for(string $notificationId, string $channel): string
     {
-        return rtrim((string) config('app.url'), '/').'/n/'.$notificationId
-            .'?c='.rawurlencode($channel).'&s='.self::signature($notificationId, $channel);
+        return rtrim((string) config('app.url'), '/').'/n/'.self::suffix($notificationId, $channel);
+    }
+
+    /**
+     * The part of the link after `/n/`, for WhatsApp templates whose URL
+     * button is approved with that base.
+     */
+    public static function suffix(string $notificationId, string $channel): string
+    {
+        return $notificationId.'?c='.rawurlencode($channel).'&s='.self::signature($notificationId, $channel);
     }
 
     public static function isValid(Notification $notification, string $channel, string $signature): bool
