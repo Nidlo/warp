@@ -116,15 +116,12 @@ class OrderNotificationService
         }
 
         $statusLabel = ucwords(str_replace('_', ' ', $newStatus->value));
-        // Hoist once so phpstan only sees one undefined-property access
-        // against the Order model (the rest of the uses are on a plain
-        // string).
-        $reference = $order->reference;
+        $reference = $order->displayReference();
 
         if ($notifyClient && $order->client !== null) {
             $body = $newStatus === OrderStatus::Ready
-                ? "Your order #{$reference} is ready. Tap to confirm once you receive it."
-                : "Your order #{$reference} is now: {$statusLabel}";
+                ? "Your order {$reference} is ready. Tap to confirm once you receive it."
+                : "Order {$reference} is now {$statusLabel}";
             $this->notifications->send(
                 user: $order->client,
                 type: NotificationType::OrderStatusChanged,
@@ -146,8 +143,8 @@ class OrderNotificationService
             // unfriendly to phpstan).
             $clientName = $order->client_name ?: 'Your client';
             $body = $newStatus === OrderStatus::Delivered
-                ? "{$clientName} confirmed delivery of order #{$reference}"
-                : "{$clientName} updated order #{$reference} to: {$statusLabel}";
+                ? "{$clientName} confirmed delivery of order {$reference}"
+                : "{$clientName} updated order {$reference} to {$statusLabel}";
             $this->notifications->send(
                 user: $order->designer,
                 type: NotificationType::OrderStatusChanged,
@@ -179,30 +176,24 @@ class OrderNotificationService
         }
 
         $isDesignerEdit = $order->designer_id === $editedBy->id;
+        $order->loadMissing(['client', 'designer']);
+        $recipient = $isDesignerEdit ? $order->client : $order->designer;
 
         if ($isDesignerEdit && $this->shouldNotify($order)) {
-            // Notify client
-            $message = "Nidlo: Your order has been updated. Changes: {$summary}.";
-            $this->send($order, $message);
-        } elseif (! $isDesignerEdit) {
-            // Notify designer
-            $order->loadMissing('designer');
-            $designerPhone = $order->designer?->phone;
-            if ($designerPhone !== null && $designerPhone !== '') {
-                $clientName = $order->client_name ?? $editedBy->full_name ?? 'your client';
-                $message = "Nidlo: {$clientName} updated their order. Changes: {$summary}.";
-                try {
-                    $this->sms->send(
-                        $designerPhone,
-                        $this->appendOrderLink($order, $message),
-                    );
-                } catch (\Throwable $e) {
-                    Log::warning('Failed to send order edit SMS to designer', [
-                        'order_id' => $order->id,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
+            $this->send($order, "Nidlo: Your order has been updated. Changes: {$summary}.");
+        }
+
+        if ($recipient !== null) {
+            $reference = $order->displayReference();
+            $editorName = $isDesignerEdit ? 'Your designer' : ($order->client_name ?: 'Your client');
+            $this->notifications->send(
+                user: $recipient,
+                type: NotificationType::OrderStatusChanged,
+                title: 'Order updated',
+                body: "{$editorName} updated order {$reference}. Changes: {$summary}.",
+                data: ['order_id' => $order->id],
+                actionUrl: "/orders/{$order->id}",
+            );
         }
     }
 
@@ -354,9 +345,14 @@ class OrderNotificationService
         }
     }
 
+    /**
+     * Direct SMS is only for walk-in clients with no account. A linked
+     * client hears through NotificationService, which follows their
+     * channel choices and quiet hours.
+     */
     private function shouldNotify(Order $order): bool
     {
-        return $order->client_phone !== null && $order->client_phone !== '';
+        return $order->client_id === null && $order->client_phone !== null && $order->client_phone !== '';
     }
 
     /**

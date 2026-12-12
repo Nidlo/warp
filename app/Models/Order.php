@@ -108,6 +108,14 @@ class Order extends Model
     }
 
     /**
+     * The short reference people see in messages, e.g. NID-3F9A2C1B.
+     */
+    public function displayReference(): string
+    {
+        return 'NID-'.strtoupper(substr((string) $this->id, 0, 8));
+    }
+
+    /**
      * Human label for how long the order has been in the system, from creation
      * to its terminal moment (or to now, suffixed "(open)", while it's still
      * live). Powers the admin order monitor's time-in-system column.
