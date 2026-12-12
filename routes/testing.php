@@ -17,4 +17,5 @@ Route::prefix('__testing')
         Route::post('login', [TestingAuthController::class, 'login']);
         Route::post('designer-invite', [TestingAuthController::class, 'designerInvite']);
         Route::post('telegram', [TestingWebhookController::class, 'telegram']);
+        Route::post('whatsapp', [TestingWebhookController::class, 'whatsapp']);
     });
