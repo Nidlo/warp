@@ -7,9 +7,12 @@ namespace App\Services\Telegram;
 use App\Enums\ConsentSource;
 use App\Enums\ContactChannelType;
 use App\Models\ContactChannel;
+use App\Models\Order;
+use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Messaging\ConsentRecorder;
 use App\Services\Messaging\PhoneVerificationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -22,6 +25,8 @@ class TelegramUpdateHandler
     public const SHARE_LABEL = 'Share my number';
 
     private const CONTACT_ATTEMPTS_PER_HOUR = 5;
+
+    private const ORDERS_SHOWN = 5;
 
     public function __construct(
         private readonly TelegramClient $telegram,
@@ -53,7 +58,117 @@ class TelegramUpdateHandler
 
         if (preg_match('/^\/start(?:@\w+)?\s+(\S+)$/', $text, $match) === 1) {
             $this->onStartWithToken($chat, $message, $match[1]);
+
+            return;
         }
+
+        $channel = $this->activeChannel($chat);
+
+        if ($channel === null) {
+            $this->reply($chat, 'Welcome to Nidlo. Sign up or sign in at '.$this->appUrl('/auth').', then tap "Connect Telegram" in the app to link this chat.');
+
+            return;
+        }
+
+        preg_match('/^\/(\w+)(?:@\w+)?(?:\s+(.+))?$/s', $text, $command);
+
+        match (strtolower($command[1] ?? '')) {
+            'orders' => $this->onOrders($chat, $channel->user),
+            'order' => $this->onOrder($chat, $channel->user, trim($command[2] ?? '')),
+            'stop' => $this->onStop($chat, $channel),
+            default => $this->onHelp($chat),
+        };
+    }
+
+    private function onHelp(string $chat): void
+    {
+        $this->reply($chat, implode("\n", [
+            'Nidlo on Telegram:',
+            '/orders - your latest orders',
+            '/order NID-XXXXXXXX - one order',
+            '/stop - stop Nidlo messages here',
+            'Payments and account changes are in the app: '.$this->appUrl('/'),
+        ]));
+    }
+
+    private function onOrders(string $chat, User $user): void
+    {
+        $orders = $this->ordersOf($user)->latest()->limit(self::ORDERS_SHOWN)->get();
+
+        if ($orders->isEmpty()) {
+            $this->reply($chat, 'You have no orders yet.');
+
+            return;
+        }
+
+        $this->reply(
+            $chat,
+            "Your latest orders:\n".$orders->map(fn (Order $order) => $this->orderLine($order))->implode("\n"),
+            TelegramClient::linkButtons($orders->map(fn (Order $order) => [
+                'Open '.$order->displayReference(),
+                $this->appUrl('/orders/'.$order->id),
+            ])->all()),
+        );
+    }
+
+    private function onOrder(string $chat, User $user, string $reference): void
+    {
+        $order = null;
+
+        if (preg_match('/^(?:NID-)?([0-9a-f]{8})$/i', $reference, $match) === 1) {
+            $suffix = strtolower($match[1]);
+            $id = $this->ordersOf($user)->pluck('id')->first(fn (string $id) => str_ends_with($id, $suffix));
+            $order = $id === null ? null : Order::query()->find($id);
+        }
+
+        if ($order === null) {
+            $this->reply($chat, 'Order not found.');
+
+            return;
+        }
+
+        $this->reply(
+            $chat,
+            $this->orderLine($order),
+            TelegramClient::linkButtons([['Open '.$order->displayReference(), $this->appUrl('/orders/'.$order->id)]]),
+        );
+    }
+
+    private function onStop(string $chat, ContactChannel $channel): void
+    {
+        DB::transaction(function () use ($channel): void {
+            $channel->forceFill(['stopped_at' => now()])->save();
+            $this->consents->record($channel->user, null, ContactChannelType::Telegram->value, false, ConsentSource::TelegramStop);
+        });
+
+        $this->reply($chat, 'Nidlo will not message you here any more. To turn Telegram back on, tap "Connect Telegram" in the app.');
+    }
+
+    /** @return Builder<Order> */
+    private function ordersOf(User $user): Builder
+    {
+        return Order::query()->where(fn ($query) => $query
+            ->where('client_id', $user->id)
+            ->orWhere('designer_id', $user->id));
+    }
+
+    private function orderLine(Order $order): string
+    {
+        return $order->displayReference().': '.ucwords(str_replace('_', ' ', $order->status->value));
+    }
+
+    private function activeChannel(string $chat): ?ContactChannel
+    {
+        return ContactChannel::query()
+            ->active()
+            ->where('channel', ContactChannelType::Telegram)
+            ->where('identifier', $chat)
+            ->first();
+    }
+
+    private function appUrl(string $path): string
+    {
+        return rtrim((string) config('app.frontend_url'), '/').$path;
     }
 
     /** @param  array<string, mixed>  $message */
@@ -117,11 +232,7 @@ class TelegramUpdateHandler
      */
     private function onContact(string $chat, array $message): void
     {
-        $channel = ContactChannel::query()
-            ->active()
-            ->where('channel', ContactChannelType::Telegram)
-            ->where('identifier', $chat)
-            ->first();
+        $channel = $this->activeChannel($chat);
 
         if ($channel === null) {
             $this->reply($chat, 'Open Nidlo and tap "Connect Telegram" first.');
