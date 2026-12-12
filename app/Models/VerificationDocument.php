@@ -51,10 +51,6 @@ class VerificationDocument extends Model
     }
 
     /**
-     * A URL to view the document: a 10-minute signed link for private
-     * documents, the stored CDN URL for older ones.
-     */
-    /**
      * Remove the stored file: private uploads from the private disk, older
      * ones from ImageKit.
      */
@@ -71,10 +67,25 @@ class VerificationDocument extends Model
         }
     }
 
+    /**
+     * A URL to view the document: a 10-minute signed link for private
+     * documents, the stored CDN URL for older ones. The owner's link opens
+     * in the app's session; adminFileUrl() opens in the admin session.
+     */
     public function fileUrl(): string
     {
+        return $this->signedFileUrl('verification-documents.file');
+    }
+
+    public function adminFileUrl(): string
+    {
+        return $this->signedFileUrl('admin.verification-documents.file');
+    }
+
+    private function signedFileUrl(string $route): string
+    {
         return $this->isPrivate()
-            ? URL::temporarySignedRoute('verification-documents.file', now()->addMinutes(10), ['document' => $this->id])
+            ? URL::temporarySignedRoute($route, now()->addMinutes(10), ['document' => $this->id])
             : (string) $this->document_url;
     }
 

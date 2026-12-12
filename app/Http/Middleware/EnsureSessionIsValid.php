@@ -30,7 +30,32 @@ class EnsureSessionIsValid
             $this->signOut($request, $user);
         }
 
+        $this->checkAdminSession($request);
+
         return $next($request);
+    }
+
+    /**
+     * The admin panel signs in on its own guard, so its session is checked
+     * the same way: a revoked or suspended admin is signed out.
+     */
+    private function checkAdminSession(Request $request): void
+    {
+        if (! $request->hasSession()) {
+            return;
+        }
+
+        $admin = Auth::guard('admin')->user();
+        if (! $admin instanceof User) {
+            return;
+        }
+
+        $revoked = (int) $request->session()->get(self::GENERATION_KEY, 0) !== (int) $admin->session_generation;
+        if ($admin->isSuspended() || $revoked) {
+            Auth::guard('admin')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
     }
 
     private function sessionIsRevoked(Request $request, User $user): bool

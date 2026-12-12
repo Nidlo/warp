@@ -12,13 +12,13 @@ use Illuminate\Support\Facades\Session;
 /**
  * Records which session generation a browser session was opened under, so
  * EnsureSessionIsValid can reject it once the user signs out everywhere.
- * Covers every web-guard login: PWA OTP / social login and the admin panel.
+ * Covers app logins (OTP, social, impersonation) and admin panel logins.
  */
 class StampSessionLogin
 {
     public function handle(Login $event): void
     {
-        if ($event->guard !== 'web' || ! $event->user instanceof User) {
+        if (! in_array($event->guard, ['web', 'admin'], true) || ! $event->user instanceof User) {
             return;
         }
 

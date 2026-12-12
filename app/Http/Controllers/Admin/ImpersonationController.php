@@ -7,36 +7,33 @@ namespace App\Http\Controllers\Admin;
 use App\Concerns\LogsAdminActions;
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
- * QA-AD-USER-012 - Audit-logged user impersonation. Replaces ssh+tinker
- * for reproducing user-only bugs. Super-admin only; cannot impersonate
- * self, other admins, or deactivated users. The session stamps
- * `impersonation_started_at` so the stop handler can compute elapsed
- * minutes for the audit trail.
+ * Audit-logged impersonation for reproducing user-only bugs. Super-admin
+ * only; never another admin or a suspended user.
+ *
+ * The admin panel and the app use separate sessions, so the admin's own
+ * session is never switched. Start issues a single-use link valid for two
+ * minutes; opening it signs the app's session in as the user with the
+ * impersonation banner. Stop signs that app session out and leaves the
+ * admin session alone.
  */
 final class ImpersonationController extends Controller
 {
     use LogsAdminActions;
 
-    private const SESSION_STARTED_KEY = 'impersonation_started_at';
+    private const TOKEN_TTL_SECONDS = 120;
 
-    private const SESSION_TARGET_KEY = 'impersonation_target_id';
+    private const SESSION_STARTED_KEY = 'impersonation_started_at';
 
     private const SESSION_ADMIN_EMAIL_KEY = 'impersonation_admin_email';
 
-    /**
-     * Bypass the redirect() helper: under a Livewire request (Filament
-     * Action path) the helper returns Livewire's Redirector - which is NOT
-     * a Symfony Response, and whose ->to() returns itself for chaining,
-     * not a RedirectResponse. Construct a plain RedirectResponse directly
-     * so both invocation paths (HTTP route + Livewire action) get the
-     * same concrete type.
-     */
     public function start(User $user): RedirectResponse
     {
         /** @var User $admin */
@@ -54,98 +51,74 @@ final class ImpersonationController extends Controller
             throw new HttpException(422, 'This user cannot be impersonated (admin role or deactivated).');
         }
 
+        $token = Str::random(48);
+        Cache::put(self::cacheKey($token), [
+            'admin_id' => $admin->id,
+            'admin_email' => $admin->email,
+            'target_id' => $user->id,
+        ], self::TOKEN_TTL_SECONDS);
+
         $this->logAdminAction('admin.impersonation_started', $user, [
             'target_id' => $user->id,
             'target_email' => $user->email,
         ]);
 
+        return new RedirectResponse(URL::temporarySignedRoute(
+            'impersonation.enter',
+            now()->addSeconds(self::TOKEN_TTL_SECONDS),
+            ['token' => $token],
+        ));
+    }
+
+    public function enter(string $token): RedirectResponse
+    {
+        $grant = Cache::pull(self::cacheKey($token));
+        $admin = is_array($grant) ? User::find($grant['admin_id']) : null;
+        $target = is_array($grant) ? User::find($grant['target_id']) : null;
+
+        if ($admin === null || $target === null || ! $admin->canImpersonate() || ! $target->canBeImpersonated()) {
+            throw new HttpException(403, 'This impersonation link is no longer valid.');
+        }
+
+        Auth::guard('web')->login($target);
+        session()->regenerate();
         session([
+            (string) config('laravel-impersonate.session_key') => $admin->id,
             self::SESSION_STARTED_KEY => now()->getTimestamp(),
-            self::SESSION_TARGET_KEY => $user->id,
-            // Stash the admin's email so the FE banner can show "return as
-            // <admin>" without exposing the admin's id beyond what the
-            // session already carries (impersonator id is in the lab404
-            // session keys).
-            self::SESSION_ADMIN_EMAIL_KEY => $admin->email,
+            self::SESSION_ADMIN_EMAIL_KEY => $grant['admin_email'],
         ]);
 
-        $admin->impersonate($user);
-
-        // CRITICAL: lab404's take() does quietLogin() which DOESN'T update
-        // the session's password_hash_<guard> key. AuthenticateSession
-        // (in our middleware chain) compares that key against the current
-        // user's getAuthPassword() on every request - a mismatch fires
-        // logoutCurrentDevice(), which in turn invalidates the session and
-        // produces a 419 "page expired" on the next form post. Sync the
-        // hash to the impersonated user so the next request validates.
-        session()->put(
-            'password_hash_'.config('auth.defaults.guard'),
-            $user->getAuthPassword(),
-        );
-
-        FilamentNotification::make()
-            ->title("Now acting as {$user->getFilamentName()}")
-            ->body('A banner appears on the PWA with a Stop-impersonating button. Or visit /admin/impersonate-stop on the backend.')
-            ->warning()
-            ->send();
-
-        // Land on the Next.js PWA - the same Sanctum SPA session cookie is
-        // honoured by the frontend, so it'll render as the impersonated user
-        // without any frontend code change.
         return new RedirectResponse((string) config('app.frontend_url'));
     }
 
     public function stop(): RedirectResponse
     {
         /** @var User|null $current */
-        $current = Auth::user();
+        $current = Auth::guard('web')->user();
+        $adminId = session((string) config('laravel-impersonate.session_key'));
 
-        if ($current === null || ! $current->isImpersonated()) {
-            return new RedirectResponse('/admin');
+        if ($current === null || ! is_string($adminId)) {
+            return new RedirectResponse((string) config('app.frontend_url'));
         }
 
         $startedAt = (int) session(self::SESSION_STARTED_KEY, 0);
-        $targetId = (string) session(self::SESSION_TARGET_KEY, '');
-        $elapsedMinutes = $startedAt > 0
-            ? (int) round((now()->getTimestamp() - $startedAt) / 60)
-            : 0;
+        $elapsedMinutes = $startedAt > 0 ? (int) round((now()->getTimestamp() - $startedAt) / 60) : 0;
 
-        // Snapshot the target before leaveImpersonation switches the session
-        // back to the admin (Auth::user() will then be the admin).
-        $targetEmail = $current->email;
-        $targetName = $current->getFilamentName();
+        Auth::guard('web')->logout();
+        session()->invalidate();
+        session()->regenerateToken();
 
-        $current->leaveImpersonation();
-
-        session()->forget([
-            self::SESSION_STARTED_KEY,
-            self::SESSION_TARGET_KEY,
-            self::SESSION_ADMIN_EMAIL_KEY,
-        ]);
-
-        // Mirror the start-side hash sync: lab404's leave() restores the
-        // admin via quietLogin() but doesn't touch password_hash_<guard>.
-        // Re-sync to the now-current user (the admin) so the next request
-        // doesn't trip AuthenticateSession.
-        if (Auth::check()) {
-            session()->put(
-                'password_hash_'.config('auth.defaults.guard'),
-                Auth::user()->getAuthPassword(),
-            );
-        }
-
-        $this->logAdminAction('admin.impersonation_stopped', null, [
-            'target_id' => $targetId,
-            'target_email' => $targetEmail,
+        $this->logAdminAction('admin.impersonation_stopped', $current, [
+            'target_id' => $current->id,
+            'target_email' => $current->email,
             'elapsed_minutes' => $elapsedMinutes,
-        ]);
+        ], $adminId);
 
-        FilamentNotification::make()
-            ->title("Stopped impersonating {$targetName}")
-            ->body("Session lasted {$elapsedMinutes} minute(s). Audit-logged.")
-            ->success()
-            ->send();
+        return new RedirectResponse(url('/admin/users/'.$current->id));
+    }
 
-        return new RedirectResponse('/admin');
+    private static function cacheKey(string $token): string
+    {
+        return 'impersonation:'.hash('sha256', $token);
     }
 }

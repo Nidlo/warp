@@ -31,7 +31,7 @@ it('sends an email code instead of logging in when no second factor is set up', 
         ->assertHasNoErrors()
         ->assertSet('activeMethod', 'email');
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('rejects an invalid password without committing a session', function (): void {
@@ -41,14 +41,14 @@ it('rejects an invalid password without committing a session', function (): void
         ->call('authenticate')
         ->assertHasErrors(['data.email']);
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('issues the TOTP challenge when 2FA is enabled (does NOT log in yet)', function (): void {
     $service = app(TwoFactorService::class);
     $secret = $service->generateSecret();
     $service->enable($this->admin, $secret, $service->generateRecoveryCodes());
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -57,7 +57,7 @@ it('issues the TOTP challenge when 2FA is enabled (does NOT log in yet)', functi
         ->assertHasNoErrors();
 
     expect($component->get('challengedUserId'))->toBe($this->admin->id);
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('rebuilds the form schema in the same request after detecting 2FA (no stale email/password cache)', function (): void {
@@ -69,7 +69,7 @@ it('rebuilds the form schema in the same request after detecting 2FA (no stale e
     $service = app(TwoFactorService::class);
     $secret = $service->generateSecret();
     $service->enable($this->admin, $secret, $service->generateRecoveryCodes());
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -94,7 +94,7 @@ it('completes login when a valid TOTP is submitted on the challenge step', funct
     $service = app(TwoFactorService::class);
     $secret = $service->generateSecret();
     $service->enable($this->admin, $secret, $service->generateRecoveryCodes());
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -107,15 +107,15 @@ it('completes login when a valid TOTP is submitted on the challenge step', funct
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
-    expect(Auth::id())->toBe($this->admin->id);
+    expect(Auth::guard('admin')->check())->toBeTrue();
+    expect(Auth::guard('admin')->id())->toBe($this->admin->id);
 });
 
 it('rejects an invalid TOTP on the challenge step (no login)', function (): void {
     $service = app(TwoFactorService::class);
     $secret = $service->generateSecret();
     $service->enable($this->admin, $secret, $service->generateRecoveryCodes());
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -127,7 +127,7 @@ it('rejects an invalid TOTP on the challenge step (no login)', function (): void
         ->call('authenticate')
         ->assertHasErrors(['data.verification_code']);
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('completes login with a valid recovery code and consumes it', function (): void {
@@ -135,7 +135,7 @@ it('completes login with a valid recovery code and consumes it', function (): vo
     $secret = $service->generateSecret();
     $codes = $service->generateRecoveryCodes();
     $service->enable($this->admin, $secret, $codes);
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -148,7 +148,7 @@ it('completes login with a valid recovery code and consumes it', function (): vo
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
+    expect(Auth::guard('admin')->check())->toBeTrue();
     expect($this->admin->fresh()->two_factor_recovery_codes)->toHaveCount(7);
     expect($this->admin->fresh()->two_factor_recovery_codes)->not->toContain($codes[0]);
 });
@@ -161,7 +161,7 @@ it('rejects re-using an already-consumed recovery code', function (): void {
 
     $this->actingAs($this->admin);
     $service->consumeRecoveryCode($this->admin, $codes[0]);
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -174,5 +174,5 @@ it('rejects re-using an already-consumed recovery code', function (): void {
         ->call('authenticate')
         ->assertHasErrors(['data.verification_code']);
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });

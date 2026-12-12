@@ -4,6 +4,15 @@ declare(strict_types=1);
 
 return [
     /*
+    | Addresses allowed to open the admin panel: single IPs or CIDR ranges,
+    | comma-separated. Empty means no restriction.
+    */
+    'allowed_ips' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('ADMIN_ALLOWED_IPS', '')),
+    ))),
+
+    /*
     |--------------------------------------------------------------------------
     | Provider dashboard deep-links
     |--------------------------------------------------------------------------

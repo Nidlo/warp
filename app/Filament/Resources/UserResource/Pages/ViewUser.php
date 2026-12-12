@@ -176,7 +176,7 @@ class ViewUser extends ViewRecord
                 && $user->canBeImpersonated())
             ->requiresConfirmation()
             ->modalHeading("Impersonate {$user->getFilamentName()}")
-            ->modalDescription('You will be logged in as this user and redirected to the Nidlo PWA. The PWA shares the backend session cookie via Sanctum, so it will render as the impersonated user without any frontend tweak. To return to your admin session, navigate to <backend-url>/admin/impersonate-stop in your browser.')
+            ->modalDescription('Opens the Nidlo app signed in as this user, with a banner showing you are impersonating. Your admin session stays as it is. Use Stop on the banner to end the impersonation.')
             ->action(fn () => app(ImpersonationController::class)->start($user));
     }
 

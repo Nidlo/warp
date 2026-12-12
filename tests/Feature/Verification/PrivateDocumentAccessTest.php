@@ -41,7 +41,7 @@ it('lets a verification reviewer open it', function (): void {
     $reviewer = User::factory()->create();
     $reviewer->assignRole('support');
 
-    $this->actingAs($reviewer)->get($this->document->fileUrl())->assertOk();
+    $this->actingAs($reviewer, 'admin')->get($this->document->adminFileUrl())->assertOk();
 });
 
 it('refuses anyone else', function (): void {
@@ -76,4 +76,17 @@ it('deletes the photo of a scan that expired without being saved', function (): 
 
     expect(Storage::disk('local')->exists('measurements/unsaved.jpg'))->toBeFalse()
         ->and(Storage::disk('local')->exists('measurements/saved.jpg'))->toBeTrue();
+});
+
+it('opens the admin link only in an admin session', function () {
+    $reviewer = User::factory()->create();
+    $reviewer->assignRole('support');
+
+    $this->actingAs($reviewer, 'web')
+        ->get($this->document->adminFileUrl())
+        ->assertRedirect('/admin/login');
+});
+
+it('opens the owner link in the app session', function () {
+    $this->actingAs($this->owner, 'web')->get($this->document->fileUrl())->assertOk();
 });

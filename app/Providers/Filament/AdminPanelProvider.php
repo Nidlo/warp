@@ -20,7 +20,8 @@ use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
 use App\Http\Middleware\ForceAdminReauth;
 use App\Http\Middleware\GracefulPanelAuthenticate;
-use App\Http\Middleware\RedirectImpersonatedFromAdmin;
+use App\Http\Middleware\RestrictAdminIps;
+use App\Http\Middleware\UseAdminSessionCookie;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -51,6 +52,7 @@ class AdminPanelProvider extends PanelProvider
             // standard Filament login (email + password + remember, no
             // magic-link variant) for admins without 2FA - so the AUTH-006
             // constraint still holds.
+            ->authGuard('admin')
             ->login(TwoFactorAwareLogin::class)
             // QA-AD-AUTH-009: Filament's stock RequestPasswordReset +
             // ResetPassword pages at /admin/password-reset/{request,reset}.
@@ -103,10 +105,13 @@ class AdminPanelProvider extends PanelProvider
                 FraudSignalsWidget::class,
             ])
             ->middleware([
+                RestrictAdminIps::class,
+                UseAdminSessionCookie::class,
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
+                \App\Http\Middleware\EnsureSessionIsValid::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,
@@ -114,11 +119,6 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
                 // QA-AD-OPS-008: defense-in-depth security headers
                 AdminSecurityHeaders::class,
-                // QA-AD-USER-012: catch impersonated sessions on /admin/*
-                // BEFORE Filament's Authenticate fires its 403 (the target
-                // user has no admin role). Single-click recovery to the
-                // impersonation-stop endpoint instead of a dead 403 page.
-                RedirectImpersonatedFromAdmin::class,
                 // QA-AD-OPS-003: 60/min/IP throttle (rate limiter defined in
                 // AppServiceProvider boot; login throttle is separate and
                 // built-in via Filament's Login::authenticate -> rateLimit(5))

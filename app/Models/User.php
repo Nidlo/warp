@@ -26,6 +26,14 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 {
     use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Impersonate, Notifiable, SoftDeletes;
 
+    /**
+     * Roles and permissions are defined on the `web` guard. Pinning it keeps
+     * permission checks working when a request authenticates on the admin
+     * panel's `admin` guard, which would otherwise look for admin-guard
+     * permissions that do not exist.
+     */
+    protected string $guard_name = 'web';
+
     protected $fillable = [
         'phone',
         'email',
