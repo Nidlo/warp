@@ -371,6 +371,7 @@ class Order extends Model
                         'stage_label' => $stage->label(),
                         'amount_pesewas' => $due,
                         'paid_pesewas' => $paid,
+                        'owed_pesewas' => max(0, $due - $paid),
                         'status' => $status,
                     ];
                 }

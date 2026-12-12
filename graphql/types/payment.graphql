@@ -78,6 +78,8 @@ type PaymentSummaryInstallment {
     amountPesewas: Int! @rename(attribute: "amount_pesewas")
     "Amount of total_paid greedily allocated to this installment."
     paidPesewas: Int! @rename(attribute: "paid_pesewas")
+    "Amount still owed on this installment, in pesewas. Read by the pay page so the app never subtracts amounts itself."
+    owedPesewas: Int! @rename(attribute: "owed_pesewas")
     "'paid' when fully covered, 'partial' when 0 < paid < amount, 'unpaid' otherwise."
     status: String!
 }
