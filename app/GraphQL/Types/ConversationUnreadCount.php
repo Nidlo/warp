@@ -16,6 +16,7 @@ final readonly class ConversationUnreadCount
         $user = Auth::user();
 
         return $conversation->messages()
+            ->visible()
             ->forRecipient($user->id)
             ->unread()
             ->count();

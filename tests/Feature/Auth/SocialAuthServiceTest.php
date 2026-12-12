@@ -12,6 +12,8 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Cache::forget('apple_jwks');
+    config()->set('services.google.client_id', 'good-client.apps.googleusercontent.com');
+    config()->set('services.apple.client_id', 'com.nidlo.web');
 });
 
 // ─── Google audience / sub guards (BE-NIDLO-AUTH-16) ─────────────────────
@@ -32,11 +34,9 @@ it('rejects a Google id_token whose aud does not match the configured client_id'
 });
 
 it('rejects a Google id_token with a missing `sub` claim', function () {
-    config()->set('services.google.client_id', null); // skip aud check to isolate sub
-
     Http::fake([
         'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
-            'aud' => 'whatever',
+            'aud' => 'good-client.apps.googleusercontent.com',
             'email' => 'kofi@example.com',
             // sub deliberately absent
         ]),
@@ -46,9 +46,9 @@ it('rejects a Google id_token with a missing `sub` claim', function () {
         ->toThrow(Error::class, 'Invalid Google token payload');
 });
 
-it('rejects a Google access_token rejected by the userinfo endpoint', function () {
+it('rejects a Google access_token that tokeninfo rejects', function () {
     Http::fake([
-        'https://www.googleapis.com/oauth2/v3/userinfo*' => Http::response('Unauthorized', 401),
+        'https://oauth2.googleapis.com/tokeninfo*' => Http::response(['error' => 'invalid_token'], 400),
     ]);
 
     expect(fn () => app(SocialAuthService::class)->verify('google', 'opaque-access-token'))
@@ -63,6 +63,7 @@ it('accepts a valid Google id_token with matching aud and sub', function () {
             'aud' => 'good-client.apps.googleusercontent.com',
             'sub' => 'google-user-99999',
             'email' => 'kofi@example.com',
+            'email_verified' => 'true',
             'given_name' => 'Kofi',
             'family_name' => 'Mensah',
         ]),
@@ -129,4 +130,73 @@ it('returns a friendly error when Apple identity token is malformed (replay of g
 it('rejects unsupported provider name early', function () {
     expect(fn () => app(SocialAuthService::class)->verify('facebook', 'token'))
         ->toThrow(Error::class, 'Unsupported provider');
+});
+
+// ─── Token audience and verified email ───────────────────────────────────
+
+it('rejects a Google access token issued to another app', function () {
+    Http::fake([
+        'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'aud' => 'some-other-app.apps.googleusercontent.com',
+            'azp' => 'some-other-app.apps.googleusercontent.com',
+            'sub' => 'google-user-1',
+            'email' => 'victim@example.com',
+            'email_verified' => 'true',
+        ]),
+    ]);
+
+    expect(fn () => app(SocialAuthService::class)->verify('google', 'opaque-access-token'))
+        ->toThrow(Error::class, 'Google token audience mismatch');
+});
+
+it('accepts a Google access token issued to Nidlo and fetches the name', function () {
+    Http::fake([
+        'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'aud' => 'good-client.apps.googleusercontent.com',
+            'sub' => 'google-user-2',
+            'email' => 'ama@example.com',
+            'email_verified' => 'true',
+        ]),
+        'https://www.googleapis.com/oauth2/v3/userinfo*' => Http::response([
+            'given_name' => 'Ama',
+            'family_name' => 'Owusu',
+        ]),
+    ]);
+
+    $result = app(SocialAuthService::class)->verify('google', 'opaque-access-token');
+
+    expect($result['id'])->toBe('google-user-2')
+        ->and($result['email'])->toBe('ama@example.com')
+        ->and($result['first_name'])->toBe('Ama');
+});
+
+it('drops an email Google has not verified', function () {
+    Http::fake([
+        'https://oauth2.googleapis.com/tokeninfo*' => Http::response([
+            'aud' => 'good-client.apps.googleusercontent.com',
+            'sub' => 'google-user-3',
+            'email' => 'unverified@example.com',
+            'email_verified' => 'false',
+            'given_name' => 'Yaw',
+        ]),
+    ]);
+
+    expect(app(SocialAuthService::class)->verify('google', 'a.b.c')['email'])->toBeNull();
+});
+
+it('refuses Google sign-in when no client id is configured', function () {
+    config()->set('services.google.client_id', null);
+    Http::fake();
+
+    expect(fn () => app(SocialAuthService::class)->verify('google', 'a.b.c'))
+        ->toThrow(Error::class, 'Google sign-in is not available');
+    Http::assertNothingSent();
+});
+
+it('refuses Apple sign-in when no client id is configured', function () {
+    config()->set('services.apple.client_id', '');
+    Http::fake();
+
+    expect(fn () => app(SocialAuthService::class)->verify('apple', 'a.b.c'))
+        ->toThrow(Error::class, 'Apple sign-in is not available');
 });

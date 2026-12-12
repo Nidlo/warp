@@ -7,7 +7,6 @@ namespace App\Filament\Resources\UserResource\Pages;
 use App\Concerns\LogsAdminActions;
 use App\Filament\Resources\UserResource;
 use App\Http\Controllers\Admin\ImpersonationController;
-use App\Jobs\PurgeUserCascadeJob;
 use App\Models\ClientProfile;
 use App\Models\DesignerProfile;
 use App\Models\Measurement;
@@ -177,7 +176,7 @@ class ViewUser extends ViewRecord
                 && $user->canBeImpersonated())
             ->requiresConfirmation()
             ->modalHeading("Impersonate {$user->getFilamentName()}")
-            ->modalDescription('You will be logged in as this user and redirected to the Nidlo PWA. The PWA shares the backend session cookie via Sanctum, so it will render as the impersonated user without any frontend tweak. To return to your admin session, navigate to <backend-url>/admin/impersonate-stop in your browser.')
+            ->modalDescription('Opens the Nidlo app signed in as this user, with a banner showing you are impersonating. Your admin session stays as it is. Use Stop on the banner to end the impersonation.')
             ->action(fn () => app(ImpersonationController::class)->start($user));
     }
 
@@ -448,7 +447,7 @@ class ViewUser extends ViewRecord
                 && Auth::user()?->can('rtbf', $user) === true)
             ->requiresConfirmation()
             ->modalHeading('Right-to-be-forgotten - irreversible after 30 days')
-            ->modalDescription('Soft-deletes the user immediately and dispatches a cascade job that will (once Fitscan + ImageKit clients ship) purge body scans and uploaded media. Until those clients exist, the daily orphan-cleanup cron handles it. Super-admin only.')
+            ->modalDescription('Deletes the account now and signs it out everywhere. The user can restore it for 30 days; after that the daily purge anonymises it: name, contact details, body measurements, photos, identity documents, payout accounts and message text are removed, while orders, payments and reviews stay for the other party. Super-admin only.')
             ->form([
                 Textarea::make('reason')
                     ->label('Verified GDPR request reason')
@@ -468,16 +467,15 @@ class ViewUser extends ViewRecord
     {
         try {
             $user->update(['deactivated_at' => now()]);
-            $sessionsCleared = app(AuthService::class)->signOutAllDevices($user);
+            app(AuthService::class)->revokeAllSessions($user);
 
             $this->logAdminAction('user.suspended', $user, [
                 'reason' => $reason,
-                'sessions_cleared' => $sessionsCleared,
             ]);
 
             FilamentNotification::make()
                 ->title('User suspended')
-                ->body("Cleared {$sessionsCleared} active session(s).")
+                ->body('Every device is signed out at its next request.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -497,7 +495,7 @@ class ViewUser extends ViewRecord
     private function doUnsuspend(User $user): void
     {
         try {
-            $user->update(['deactivated_at' => null]);
+            $user->update(['deactivated_at' => null, 'deactivated_until' => null]);
 
             $this->logAdminAction('user.unsuspended', $user, []);
 
@@ -522,15 +520,13 @@ class ViewUser extends ViewRecord
     private function doForceLogout(User $user): void
     {
         try {
-            $sessionsCleared = app(AuthService::class)->signOutAllDevices($user);
+            app(AuthService::class)->revokeAllSessions($user);
 
-            $this->logAdminAction('user.force_logout', $user, [
-                'sessions_cleared' => $sessionsCleared,
-            ]);
+            $this->logAdminAction('user.force_logout', $user, []);
 
             FilamentNotification::make()
                 ->title('Devices logged out')
-                ->body("Cleared {$sessionsCleared} active session(s). Account remains active.")
+                ->body('Every device is signed out at its next request. Account remains active.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {
@@ -660,22 +656,19 @@ class ViewUser extends ViewRecord
                 'wallet_accounts' => $user->walletAccounts()->count(),
             ];
 
-            // Soft-delete the user; the existing 30-day recovery window
-            // applies. Real cascade lands once Fitscan + ImageKit clients
-            // ship - until then the queued job logs intent.
+            // Soft-delete now; the daily users:purge-soft-deleted run
+            // anonymises the account once the 30-day recovery window ends.
             $user->delete();
-            app(AuthService::class)->signOutAllDevices($user);
-            PurgeUserCascadeJob::dispatch($user->id);
+            app(AuthService::class)->revokeAllSessions($user);
 
             $this->logAdminAction('user.rtbf_initiated', $user, [
                 'reason' => $reason,
                 'before_counts' => $beforeCounts,
-                'cascade_job' => 'PurgeUserCascadeJob',
             ]);
 
             FilamentNotification::make()
-                ->title('RTBF cascade dispatched')
-                ->body('User soft-deleted. Cascade job queued for Fitscan + ImageKit cleanup. Audit logged.')
+                ->title('Account deleted')
+                ->body('Signed out everywhere. It will be anonymised when the 30-day recovery window ends. Audit logged.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {

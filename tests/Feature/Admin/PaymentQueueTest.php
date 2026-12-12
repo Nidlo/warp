@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\Payment\PaymentService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -154,9 +155,9 @@ it('writes audit_logs row when refund issued', function (): void {
     expect($log->metadata['reason'])->toBe('Order disputed via support ticket #123');
 });
 
-// ── Refund Moolre - dashboard guidance (QA-AD-PAY-005) ────────────
+// ── Refund Moolre - transfer back to the paying number ───────────
 
-it('shows Moolre dashboard guidance instead of attempting a Moolre refund', function (): void {
+it('refunds a Moolre payment by transferring it back to the paying number', function (): void {
     $payment = Payment::factory()
         ->moolre()
         ->success()
@@ -164,12 +165,16 @@ it('shows Moolre dashboard guidance instead of attempting a Moolre refund', func
         ->create([
             'order_id' => $this->order->id,
             'payer_id' => $this->client->id,
+            'metadata' => ['payer_msisdn' => '233241234567'],
         ]);
 
-    // PaymentService::initiateRefund must NOT be called for Moolre - assert that.
-    $this->mock(PaymentService::class, function ($mock): void {
-        $mock->shouldNotReceive('initiateRefund');
-    });
+    Http::fake([
+        '*/open/transact/transfer' => Http::response([
+            'status' => '1',
+            'message' => 'Pay out Successful',
+            'data' => ['transactionid' => 'MR-REFUND-1', 'txstatus' => 1],
+        ]),
+    ]);
 
     $this->actingAs($this->finance);
 
@@ -177,17 +182,13 @@ it('shows Moolre dashboard guidance instead of attempting a Moolre refund', func
         ->callAction('refund', data: ['reason' => 'Customer requested via WhatsApp']);
 
     $fresh = $payment->fresh();
-    // Moolre payment stays Success - admin completes the refund manually
-    expect($fresh->status)->toBe(PaymentStatus::Success);
-    // ...but the reason is captured for the audit trail
+    expect($fresh->status)->toBe(PaymentStatus::Refunded);
     expect($fresh->refund_reason)->toBe('Customer requested via WhatsApp');
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/open/transact/transfer')
+        && $request['receiver'] === '0241234567');
 
-    $log = AuditLog::query()->where('action', 'payment.refund_attempted_moolre')->first();
-    expect($log)->not->toBeNull();
-    expect($log->metadata['note'])->toContain('dashboard-only');
+    expect(AuditLog::query()->where('action', 'payment.refunded')->exists())->toBeTrue();
 });
-
-// ── Refund hidden when status != Success (QA-AD-PAY-003) ─────────
 
 it('hides the refund action on already-refunded payments', function (): void {
     $payment = Payment::factory()

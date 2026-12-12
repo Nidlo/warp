@@ -9,6 +9,7 @@ use App\Models\VerificationDocument;
 use App\Services\Media\ImageKitService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -131,20 +132,11 @@ it('reuses the portfolio entry when the same image is added twice', function () 
 });
 
 it('reuses the verification document when the same file is sent twice for the same type', function () {
+    Storage::fake('local');
     $user = User::factory()->client()->create();
-
-    $uploadCount = 0;
+    // Identity documents never go to the public CDN.
     $imageKit = Mockery::mock(ImageKitService::class);
-    $imageKit->shouldReceive('upload')->andReturnUsing(function () use (&$uploadCount) {
-        $uploadCount++;
-
-        return [
-            'url' => 'https://ik.test/verification/doc.png',
-            'thumbnail_url' => 'https://ik.test/verification/doc.png?thumb',
-            'public_id' => 'doc-1',
-            'tags' => [],
-        ];
-    });
+    $imageKit->shouldNotReceive('upload');
     app()->instance(ImageKitService::class, $imageKit);
 
     $resolver = app(\App\GraphQL\Mutations\UploadVerificationDocument::class);
@@ -158,54 +150,36 @@ it('reuses the verification document when the same file is sent twice for the sa
         'type' => DocumentType::NationalId->value,
     ]);
 
-    expect($uploadCount)->toBe(1);
-    expect($second->id)->toBe($first->id);
-    expect(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1);
+    expect($second->id)->toBe($first->id)
+        ->and($first->document_url)->toBeNull()
+        ->and(Storage::disk('local')->allFiles("verification/{$user->id}"))->toHaveCount(1)
+        ->and(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1);
 });
 
 it('releases the previous pending verification doc when a different file is uploaded for the same type', function () {
+    Storage::fake('local');
     $user = User::factory()->client()->create();
-
-    $uploadCount = 0;
-    $deletedIds = [];
     $imageKit = Mockery::mock(ImageKitService::class);
-    $imageKit->shouldReceive('upload')->andReturnUsing(function () use (&$uploadCount) {
-        $uploadCount++;
-
-        return [
-            'url' => "https://ik.test/verification/doc-{$uploadCount}.png",
-            'thumbnail_url' => "https://ik.test/verification/doc-{$uploadCount}.png?thumb",
-            'public_id' => "doc-{$uploadCount}",
-            'tags' => [],
-        ];
-    });
-    $imageKit->shouldReceive('delete')->andReturnUsing(function (string $publicId) use (&$deletedIds) {
-        $deletedIds[] = $publicId;
-
-        return true;
-    });
+    $imageKit->shouldNotReceive('upload');
     app()->instance(ImageKitService::class, $imageKit);
 
     $resolver = app(\App\GraphQL\Mutations\UploadVerificationDocument::class);
     $this->actingAs($user, 'sanctum');
 
-    // First upload - regular pending submission.
     $first = $resolver(null, [
         'file' => dedupImage('original-doc'),
         'type' => DocumentType::NationalId->value,
     ]);
-    // User uploads a DIFFERENT file for the same type. The old pending
-    // row + its ImageKit asset must be released so the reviewer sees
-    // only the current submission.
+    // A different file for the same type replaces the pending one, file and row.
     $second = $resolver(null, [
         'file' => dedupImage('replacement-doc'),
         'type' => DocumentType::NationalId->value,
     ]);
 
-    expect($uploadCount)->toBe(2);
-    expect($deletedIds)->toBe(['doc-1']);
-    expect(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1);
-    expect($second->id)->not->toBe($first->id);
+    expect(Storage::disk('local')->exists($first->document_public_id))->toBeFalse()
+        ->and(Storage::disk('local')->exists($second->document_public_id))->toBeTrue()
+        ->and(VerificationDocument::query()->where('user_id', $user->id)->count())->toBe(1)
+        ->and($second->id)->not->toBe($first->id);
 });
 
 it('leaves approved verification docs untouched and creates a new pending row alongside', function () {

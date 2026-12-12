@@ -41,7 +41,7 @@ final readonly class ApplyMeasurementRescan
         return $this->measurementService->applyRescan(
             measurement: $measurement,
             proposedData: $input['data'],
-            unit: $input['unit'] ?? $measurement->unit,
+            unit: $input['unit'] ?? 'cm',
             confirmedFields: $input['confirmedFields'] ?? [],
         );
     }

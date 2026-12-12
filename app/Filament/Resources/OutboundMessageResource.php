@@ -8,6 +8,7 @@ use App\Enums\MessageChannel;
 use App\Enums\MessageStatus;
 use App\Filament\Resources\OutboundMessageResource\Pages;
 use App\Models\OutboundMessage;
+use App\Services\Messaging\OutboundMessageLogger;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
@@ -121,7 +122,9 @@ class OutboundMessageResource extends Resource
                     ->color('warning')
                     ->requiresConfirmation()
                     ->modalDescription('Re-send this message to the same recipient. The attempt count and status update on this row.')
-                    ->visible(fn (): bool => Auth::user()?->can('messaging.retry') === true)
+                    // A one-time code is withheld from the log, so there is nothing to re-send.
+                    ->visible(fn (OutboundMessage $record): bool => Auth::user()?->can('messaging.retry') === true
+                        && ! in_array($record->category, OutboundMessageLogger::REDACTED_CATEGORIES, true))
                     ->action(fn (OutboundMessage $record, Pages\ListOutboundMessages $livewire) => $livewire->retryRecord($record)),
                 Action::make('checkStatus')
                     ->label('Check status')

@@ -85,19 +85,15 @@ class TwoFactorAwareLogin extends Login
             $this->throwFailureValidationException();
         }
 
-        $defaultMethod = app(AdminVerificationService::class)->defaultMethodFor($user);
+        $defaultMethod = app(AdminVerificationService::class)->requiredMethodFor($user);
 
         if ($defaultMethod === null) {
-            // No second factor configured. Log in directly - the
-            // soft banner in the panel will nudge them to set one up.
-            Filament::auth()->login($user, $remember);
-            session()->regenerate();
-            session()->put(
-                'password_hash_'.config('auth.defaults.guard'),
-                $user->getAuthPassword(),
-            );
-
-            return app(LoginResponse::class);
+            // A password alone never opens the admin panel. Without an email
+            // or phone there is nowhere to send a code, so refuse.
+            Filament::auth()->logout();
+            throw ValidationException::withMessages([
+                'data.email' => 'Admin sign-in needs an email or phone for a one-time code. Ask a super-admin to add one.',
+            ]);
         }
 
         $this->challengedUserId = (string) $user->getKey();

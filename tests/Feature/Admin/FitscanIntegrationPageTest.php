@@ -45,6 +45,7 @@ it('prefers system_settings over .env when a row exists', function (): void {
     config([
         'services.fitscan.url' => 'http://env-fallback.test',
         'services.fitscan.admin_api_key' => 'env-fallback-key',
+        'services.fitscan.allowed_hosts' => ['db-wins.test'],
     ]);
 
     $this->actingAs($this->admin);
@@ -157,4 +158,24 @@ it('test_connection reports success on a live shape from Fitscan', function (): 
 
     expect($status['reachable'])->toBeTrue();
     expect($status['workers_count'])->toBe(2);
+});
+
+it('refuses to point Fitscan at a host outside the allowlist', function (): void {
+    config(['services.fitscan.allowed_hosts' => ['127.0.0.1', 'localhost']]);
+    $this->actingAs($this->admin);
+    $settings = new FitscanIntegrationSettings;
+
+    expect(fn () => $settings->setBaseUrl('https://attacker.example'))
+        ->toThrow(\Illuminate\Validation\ValidationException::class);
+    expect($settings->baseUrl())->not->toContain('attacker.example');
+});
+
+it('ignores a stored host that is no longer allowed', function (): void {
+    config([
+        'services.fitscan.url' => 'http://127.0.0.1:8008',
+        'services.fitscan.allowed_hosts' => ['127.0.0.1'],
+    ]);
+    \App\Models\SystemSetting::put('fitscan.base_url', 'https://attacker.example');
+
+    expect((new FitscanIntegrationSettings)->baseUrl())->toBe('http://127.0.0.1:8008');
 });

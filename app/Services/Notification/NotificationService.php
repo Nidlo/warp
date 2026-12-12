@@ -6,6 +6,7 @@ namespace App\Services\Notification;
 
 use App\Enums\NotificationType;
 use App\Events\NotificationCreated;
+use App\Jobs\DeliverNotification;
 use App\Jobs\SendPushNotification;
 use App\Models\Notification;
 use App\Models\User;
@@ -24,7 +25,7 @@ class NotificationService
      * Create and dispatch a notification to a user.
      *
      * Always creates a DB record (for in-app feed).
-     * Conditionally sends push (FCM) and SMS based on user preferences and quiet hours.
+     * Push, SMS and email follow the user's preferences and wait for quiet hours to end.
      */
     public function send(
         User $user,
@@ -35,6 +36,7 @@ class NotificationService
         ?string $actionUrl = null,
     ): Notification {
         // 1. Always persist to DB (feeds the in-app notification feed)
+        /** @var Notification $notification */
         $notification = $user->notifications()->create([
             'type' => $type,
             'title' => $title,
@@ -43,37 +45,8 @@ class NotificationService
             'action_url' => $actionUrl,
         ]);
 
-        // 2. Check quiet hours: skip push/SMS delivery, DB record still exists
-        if ($user->isInQuietHours()) {
-            Log::debug('Notification queued (quiet hours)', [
-                'user_id' => $user->id,
-                'type' => $type->value,
-            ]);
-
-            return $notification;
-        }
-
-        $absoluteActionUrl = self::absolutizeUrl($actionUrl);
-
-        // 3. Push notification via FCM
-        if ($user->wantsChannel($type, 'push') && $user->fcm_token) {
-            $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
-        }
-
-        // 4. SMS fallback: only for dormant users (no activity in 30 min)
-        if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
-            $this->sendSms($user, $type, $title, $body, $absoluteActionUrl);
-        }
-
-        // 4b. Transactional email via Resend. No dormant-only gate here.
-        // email is the operationally important channel (security alerts,
-        // payment receipts) that the user expects regardless of recent
-        // activity. Skipped silently when the user has no email on file.
-        if ($user->email !== null && $user->wantsChannel($type, 'email')) {
-            $this->sendEmail($user, $type, $title, $body, $data, $absoluteActionUrl);
-        }
-
-        // 5. Broadcast for real-time badge update
+        // 2. Realtime badge update. In-app only, so it is not held back by
+        // quiet hours.
         try {
             event(new NotificationCreated($notification));
         } catch (\Throwable $e) {
@@ -83,7 +56,45 @@ class NotificationService
             ]);
         }
 
+        // 3. Push, SMS and email wait until quiet hours end instead of
+        // being dropped.
+        if ($user->isInQuietHours()) {
+            DeliverNotification::dispatch($notification->id)->delay($user->quietHoursEnd());
+
+            return $notification;
+        }
+
+        $this->deliver($user, $notification);
+
         return $notification;
+    }
+
+    /**
+     * Send a stored notification over the user's outside-the-app channels.
+     */
+    public function deliver(User $user, Notification $notification): void
+    {
+        $type = $notification->type;
+        $title = $notification->title;
+        $body = $notification->body;
+        $data = $notification->data ?? [];
+        $absoluteActionUrl = self::absolutizeUrl($notification->action_url);
+
+        if ($user->wantsChannel($type, 'push') && $user->fcm_token) {
+            $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
+        }
+
+        // SMS fallback: only for dormant users (no activity in 30 min).
+        if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
+            $this->sendSms($user, $type, $title, $body, $absoluteActionUrl);
+        }
+
+        // Transactional email via Resend. No dormant-only gate: email carries
+        // security alerts and receipts the user expects regardless of recent
+        // activity. Skipped when the user has no email on file.
+        if ($user->email !== null && $user->wantsChannel($type, 'email')) {
+            $this->sendEmail($user, $type, $title, $body, $data, $absoluteActionUrl);
+        }
     }
 
     /**

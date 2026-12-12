@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Concerns\LogsAdminActions;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureSessionIsValid;
 use App\Models\User;
 use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Http\RedirectResponse;
@@ -34,12 +35,10 @@ final class LogoutOtherDevicesController extends Controller
         }
 
         $tokensRevoked = 0;
-        $sessionsRevoked = 0;
 
         try {
-            DB::transaction(function () use ($request, $admin, &$tokensRevoked, &$sessionsRevoked): void {
-                // Revoke OTHER Sanctum tokens (the current request may carry one
-                // via bearer; preserve it if present, else revoke all tokens).
+            DB::transaction(function () use ($request, $admin, &$tokensRevoked): void {
+                // Keep the bearer token carrying this request, if any.
                 $currentTokenId = $request->user()?->currentAccessToken()?->id;
                 $tokenQuery = $admin->tokens();
                 if ($currentTokenId !== null) {
@@ -47,22 +46,19 @@ final class LogoutOtherDevicesController extends Controller
                 }
                 $tokensRevoked = (int) $tokenQuery->delete();
 
-                // Revoke OTHER database-driven sessions for this admin.
-                $currentSessionId = $request->session()->getId();
-                $sessionsRevoked = (int) DB::table('sessions')
-                    ->where('user_id', $admin->id)
-                    ->where('id', '!=', $currentSessionId)
-                    ->delete();
+                // Moving the generation on signs out every other browser
+                // session; re-stamping this one keeps the admin signed in.
+                $admin->increment('session_generation');
+                $request->session()->put(EnsureSessionIsValid::GENERATION_KEY, $admin->session_generation);
             });
 
             $this->logAdminAction('admin.logout_other_devices', $admin, [
                 'tokens_revoked' => $tokensRevoked,
-                'sessions_revoked' => $sessionsRevoked,
             ]);
 
             FilamentNotification::make()
                 ->title('Other sessions revoked')
-                ->body(sprintf('Revoked %d session(s) and %d token(s). Your current session is preserved.', $sessionsRevoked, $tokensRevoked))
+                ->body('Every other device is signed out at its next request. Your current session is preserved.')
                 ->success()
                 ->send();
         } catch (Throwable $e) {

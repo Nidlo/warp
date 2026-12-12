@@ -27,9 +27,10 @@ trait LogsAdminActions
         string $action,
         ?Model $subject = null,
         array $metadata = [],
+        ?string $actorId = null,
     ): AuditLog {
         $log = AuditLog::create([
-            'actor_id' => Auth::id(),
+            'actor_id' => $actorId ?? Auth::id(),
             'action' => $action,
             'subject_type' => $subject?->getMorphClass(),
             'subject_id' => $subject?->getKey(),

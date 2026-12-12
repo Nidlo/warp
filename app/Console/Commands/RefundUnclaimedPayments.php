@@ -49,6 +49,7 @@ class RefundUnclaimedPayments extends Command
         $failed = 0;
 
         foreach ($payouts as $payout) {
+            /** @var \App\Models\Payment|null $payment */
             $payment = $payout->payment;
 
             if ($payment === null) {
@@ -64,8 +65,26 @@ class RefundUnclaimedPayments extends Command
                 continue;
             }
 
+            if ($payment->refundIsProcessing()) {
+                $this->warn("  Payout {$payout->id}: refund still awaiting finance confirmation, skipping.");
+
+                continue;
+            }
+
             try {
-                // Reverse the ledger: withdraw net from designer's virtual wallet
+                // Refund first. The designer's wallet is only debited once the
+                // gateway confirms, so a failed or unknown refund leaves the
+                // ledger untouched instead of withdrawing and re-depositing.
+                $refundedPayment = $this->paymentService->initiateRefund($payment);
+
+                if ($refundedPayment->status !== PaymentStatus::Refunded) {
+                    $state = $refundedPayment->refundIsProcessing() ? 'awaiting confirmation' : 'failed';
+                    $this->error("  Refund for payment {$payment->id} {$state}; wallet untouched.");
+                    $failed++;
+
+                    continue;
+                }
+
                 $designer = $payout->designer;
                 if ($designer !== null && $designer->balanceInt >= $payout->net_amount) {
                     $designer->withdraw($payout->net_amount, [
@@ -74,12 +93,8 @@ class RefundUnclaimedPayments extends Command
                         'reason' => 'designer_no_payout_account_'.$hours.'h',
                     ]);
                 } elseif ($designer !== null) {
-                    // Force withdraw even if balance is insufficient - the
-                    // platform absorbs the difference. This is rare and
-                    // financially material, so escalate it: Log::warning
-                    // routes to Sentry, the alert payload carries enough
-                    // context for finance to reconcile. (BE-NIDLO-PAYOUT-10
-                    // / BE-M15)
+                    // The platform absorbs the difference. Rare and financially
+                    // material, so it is logged at warning level for finance.
                     $deficit = $payout->net_amount - max(0, $designer->balanceInt);
                     Log::warning('Platform-absorbed loss on forceWithdraw', [
                         'designer_id' => $designer->id,
@@ -99,33 +114,16 @@ class RefundUnclaimedPayments extends Command
                     ]);
                 }
 
-                // Initiate refund to client via payment gateway
-                $refundedPayment = $this->paymentService->initiateRefund($payment);
+                $payout->update([
+                    'status' => PayoutStatus::Failed,
+                    'metadata' => array_merge($payout->metadata ?? [], [
+                        'refunded_at' => now()->toISOString(),
+                        'refund_reason' => 'unclaimed_'.$hours.'h',
+                    ]),
+                ]);
 
-                if ($refundedPayment->status === PaymentStatus::Refunded) {
-                    $payout->update([
-                        'status' => PayoutStatus::Failed,
-                        'metadata' => array_merge($payout->metadata ?? [], [
-                            'refunded_at' => now()->toISOString(),
-                            'refund_reason' => 'unclaimed_'.$hours.'h',
-                        ]),
-                    ]);
-
-                    $this->info("  Refunded payout {$payout->id} (payment {$payment->id})");
-                    $refunded++;
-                } else {
-                    $this->error("  Failed to refund payment {$payment->id}");
-                    $failed++;
-
-                    // Re-deposit to designer's wallet since refund failed
-                    if ($designer !== null) {
-                        $designer->deposit($payout->net_amount, [
-                            'type' => 'refund_reversal',
-                            'payout_id' => $payout->id,
-                            'reason' => 'gateway_refund_failed',
-                        ]);
-                    }
-                }
+                $this->info("  Refunded payout {$payout->id} (payment {$payment->id})");
+                $refunded++;
             } catch (\Throwable $e) {
                 $this->error("  Error processing payout {$payout->id}: {$e->getMessage()}");
                 Log::error('RefundUnclaimedPayments: error processing payout', [

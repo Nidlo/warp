@@ -137,6 +137,20 @@ class Order extends Model
         return $this->belongsTo(User::class, 'client_id');
     }
 
+    /**
+     * True when the designer already has an order with this user, so the
+     * user is one of the designer's existing clients. A designer may only
+     * link an account by id when this holds; new clients are matched by the
+     * phone or email the designer actually knows.
+     */
+    public static function designerHasClient(string $designerId, string $clientId): bool
+    {
+        return self::query()
+            ->where('designer_id', $designerId)
+            ->where('client_id', $clientId)
+            ->exists();
+    }
+
     public function designer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'designer_id');
@@ -357,6 +371,7 @@ class Order extends Model
                         'stage_label' => $stage->label(),
                         'amount_pesewas' => $due,
                         'paid_pesewas' => $paid,
+                        'owed_pesewas' => max(0, $due - $paid),
                         'status' => $status,
                     ];
                 }

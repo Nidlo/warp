@@ -86,6 +86,7 @@ class MeasurementService
 
         $this->validateData($data);
         $this->validateUnit($unit);
+        $this->validateLandmarks($landmarks);
 
         $isFirst = $user->measurements()->count() === 0;
         $dataMm = $this->converter->payloadToMm($data, $unit);
@@ -165,6 +166,7 @@ class MeasurementService
 
         $this->validateData($data);
         $this->validateUnit($unit);
+        $this->validateLandmarks($landmarks);
 
         $dataMm = $this->converter->payloadToMm($data, $unit);
         $isAi = $source === 'ai_photo';
@@ -232,7 +234,8 @@ class MeasurementService
     public function claimByPhone(User $user): int
     {
         $phone = $user->phone;
-        if ($phone === null || $phone === '') {
+        // Parked measurements go only to a verified owner of the phone.
+        if ($phone === null || $phone === '' || $user->phone_verified_at === null) {
             return 0;
         }
 
@@ -359,6 +362,7 @@ class MeasurementService
         if (array_key_exists('landmarks', $attributes)
             && is_array($attributes['landmarks'])
         ) {
+            $this->validateLandmarks($attributes['landmarks']);
             $changes['landmarks_normalized'] = $attributes['landmarks'];
         }
 
@@ -823,6 +827,48 @@ class MeasurementService
      *
      * @throws ValidationException
      */
+    /**
+     * Landmarks are the pose points drawn over the scan photo: a small map
+     * of `{name: {x, y, visibility?, z?}}` with normalised coordinates. The
+     * client sends them back after the user drags the dots, so anything
+     * else (oversized payloads, nested junk, strings) is refused.
+     *
+     * @param  array<mixed>|null  $landmarks
+     */
+    private function validateLandmarks(?array $landmarks): void
+    {
+        if ($landmarks === null) {
+            return;
+        }
+
+        $invalid = ValidationException::withMessages([
+            'landmarks' => ['The landmark points are not valid. Please redo the scan.'],
+        ]);
+
+        if (count($landmarks) > 64) {
+            throw $invalid;
+        }
+
+        foreach ($landmarks as $name => $point) {
+            if (! is_string($name) || preg_match('/^[a-z0-9_]{1,40}$/i', $name) !== 1 || ! is_array($point)) {
+                throw $invalid;
+            }
+            if (array_diff(array_keys($point), ['x', 'y', 'z', 'visibility']) !== []
+                || ! isset($point['x'], $point['y'])) {
+                throw $invalid;
+            }
+            foreach ($point as $value) {
+                // MediaPipe can place a point slightly off-frame, so allow a margin.
+                if (! is_int($value) && ! is_float($value)) {
+                    throw $invalid;
+                }
+                if ($value < -1.0 || $value > 2.0) {
+                    throw $invalid;
+                }
+            }
+        }
+    }
+
     private function validateData(array $data): void
     {
         $fields = config('blueprint.measurement_fields');

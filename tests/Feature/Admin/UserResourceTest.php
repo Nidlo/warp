@@ -83,6 +83,9 @@ it('suspends a user, revokes tokens, and writes audit log', function (): void {
     $fresh = $this->target->fresh();
     expect($fresh->deactivated_at)->not->toBeNull();
     expect($this->target->tokens()->count())->toBe(0);
+    expect($fresh->session_generation)->toBe(1);
+    // The acting admin's own session must survive suspending someone else.
+    expect(auth()->check())->toBeTrue();
 
     $log = AuditLog::query()->where('action', 'user.suspended')->first();
     expect($log)->not->toBeNull();
@@ -112,7 +115,7 @@ it('Policy refuses to suspend self for non-super-admin (Gate::before still grant
 // ── Unsuspend (QA-AD-USER-003) ────────────────────────────────────
 
 it('unsuspends a suspended user with audit log', function (): void {
-    $this->target->update(['deactivated_at' => now()]);
+    $this->target->update(['deactivated_at' => now(), 'deactivated_until' => now()->addDay()]);
 
     $this->actingAs($this->support);
 
@@ -120,6 +123,7 @@ it('unsuspends a suspended user with audit log', function (): void {
         ->callAction('unsuspend');
 
     expect($this->target->fresh()->deactivated_at)->toBeNull();
+    expect($this->target->fresh()->deactivated_until)->toBeNull();
 
     $log = AuditLog::query()->where('action', 'user.unsuspended')->first();
     expect($log)->not->toBeNull();
@@ -143,6 +147,8 @@ it('force-logs-out without changing deactivated_at status', function (): void {
 
     expect($this->target->tokens()->count())->toBe(0);
     expect($this->target->fresh()->deactivated_at)->toBeNull(); // still active
+    expect($this->target->fresh()->session_generation)->toBe(1);
+    expect(auth()->check())->toBeTrue();
 
     $log = AuditLog::query()->where('action', 'user.force_logout')->first();
     expect($log)->not->toBeNull();
@@ -205,7 +211,7 @@ it('produces a GDPR JSON export and audit-logs record counts', function (): void
 
 // ── RTBF (QA-AD-USER-007) ─────────────────────────────────────────
 
-it('initiates RTBF cascade for super-admin: soft-deletes + dispatches purge job', function (): void {
+it('starts RTBF for super-admin: deletes now and leaves anonymising to the end of the recovery window', function (): void {
     Queue::fake();
 
     $this->target->createToken('phone');
@@ -220,14 +226,13 @@ it('initiates RTBF cascade for super-admin: soft-deletes + dispatches purge job'
     expect($fresh->deleted_at)->not->toBeNull();
     expect($this->target->tokens()->count())->toBe(0);
 
-    Queue::assertPushed(PurgeUserCascadeJob::class, function (PurgeUserCascadeJob $job) {
-        return $job->userId === $this->target->id;
-    });
+    // The user can still restore within 30 days, so nothing is anonymised yet.
+    Queue::assertNotPushed(PurgeUserCascadeJob::class);
+    expect($fresh->anonymized_at)->toBeNull();
 
     $log = AuditLog::query()->where('action', 'user.rtbf_initiated')->first();
     expect($log)->not->toBeNull();
     expect($log->metadata['reason'])->toContain('SMS code');
-    expect($log->metadata['cascade_job'])->toBe('PurgeUserCascadeJob');
 });
 
 it('hides RTBF action for non-super-admin', function (): void {

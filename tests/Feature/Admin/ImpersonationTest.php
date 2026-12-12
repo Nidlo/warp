@@ -17,178 +17,128 @@ beforeEach(function (): void {
 
     $this->admin = User::factory()->create();
     $this->admin->assignRole('super-admin');
-    // EnforceTwoFactor would otherwise bounce super-admin to /admin/profile/2fa
-    // before our route is reached.
     $svc = app(TwoFactorService::class);
     $svc->enable($this->admin, $svc->generateSecret(), $svc->generateRecoveryCodes());
 
     $this->target = User::factory()->client()->create();
 });
 
-it('lets a super-admin start impersonation, switches the auth, and audit-logs started', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}")
+function startImpersonation(object $test): string
+{
+    $location = $test->actingAs($test->admin, 'admin')
+        ->post("/admin/impersonate/{$test->target->id}")
         ->assertStatus(302)
-        ->assertRedirect(config('app.frontend_url'));
+        ->headers->get('Location');
 
-    // After redirect we're acting as the target.
-    expect(auth()->id())->toBe($this->target->id);
-    expect(auth()->user()->isImpersonated())->toBeTrue();
+    expect($location)->toContain('/impersonation/enter/');
 
-    $log = AuditLog::query()->where('action', 'admin.impersonation_started')->first();
-    expect($log)->not->toBeNull();
-    expect($log->actor_id)->toBe($this->admin->id);
-    expect($log->subject_id)->toBe($this->target->id);
-    expect($log->metadata['target_email'])->toBe($this->target->email);
+    return (string) $location;
+}
+
+it('issues a single-use link and audit-logs the start without touching the admin session', function (): void {
+    startImpersonation($this);
+
+    expect(auth('admin')->id())->toBe($this->admin->id)
+        ->and(auth('web')->check())->toBeFalse();
+
+    $log = AuditLog::query()->where('action', 'admin.impersonation_started')->sole();
+    expect($log->actor_id)->toBe($this->admin->id)
+        ->and($log->subject_id)->toBe($this->target->id);
+});
+
+it('signs the app session in as the user when the link is opened', function (): void {
+    $link = startImpersonation($this);
+    auth('admin')->logout();
+
+    $this->get($link)->assertRedirect(config('app.frontend_url'));
+
+    expect(auth('web')->id())->toBe($this->target->id)
+        ->and(auth('web')->user()->isImpersonated())->toBeTrue()
+        ->and(session('impersonation_admin_email'))->toBe($this->admin->email);
+});
+
+it('refuses a link that was already used', function (): void {
+    $link = startImpersonation($this);
+    $this->get($link)->assertRedirect();
+    auth('web')->logout();
+
+    $this->get($link)->assertStatus(403);
+    expect(auth('web')->check())->toBeFalse();
+});
+
+it('refuses a link that has expired', function (): void {
+    $link = startImpersonation($this);
+
+    $this->travel(3)->minutes();
+
+    $this->get($link)->assertStatus(403);
 });
 
 it('blocks a non-super-admin (support) from starting impersonation with 403', function (): void {
     $support = User::factory()->create();
     $support->assignRole('support');
 
-    $this->actingAs($support)
+    $this->actingAs($support, 'admin')
         ->post("/admin/impersonate/{$this->target->id}")
         ->assertStatus(403);
 
     expect(AuditLog::query()->where('action', 'admin.impersonation_started')->exists())->toBeFalse();
 });
 
-it('blocks impersonating self with 422', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->admin->id}")
+it('blocks impersonating self, another admin or a suspended user with 422', function (string $who): void {
+    $subject = match ($who) {
+        'self' => $this->admin,
+        'admin' => tap(User::factory()->create(), fn (User $u) => $u->assignRole('finance')),
+        'suspended' => User::factory()->client()->create(['deactivated_at' => now()]),
+    };
+
+    $this->actingAs($this->admin, 'admin')
+        ->post("/admin/impersonate/{$subject->id}")
         ->assertStatus(422);
+})->with(['self', 'admin', 'suspended']);
 
-    expect(auth()->user()->isImpersonated())->toBeFalse();
-});
-
-it('blocks impersonating another admin (canBeImpersonated=false) with 422', function (): void {
-    $otherAdmin = User::factory()->create();
-    $otherAdmin->assignRole('finance');
-
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$otherAdmin->id}")
-        ->assertStatus(422);
-});
-
-it('blocks impersonating a deactivated user with 422', function (): void {
-    $suspended = User::factory()->client()->create(['deactivated_at' => now()]);
-
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$suspended->id}")
-        ->assertStatus(422);
-});
-
-it('returns to the original admin on stop and audit-logs stopped with elapsed minutes', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}")
-        ->assertStatus(302);
-
-    expect(auth()->id())->toBe($this->target->id);
-
-    // Walk the clock forward 7 minutes so elapsed_minutes is non-zero.
+it('stops only the app session and audit-logs the admin as actor with elapsed minutes', function (): void {
+    $link = startImpersonation($this);
+    $this->get($link);
     session(['impersonation_started_at' => now()->subMinutes(7)->getTimestamp()]);
 
-    $this->post('/admin/impersonate-stop')
-        ->assertStatus(302)
-        ->assertRedirect('/admin');
+    $this->post('/impersonation/stop')->assertRedirect(url('/admin/users/'.$this->target->id));
 
-    expect(auth()->id())->toBe($this->admin->id);
-    expect(auth()->user()->isImpersonated())->toBeFalse();
+    expect(auth('web')->check())->toBeFalse();
 
-    $stopLog = AuditLog::query()->where('action', 'admin.impersonation_stopped')->first();
-    expect($stopLog)->not->toBeNull();
-    expect($stopLog->actor_id)->toBe($this->admin->id);
-    expect($stopLog->metadata['target_id'])->toBe($this->target->id);
-    expect($stopLog->metadata['elapsed_minutes'])->toBe(7);
+    $stopLog = AuditLog::query()->where('action', 'admin.impersonation_stopped')->sole();
+    expect($stopLog->actor_id)->toBe($this->admin->id)
+        ->and($stopLog->metadata['target_id'])->toBe($this->target->id)
+        ->and($stopLog->metadata['elapsed_minutes'])->toBe(7);
 });
 
 it('is a no-op stop when no impersonation is active', function (): void {
-    $this->actingAs($this->admin)
-        ->post('/admin/impersonate-stop')
-        ->assertStatus(302)
-        ->assertRedirect('/admin');
+    $this->actingAs($this->target, 'web')
+        ->post('/impersonation/stop')
+        ->assertRedirect(config('app.frontend_url'));
 
+    expect(auth('web')->id())->toBe($this->target->id);
     expect(AuditLog::query()->where('action', 'admin.impersonation_stopped')->exists())->toBeFalse();
 });
 
-it('syncs the session password_hash to the impersonated user (prevents AuthenticateSession 419 on next request)', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}");
+it('exposes isImpersonated and impersonatorEmail on me during impersonation', function (): void {
+    $link = startImpersonation($this);
+    $this->get($link);
 
-    // After impersonate, the session's password_hash_<guard> key must
-    // match the IMPERSONATED user's getAuthPassword() - otherwise
-    // Filament's AuthenticateSession middleware logs the user out on
-    // the next request and the operator sees the 419 page-expired error.
-    $sessionHash = session('password_hash_'.config('auth.defaults.guard'));
-    expect($sessionHash)->not->toBeNull();
-    expect($sessionHash)->toBe($this->target->fresh()->getAuthPassword());
-});
+    $payload = $this->postJson('/graphql', [
+        'query' => 'query { me { id isImpersonated impersonatorEmail } }',
+    ])->json('data.me');
 
-it('restores the admin password_hash to the session on stop', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}");
-
-    $this->post('/admin/impersonate-stop');
-
-    $sessionHash = session('password_hash_'.config('auth.defaults.guard'));
-    expect($sessionHash)->toBe($this->admin->fresh()->getAuthPassword());
-});
-
-it('stashes the admin email in the session at start so the FE banner can show it', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}");
-
-    expect(session('impersonation_admin_email'))->toBe($this->admin->email);
-});
-
-it('exposes isImpersonated=true and impersonatorEmail on the me GraphQL query during impersonation', function (): void {
-    $this->actingAs($this->admin)
-        ->post("/admin/impersonate/{$this->target->id}");
-
-    // Now logged in as $this->target. The session is the same, so the
-    // PWA's `me` query against /graphql returns the impersonated user
-    // with the new boolean + admin email surfaced for the banner.
-    $response = $this->postJson('/graphql', [
-        'query' => 'query { me { id email isImpersonated impersonatorEmail } }',
-    ]);
-
-    $response->assertSuccessful();
-    $payload = $response->json('data.me');
-    expect($payload['id'])->toBe($this->target->id);
-    expect($payload['isImpersonated'])->toBeTrue();
-    expect($payload['impersonatorEmail'])->toBe($this->admin->email);
+    expect($payload['id'])->toBe($this->target->id)
+        ->and($payload['isImpersonated'])->toBeTrue()
+        ->and($payload['impersonatorEmail'])->toBe($this->admin->email);
 });
 
 it('returns isImpersonated=false and null impersonatorEmail when not impersonating', function (): void {
-    $response = $this->actingAs($this->admin)->postJson('/graphql', [
+    $payload = $this->actingAs($this->target, 'web')->postJson('/graphql', [
         'query' => 'query { me { id isImpersonated impersonatorEmail } }',
-    ]);
+    ])->json('data.me');
 
-    $response->assertSuccessful();
-    $payload = $response->json('data.me');
-    expect($payload['isImpersonated'])->toBeFalse();
-    expect($payload['impersonatorEmail'])->toBeNull();
-});
-
-it('the redirect-impersonated-from-admin middleware reroutes when isImpersonated', function (): void {
-    // Direct middleware unit-style assertion - the integration path
-    // (actingAs → POST impersonate → GET /admin) loses session state
-    // between requests in the test runtime, so we exercise the
-    // middleware itself with a hand-built impersonating User stub.
-    $stub = new class extends User
-    {
-        public function isImpersonated(): bool
-        {
-            return true;
-        }
-    };
-
-    $request = \Illuminate\Http\Request::create('/admin');
-    $request->setUserResolver(fn () => $stub);
-
-    $response = (new \App\Http\Middleware\RedirectImpersonatedFromAdmin)
-        ->handle($request, fn () => response('should-not-get-here', 200));
-
-    expect($response->getStatusCode())->toBe(302);
-    expect($response->headers->get('Location'))->toBe('/admin/impersonate-stop');
+    expect($payload['isImpersonated'])->toBeFalse()
+        ->and($payload['impersonatorEmail'])->toBeNull();
 });

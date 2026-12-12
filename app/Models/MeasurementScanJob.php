@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\ScanJobErrorCategory;
 use App\Enums\ScanJobStatus;
+use App\Services\Measurement\MeasurementPhotoStorage;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $side_image_path
  * @property int|null $height_cm
  * @property array<string, mixed>|null $result_data
+ * @property string|null $ai_photo_consent_id
  * @property ScanJobErrorCategory|null $error_category
  * @property string|null $error_message
  * @property \Illuminate\Support\Carbon|null $started_at
@@ -54,6 +56,7 @@ class MeasurementScanJob extends Model
         'height_cm',
         'reference_object_cm',
         'use_estimated_height',
+        'ai_photo_consent_id',
         'result_data',
         'error_category',
         'error_message',
@@ -148,5 +151,23 @@ class MeasurementScanJob extends Model
         if ($this->side_image_path !== null) {
             $disk->delete($this->side_image_path);
         }
+    }
+
+    /**
+     * Delete the job with its uploads and, when no saved measurement adopted
+     * it, the body photo the scan stored before the user decided to save.
+     */
+    public function purge(MeasurementPhotoStorage $photos): void
+    {
+        $this->deleteImages();
+
+        $publicId = $this->result_data['photoPublicId'] ?? null;
+        if (is_string($publicId) && $publicId !== ''
+            && ! Measurement::query()->where('photo_public_id', $publicId)->exists()) {
+            $disk = $this->result_data['photoDisk'] ?? null;
+            $photos->delete($publicId, is_string($disk) ? $disk : null);
+        }
+
+        $this->delete();
     }
 }

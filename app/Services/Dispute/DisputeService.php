@@ -91,7 +91,11 @@ class DisputeService
 
         $cascadeResult = null;
 
-        DB::transaction(function () use ($dispute, $resolution, $amount, $notes, &$cascadeResult): void {
+        if ($resolution === DisputeResolution::PartialRefund && ($amount === null || $amount <= 0)) {
+            throw new RuntimeException('A partial refund needs an amount.');
+        }
+
+        DB::transaction(function () use ($dispute, $resolution, $amount, $notes): void {
             $dispute->update([
                 'status' => DisputeStatus::Resolved,
                 'resolution' => $resolution,
@@ -99,15 +103,18 @@ class DisputeService
                 'resolution_notes' => $notes,
                 'resolved_at' => now(),
             ]);
-
-            // Refund + designer-wallet clawback when resolution warrants it.
-            if ($resolution->triggersRefund()) {
-                $cascadeResult = $this->refundClawback->execute(
-                    $dispute->order,
-                    'Dispute '.$dispute->id.' resolved: '.$resolution->value,
-                );
-            }
         });
+
+        // Refund and designer clawback run after the resolution commits, as
+        // they call the gateway. A partial refund returns only the chosen
+        // amount; a full refund returns everything paid.
+        if ($resolution->triggersRefund()) {
+            $cascadeResult = $this->refundClawback->execute(
+                $dispute->order,
+                'Dispute '.$dispute->id.' resolved: '.$resolution->value,
+                $resolution === DisputeResolution::PartialRefund ? $amount : null,
+            );
+        }
 
         $this->logAsActor($actor, 'dispute.resolved', $dispute, [
             'resolution' => $resolution->value,

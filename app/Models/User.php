@@ -26,6 +26,14 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 {
     use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Impersonate, Notifiable, SoftDeletes;
 
+    /**
+     * Roles and permissions are defined on the `web` guard. Pinning it keeps
+     * permission checks working when a request authenticates on the admin
+     * panel's `admin` guard, which would otherwise look for admin-guard
+     * permissions that do not exist.
+     */
+    protected string $guard_name = 'web';
+
     protected $fillable = [
         'phone',
         'email',
@@ -98,6 +106,8 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'deactivated_until' => 'datetime',
+            'session_generation' => 'integer',
+            'anonymized_at' => 'datetime',
             'warning_count' => 'integer',
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
@@ -174,7 +184,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
      */
     public function canBeImpersonated(): bool
     {
-        if ($this->deactivated_at !== null) {
+        if ($this->isSuspended()) {
             return false;
         }
 
@@ -225,6 +235,16 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $this->hasMany(Measurement::class);
     }
 
+    public function scanJobs(): HasMany
+    {
+        return $this->hasMany(MeasurementScanJob::class);
+    }
+
+    public function aiPhotoConsents(): HasMany
+    {
+        return $this->hasMany(AiPhotoConsent::class);
+    }
+
     public function defaultMeasurement(): HasOne
     {
         return $this->hasOne(Measurement::class)->where('is_default', true);
@@ -267,12 +287,25 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 
     // ── Helpers ────────────────────────────────────────────────
 
+    /**
+     * A suspension with an end date stops applying once that date passes,
+     * even before the hourly users:lift-expired-suspensions sweep clears it.
+     */
+    public function isSuspended(): bool
+    {
+        if ($this->deactivated_at === null) {
+            return false;
+        }
+
+        return $this->deactivated_until === null || now()->lt($this->deactivated_until);
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
-        // Suspended admins (deactivated_at IS NOT NULL) lose panel access at
-        // the boundary, even if their roles still attach. Prevents a
-        // suspended super-admin from opening the panel during incident review.
-        if ($this->deactivated_at !== null) {
+        // Suspended admins lose panel access at the boundary, even if their
+        // roles still attach. Prevents a suspended super-admin from opening
+        // the panel during incident review.
+        if ($this->isSuspended()) {
             return false;
         }
 
@@ -356,6 +389,16 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         }
 
         return $now >= $start && $now < $end;
+    }
+
+    /**
+     * When the current quiet-hours window ends, for deferring delivery.
+     */
+    public function quietHoursEnd(): \Illuminate\Support\Carbon
+    {
+        $end = now()->setTimeFromTimeString((string) $this->quiet_hours_end);
+
+        return $end->lessThanOrEqualTo(now()) ? $end->addDay() : $end;
     }
 
     public function wantsChannel(NotificationType $type, string $channel): bool

@@ -16,7 +16,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
-        ['middleware' => ['auth:sanctum']],
+        // Start the app session for requests from the PWA (as GraphQL does)
+        // so channel auth sees the signed-in user from the session cookie.
+        ['middleware' => [\App\Http\Middleware\StatefulFrontendRequests::class, 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // Exclude GraphQL and broadcasting from CSRF verification.
@@ -27,6 +29,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'graphql/*',
             'broadcasting/auth',
         ]);
+
+        $middleware->prependToGroup('web', \App\Http\Middleware\UseAdminSessionCookie::class);
+        $middleware->redirectGuestsTo(fn (\Illuminate\Http\Request $request): string => $request->is('admin', 'admin/*')
+            ? '/admin/login'
+            : (string) config('app.frontend_url'));
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnsureSessionIsValid::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

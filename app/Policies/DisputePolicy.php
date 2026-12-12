@@ -25,7 +25,7 @@ class DisputePolicy
         return $actor->canAny(['dispute.view', 'user.view']);
     }
 
-    public function openDispute(User $actor, Dispute $dispute): bool
+    public function openDispute(User $actor): bool
     {
         return $actor->canAny(['dispute.view', 'user.view']);
     }

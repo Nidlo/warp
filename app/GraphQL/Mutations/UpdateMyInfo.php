@@ -24,7 +24,8 @@ final readonly class UpdateMyInfo
             'firstName' => 'first_name',
             'lastName' => 'last_name',
             'otherNames' => 'other_names',
-            'email' => 'email',
+            // Email is not set here: an unverified email could claim someone
+            // else's orders. It changes through the verified contact flow.
             'city' => 'city',
             'addressLine' => 'address_line',
             'region' => 'region',

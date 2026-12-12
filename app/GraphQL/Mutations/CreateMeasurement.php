@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\ScanJobStatus;
 use App\Models\Measurement;
+use App\Models\MeasurementScanJob;
 use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementService;
@@ -18,7 +20,7 @@ final readonly class CreateMeasurement
     ) {}
 
     /**
-     * @param  array{input: array{label: string, unit?: string, data: array, source?: string, landmarks?: array, photoUrl?: string, photoPublicId?: string, photoDisk?: string, pendingClientPhone?: string}}  $args
+     * @param  array{input: array{label: string, unit?: string, data: array, source?: string, landmarks?: array, scanJobId?: string, pendingClientPhone?: string}}  $args
      */
     public function __invoke(mixed $root, array $args): Measurement
     {
@@ -26,6 +28,17 @@ final readonly class CreateMeasurement
 
         /** @var User $user */
         $user = Auth::user();
+
+        $photo = $this->photoFromScan($user, $input['scanJobId'] ?? null);
+        // Only a real scan makes a measurement AI-sourced (and gives it an
+        // AI baseline); anything else is a manual entry.
+        $source = $input['source'] ?? 'manual';
+        if ($photo === null && $source === 'ai_photo') {
+            $source = 'manual';
+        }
+        if ($photo !== null) {
+            $source = 'ai_photo';
+        }
 
         $rawPhone = isset($input['pendingClientPhone'])
             ? trim((string) $input['pendingClientPhone'])
@@ -44,11 +57,11 @@ final readonly class CreateMeasurement
                 label: $input['label'],
                 unit: $input['unit'] ?? 'cm',
                 data: $input['data'],
-                source: $input['source'] ?? 'manual',
+                source: $source,
                 landmarks: $input['landmarks'] ?? null,
-                photoUrl: $input['photoUrl'] ?? null,
-                photoPublicId: $input['photoPublicId'] ?? null,
-                photoDisk: $input['photoDisk'] ?? null,
+                photoUrl: $photo['url'] ?? null,
+                photoPublicId: $photo['public_id'] ?? null,
+                photoDisk: $photo['disk'] ?? null,
             );
         }
 
@@ -57,12 +70,55 @@ final readonly class CreateMeasurement
             label: $input['label'],
             unit: $input['unit'] ?? 'cm',
             data: $input['data'],
-            source: $input['source'] ?? 'manual',
+            source: $source,
             landmarks: $input['landmarks'] ?? null,
-            photoUrl: $input['photoUrl'] ?? null,
-            photoPublicId: $input['photoPublicId'] ?? null,
-            photoDisk: $input['photoDisk'] ?? null,
+            photoUrl: $photo['url'] ?? null,
+            photoPublicId: $photo['public_id'] ?? null,
+            photoDisk: $photo['disk'] ?? null,
         );
+    }
+
+    /**
+     * Where the scan's photo is stored, taken from the caller's own completed
+     * scan job. The client never supplies storage references: a forged
+     * reference would let it read or delete any stored file.
+     *
+     * @return array{url: ?string, public_id: ?string, disk: ?string}|null
+     */
+    private function photoFromScan(User $user, ?string $scanJobId): ?array
+    {
+        if ($scanJobId === null || $scanJobId === '') {
+            return null;
+        }
+
+        $job = MeasurementScanJob::query()
+            ->whereKey($scanJobId)
+            ->where('user_id', $user->id)
+            ->where('status', ScanJobStatus::Completed)
+            ->first();
+
+        if ($job === null) {
+            throw ValidationException::withMessages([
+                'scanJobId' => ['We could not find that scan. Please run the scan again.'],
+            ]);
+        }
+
+        $result = $job->result_data ?? [];
+        $publicId = $result['photoPublicId'] ?? null;
+
+        // One stored photo backs one measurement: deleting either copy would
+        // otherwise remove the photo from both.
+        if ($publicId !== null && Measurement::query()->where('photo_public_id', $publicId)->exists()) {
+            throw ValidationException::withMessages([
+                'scanJobId' => ['This scan has already been saved.'],
+            ]);
+        }
+
+        return [
+            'url' => $result['photoUrl'] ?? null,
+            'public_id' => $publicId,
+            'disk' => $result['photoDisk'] ?? null,
+        ];
     }
 
     /**

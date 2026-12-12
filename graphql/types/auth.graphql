@@ -4,8 +4,6 @@ type OtpResponse {
 }
 
 type AuthPayload {
-    "Bearer token for backward compatibility. Prefer cookie-based session auth."
-    token: String
     "The authenticated user. When `pendingRestore` is set the caller has NOT been signed in yet. The user record is included for the restore prompt but no session has been started."
     user: User!
     isNew: Boolean!

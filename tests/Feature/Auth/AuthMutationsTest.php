@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Country;
+use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
@@ -89,7 +90,6 @@ it('verifies OTP and returns auth payload with new user', function () {
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
                     user {
                         id
@@ -107,9 +107,10 @@ it('verifies OTP and returns auth payload with new user', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
-    expect($data['token'])->not()->toBeEmpty();
     expect($data['isNew'])->toBeTrue();
     expect($data['user']['phone'])->toBe('+233241234567');
+    expect(auth('web')->id())->toBe($data['user']['id']);
+    expect(User::find($data['user']['id'])->tokens()->count())->toBe(0);
 
     $this->assertDatabaseHas('users', ['phone' => '+233241234567']);
 });
@@ -142,7 +143,6 @@ it('verifies OTP for existing user returns isNew false', function () {
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
                 }
             }
@@ -181,7 +181,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Wrong attempt
     $wrong = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew }
+            verifyOtp(phone: $phone, code: $code) { isNew }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => '000000'],
     ]);
@@ -190,7 +190,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Correct attempt - same TTL window, no resend
     $right = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew user { id phone } }
+            verifyOtp(phone: $phone, code: $code) { isNew user { id phone } }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ]);
@@ -261,9 +261,9 @@ it('AuthService::loginSession works when Sanctum is the active guard', function 
         'is_verified' => true,
     ]);
 
-    $token = app(AuthService::class)->loginSession($user);
+    app(AuthService::class)->loginSession($user);
 
-    expect($token)->not()->toBeEmpty();
+    expect($user->tokens()->count())->toBe(0);
     expect(Auth::guard('web')->user()?->id)->toBe($user->id);
 });
 
@@ -295,8 +295,10 @@ it('lets a new user immediately call becomeDesigner after verifyOtp', function (
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ])->assertOk();
 
+    $code = DesignerInvitation::issue(null)['code'];
     $become = $this->postJson('/graphql', [
-        'query' => 'mutation { becomeDesigner { id isDesigner designerProfile { slug } } }',
+        'query' => 'mutation ($code: String) { becomeDesigner(inviteCode: $code) { id isDesigner designerProfile { slug } } }',
+        'variables' => ['code' => $code],
     ]);
     $become->assertOk();
     $become->assertJsonMissingPath('errors');
@@ -357,7 +359,6 @@ it('rejects wrong OTP code', function () {
         'query' => '
             mutation {
                 verifyOtp(phone: "+233241234567", code: "000000") {
-                    token
                     isNew
                 }
             }
@@ -368,16 +369,17 @@ it('rejects wrong OTP code', function () {
     expect($response->json('errors.0.message'))->toContain('Invalid code');
 });
 
-it('allows user to become a designer', function () {
+it('allows an invited user to become a designer', function () {
     $user = User::create([
         'phone' => '+233241234567',
         'is_verified' => true,
     ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'variables' => ['code' => DesignerInvitation::issue(null)['code']],
         'query' => '
-            mutation {
-                becomeDesigner {
+            mutation ($code: String) {
+                becomeDesigner(inviteCode: $code) {
                     id
                     isDesigner
                     designerProfile {
@@ -515,23 +517,16 @@ it('logs out and revokes all tokens', function () {
     expect($user->tokens()->count())->toBe(0);
 });
 
-it('signs out of all devices - revokes every token and deletes every session row', function () {
+it('signs out of all devices - revokes every token and every browser session', function () {
     $user = User::create([
         'phone' => '+233241234568',
         'is_verified' => true,
     ]);
 
-    // Simulate three logged-in devices: three Sanctum tokens + three session rows.
     $user->createToken('phone');
     $user->createToken('tablet');
     $user->createToken('laptop');
     expect($user->tokens()->count())->toBe(3);
-
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-phone', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-tablet', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-laptop', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -544,26 +539,20 @@ it('signs out of all devices - revokes every token and deletes every session row
     $response->assertOk();
     expect($response->json('data.signOutAllDevices'))->toBeTrue();
     expect($user->tokens()->count())->toBe(0);
-    expect(\DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+    expect($user->fresh()->session_generation)->toBe(1);
 });
 
 it('signOutAllDevices does not affect other users sessions', function () {
     $alice = User::create(['phone' => '+233241000001', 'is_verified' => true]);
     $bob = User::create(['phone' => '+233241000002', 'is_verified' => true]);
 
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-alice', 'user_id' => $alice->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-bob', 'user_id' => $bob->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
-
     $response = $this->actingAs($alice, 'sanctum')->postJson('/graphql', [
         'query' => 'mutation { signOutAllDevices }',
     ]);
 
     $response->assertOk();
-    expect(\DB::table('sessions')->where('user_id', $alice->id)->count())->toBe(0);
-    // Bob's session is intact.
-    expect(\DB::table('sessions')->where('user_id', $bob->id)->count())->toBe(1);
+    expect($alice->fresh()->session_generation)->toBe(1);
+    expect($bob->fresh()->session_generation)->toBe(0);
 });
 
 // ─── T&C version capture (BE-NIDLO-AUTH-03 + AUTH-20) ────────────────────────

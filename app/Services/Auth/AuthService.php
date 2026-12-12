@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Models\DesignerInvitation;
 use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\User;
@@ -167,6 +168,86 @@ class AuthService
      *                                        on first signup. No-op for existing users. (BE-NIDLO-AUTH-21)
      * @return array{user: User, is_new: bool, claimed: array{orders: int, measurements: int}}
      */
+    /**
+     * Normalise a phone or email the way it is stored, so lookups, OTP
+     * delivery and the final write all use the same value.
+     */
+    public function normalizeContact(string $channel, string $value): string
+    {
+        return $channel === 'PHONE'
+            ? PhoneValidationService::normalize(trim($value))
+            : mb_strtolower(trim($value));
+    }
+
+    /**
+     * Refuse a phone or email that already belongs to someone else. An
+     * email another account only typed in (never verified) is not theirs
+     * yet, so it does not block the change.
+     */
+    public function assertContactAvailable(User $user, string $channel, string $value): void
+    {
+        $taken = User::query()
+            ->whereKeyNot($user->id)
+            ->when(
+                $channel === 'PHONE',
+                fn ($q) => $q->where('phone', $value),
+                fn ($q) => $q->whereRaw('LOWER(email) = ?', [$value])->whereNotNull('email_verified_at'),
+            )
+            ->exists();
+
+        if ($taken) {
+            throw ValidationException::withMessages([
+                'value' => [$channel === 'PHONE'
+                    ? 'That phone number is already linked to another account.'
+                    : 'That email is already linked to another account.'],
+            ]);
+        }
+    }
+
+    /**
+     * Store a phone or email the user has just proven they own (the caller
+     * verified the one-time code sent to it), then claim any orders and
+     * measurements parked against it.
+     */
+    public function applyVerifiedContact(User $user, string $channel, string $value): User
+    {
+        return DB::transaction(function () use ($user, $channel, $value): User {
+            $this->assertContactAvailable($user, $channel, $value);
+
+            if ($channel === 'PHONE') {
+                $user->forceFill(['phone' => $value, 'phone_verified_at' => now()])->save();
+            } else {
+                $this->releaseUnverifiedEmail($value);
+                $user->forceFill(['email' => $value, 'email_verified_at' => now()])->save();
+            }
+
+            $this->linkOrphansByPhone($user);
+
+            return $user->refresh();
+        });
+    }
+
+    /**
+     * The provider has just proven ownership of `$email`. Any account that
+     * holds the same address without having verified it loses it, so the
+     * real owner can sign up; the unverified claim may have been typed by
+     * someone else.
+     */
+    public function releaseUnverifiedEmail(string $email): void
+    {
+        $holder = User::query()
+            ->where('email', $email)
+            ->whereNull('email_verified_at')
+            ->first();
+
+        if ($holder === null) {
+            return;
+        }
+
+        $holder->forceFill(['email' => null])->save();
+        Log::warning('Released an unverified email claimed by another account', ['user_id' => $holder->id]);
+    }
+
     public function findOrCreateBySocialProvider(
         string $provider,
         string $providerId,
@@ -191,7 +272,12 @@ class AuthService
         }
 
         if ($email) {
-            $user = User::where('email', $email)->first();
+            // `$email` is provider-verified (SocialAuthService drops
+            // unverified ones). Link only to an account whose own email was
+            // verified too: an email typed into a profile without
+            // verification must not let a provider sign-in land in that
+            // account.
+            $user = User::where('email', $email)->whereNotNull('email_verified_at')->first();
 
             if ($user) {
                 $user->update([
@@ -216,18 +302,24 @@ class AuthService
             $this->guardAgainstSoftDeletedEmail($email);
         }
 
-        $user = DB::transaction(fn () => User::create([
-            'email' => $email,
-            'first_name' => $firstName,
-            'last_name' => $lastName,
-            $providerColumn => $providerId,
-            'email_verified_at' => $email ? now() : null,
-            'is_verified' => true,
-            'last_active_at' => now(),
-            'terms_accepted_at' => now(),
-            'terms_accepted_version' => config('legal.terms_version'),
-            'invitation_token' => $invitationToken,
-        ]));
+        $user = DB::transaction(function () use ($email, $firstName, $lastName, $providerColumn, $providerId, $invitationToken): User {
+            if ($email) {
+                $this->releaseUnverifiedEmail($email);
+            }
+
+            return User::create([
+                'email' => $email,
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+                $providerColumn => $providerId,
+                'email_verified_at' => $email ? now() : null,
+                'is_verified' => true,
+                'last_active_at' => now(),
+                'terms_accepted_at' => now(),
+                'terms_accepted_version' => config('legal.terms_version'),
+                'invitation_token' => $invitationToken,
+            ]);
+        });
 
         // A fresh social-login user has no phone yet, so claimByPhone is a
         // no-op. linkOrphansByPhone handles that gracefully and we keep
@@ -277,12 +369,41 @@ class AuthService
     /**
      * Make a user a designer by creating their designer profile (idempotent).
      */
-    public function becomeDesigner(User $user): User
+    /**
+     * Designer signup is invite-only: a new designer must present an unused,
+     * unexpired code. It is consumed in the same transaction that creates
+     * the profile, under a row lock, so one code makes exactly one designer.
+     */
+    public function becomeDesigner(User $user, ?string $inviteCode): User
     {
         if ($user->isDesigner()) {
             return $user;
         }
 
+        DB::transaction(function () use ($user, $inviteCode): void {
+            $invitation = $inviteCode === null || trim($inviteCode) === ''
+                ? null
+                : DesignerInvitation::query()
+                    ->where('code_hash', DesignerInvitation::hashCode($inviteCode))
+                    ->lockForUpdate()
+                    ->first();
+
+            if ($invitation === null || ! $invitation->isUsable()) {
+                throw ValidationException::withMessages([
+                    'inviteCode' => ['That invite code isn\'t valid or has already been used.'],
+                ]);
+            }
+
+            $invitation->update(['used_by' => $user->id, 'used_at' => now()]);
+
+            $this->createDesignerProfile($user);
+        });
+
+        return $user->refresh();
+    }
+
+    private function createDesignerProfile(User $user): void
+    {
         $user->designerProfile()->create([
             'is_accepting_orders' => true,
             'rating_avg' => 0,
@@ -300,8 +421,6 @@ class AuthService
         // unreachable at /designer/{slug}. No-op when already set.
         $profile->ensureSlug();
         $profile->recalculateCompleteness();
-
-        return $user->refresh();
     }
 
     /**
@@ -329,13 +448,17 @@ class AuthService
     }
 
     /**
-     * Start a Sanctum session for the user (cookie-based SPA auth).
-     * Also issues a token for backward compatibility during transition.
-     *
-     * @return string|null The plaintext token (null if session-only).
+     * Start a Sanctum SPA session for the user. The httpOnly session cookie
+     * is the only credential the PWA holds; no bearer token is minted.
      */
-    public function loginSession(User $user): ?string
+    public function loginSession(User $user): void
     {
+        if ($user->isSuspended()) {
+            throw ValidationException::withMessages([
+                'account' => ['Your account is suspended. Contact support if you think this is a mistake.'],
+            ]);
+        }
+
         // Use the `web` guard explicitly. The bare `Auth::login` call goes
         // through the AuthManager's default guard, which Lighthouse's
         // AttemptAuthentication middleware swaps to `sanctum` for the
@@ -345,20 +468,6 @@ class AuthService
         // as "Internal server error" on verifyOtp / socialLogin.
         Auth::guard('web')->login($user);
         Session::regenerate();
-
-        // Also issue a token for backward compatibility with clients
-        // still using Bearer auth during the transition period.
-        return $user->createToken('session')->plainTextToken;
-    }
-
-    /**
-     * Issue a Sanctum token for the user.
-     *
-     * @deprecated Use loginSession() for SPA auth. Kept for backward compat.
-     */
-    public function issueToken(User $user, string $deviceName = 'default'): string
-    {
-        return $user->createToken($deviceName)->plainTextToken;
     }
 
     /**
@@ -374,35 +483,30 @@ class AuthService
     }
 
     /**
-     * Sign the user out of every device. Revokes all Sanctum personal access
-     * tokens AND deletes every session row owned by the user, so cookie-based
-     * SPA sessions on other devices invalidate at their next request.
-     *
-     * Returns the number of sessions deleted (excludes the current one, which
-     * is also wiped; the count is purely informational).
+     * Revoke every credential the user holds: Sanctum tokens are deleted and
+     * the session generation moves on, so EnsureSessionIsValid signs out each
+     * browser session at its next request, whatever the session driver.
      */
-    public function signOutAllDevices(User $user): int
+    public function revokeAllSessions(User $user): void
     {
         $user->tokens()->delete();
-
-        // The `database` session driver stores rows keyed by `user_id`.
-        // Deleting them invalidates every browser session this user holds,
-        // including the current one, which then re-asserts via
-        // `EnsureFrontendRequestsAreStateful` and gets bounced to /auth/phone
-        // on the next request.
-        $sessionsDeleted = DB::table('sessions')
-            ->where('user_id', $user->id)
-            ->delete();
-
-        Session::invalidate();
-        Session::regenerateToken();
-
-        return $sessionsDeleted;
+        $user->increment('session_generation');
     }
 
     /**
-     * Soft-delete the given user. Revokes every Sanctum token, wipes every
-     * session row owned by the user, and stamps `deleted_at`. The daily
+     * Sign the user out of every device, the current one included.
+     */
+    public function signOutAllDevices(User $user): void
+    {
+        $this->revokeAllSessions($user);
+
+        Session::invalidate();
+        Session::regenerateToken();
+    }
+
+    /**
+     * Soft-delete the given user. Revokes every token and session the user
+     * holds, and stamps `deleted_at`. The daily
      * `users:purge-soft-deleted` cron force-deletes the row (and runs the
      * cascade job) once it has been trashed for longer than
      * `RECOVERY_WINDOW_DAYS`. Until then the user can restore via the
@@ -411,11 +515,7 @@ class AuthService
     public function softDeleteUser(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            $user->tokens()->delete();
-
-            DB::table('sessions')
-                ->where('user_id', $user->id)
-                ->delete();
+            $this->revokeAllSessions($user);
 
             $user->delete();
         });
@@ -430,25 +530,22 @@ class AuthService
     }
 
     /**
-     * Force-delete the given user immediately. Dispatches the cascade job
-     * first so the same Fitscan + media cleanup the daily cron does still
-     * fires, then hard-deletes the row. Used by `deleteMyAccount(immediate: true)`
-     * when the caller opts out of the recovery window.
+     * Delete the account now, without a recovery window: it is signed out
+     * everywhere, soft-deleted and anonymised straight away. Used by
+     * `deleteMyAccount(immediate: true)`.
      */
     public function forceDeleteUser(User $user): void
     {
         $userId = $user->id;
 
-        $user->tokens()->delete();
-        DB::table('sessions')->where('user_id', $userId)->delete();
-
-        \App\Jobs\PurgeUserCascadeJob::dispatch($userId);
-        $user->forceDelete();
+        $this->revokeAllSessions($user);
+        $user->delete();
+        \App\Jobs\PurgeUserCascadeJob::dispatchSync($userId);
 
         Session::invalidate();
         Session::regenerateToken();
 
-        Log::info('User force-deleted (immediate, no recovery window)', [
+        Log::info('User deleted immediately (anonymised, no recovery window)', [
             'user_id' => $userId,
         ]);
     }
@@ -474,7 +571,7 @@ class AuthService
         }
 
         $window = self::RECOVERY_WINDOW_DAYS;
-        if ($user->deleted_at?->lt(now()->subDays($window))) {
+        if ($user->anonymized_at !== null || $user->deleted_at?->lt(now()->subDays($window))) {
             throw ValidationException::withMessages([
                 'account' => "The {$window}-day recovery window has closed. Please sign up for a fresh account.",
             ]);
@@ -498,7 +595,9 @@ class AuthService
      */
     public function linkOrdersByPhone(User $user): int
     {
-        if (! $user->phone) {
+        // Only a verified phone proves the orders are this person's: an
+        // unverified number could have been typed in to claim someone else's.
+        if (! $user->phone || $user->phone_verified_at === null) {
             return 0;
         }
 
@@ -526,7 +625,7 @@ class AuthService
      */
     public function linkOrdersByEmail(User $user): int
     {
-        if (! $user->email) {
+        if (! $user->email || $user->email_verified_at === null) {
             return 0;
         }
 

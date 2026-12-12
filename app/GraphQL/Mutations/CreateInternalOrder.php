@@ -63,6 +63,14 @@ final readonly class CreateInternalOrder
         $clientId = null;
 
         if (! empty($input['clientId'])) {
+            // Linking by id is only for the designer's existing clients:
+            // user ids are visible elsewhere (e.g. on reviews), so an
+            // unrestricted lookup would hand out anyone's contact details.
+            if (! Order::designerHasClient($user->id, (string) $input['clientId'])) {
+                throw ValidationException::withMessages([
+                    'clientId' => ['Pick a client from your client list, or enter their phone or email.'],
+                ]);
+            }
             $existingUser = User::find($input['clientId']);
             if ($existingUser) {
                 $clientId = $existingUser->id;
@@ -92,8 +100,10 @@ final readonly class CreateInternalOrder
 
             $existingUser = User::where('phone', $clientPhone)->first();
             if ($existingUser) {
+                // Link the account, but keep only the contact details the
+                // designer typed: matching a phone must not reveal the
+                // account's email.
                 $clientId = $existingUser->id;
-                $clientEmail = $clientEmail ?? $existingUser->email;
             }
         }
 
@@ -115,7 +125,6 @@ final readonly class CreateInternalOrder
                     $existingUser = User::whereRaw('LOWER(email) = ?', [$clientEmail])->first();
                     if ($existingUser) {
                         $clientId = $existingUser->id;
-                        $clientPhone = $clientPhone ?? $existingUser->phone;
                     }
                 }
             }

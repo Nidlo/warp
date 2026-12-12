@@ -37,6 +37,11 @@ class PaymentGatewayManager
         return $this->gateways[$this->primary->value];
     }
 
+    public function primaryProvider(): PaymentProvider
+    {
+        return $this->primary;
+    }
+
     /**
      * Get the fallback gateway.
      */

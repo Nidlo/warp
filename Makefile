@@ -30,6 +30,9 @@ APP_ENV      ?= $(shell grep -E '^APP_ENV=' .env 2>/dev/null | cut -d= -f2 | tr 
 # Both checkouts owned by the `deploy` user (NOT www-data).
 APP_DIR      := /var/www/nidlo/warp-$(APP_ENV)
 APP_USER     := deploy
+# Pre-migration database dumps live outside the checkout so `git reset --hard`
+# and the web server never touch them. Retention is managed on the server.
+BACKUP_DIR   ?= $(HOME)/backups/warp-$(APP_ENV)
 
 # =============================================================================
 # SETUP - First-Time Local Installation
@@ -194,7 +197,7 @@ optimize: cache ## Optimize for production (cache all)
 # SERVER DEPLOYMENT - Self-contained (no root monorepo needed)
 # =============================================================================
 
-.PHONY: deploy recache deploy-setup deploy-staging deploy-production server-status server-logs
+.PHONY: deploy recache db-backup deploy-setup deploy-staging deploy-production server-status server-logs
 
 deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebuild + FPM reload + health gate + reverb restart)
 	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi
@@ -205,6 +208,8 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	php artisan down --retry=15 --render="errors::503" || true
 	# 2. Pull the same branch this checkout is on (staging or production).
 	#    `reset --hard` matches origin exactly - same idempotent pattern fitscan uses.
+	# Remember the running commit so a failed health gate can say how to roll back.
+	git rev-parse HEAD > storage/app/deploy-previous-sha
 	git fetch origin
 	git reset --hard origin/$$(git rev-parse --abbrev-ref HEAD)
 	composer install --no-interaction --prefer-dist --optimize-autoloader --no-dev
@@ -222,6 +227,8 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	#    real error, while maintenance mode is still on, instead of
 	#    silently leaving a half-cached wedged app for the health gate to
 	#    catch with a generic "investigate the log".
+	#    A dump taken right before migrating is the only way back from a bad migration.
+	$(MAKE) db-backup
 	php artisan migrate --force
 	php artisan optimize:clear
 	php artisan config:cache \
@@ -241,10 +248,13 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	# sleep 2 gives php-fpm reload a moment to finish before we probe.
 	@sleep 2; \
 	HOST=$$(grep -m1 '^APP_URL=' .env | cut -d= -f2- | tr -d "'" | tr -d '"' | sed 's|https*://||' | cut -d/ -f1); \
-	if ! curl -sf -o /dev/null -H "Host: $$HOST" http://127.0.0.1/up; then \
-		echo "\n  Health check FAILED. Staying in maintenance mode."; \
+	if ! curl -sf -o /dev/null -H "Host: $$HOST" http://127.0.0.1/up \
+		|| ! curl -sf -o /dev/null -H "Host: $$HOST" http://127.0.0.1/admin/health; then \
+		echo "\n  Health check FAILED (app or database). Staying in maintenance mode."; \
 		echo "  Investigate: tail storage/logs/laravel.log"; \
 		echo "  Once fixed:  sudo -u $(APP_USER) php artisan up"; \
+		echo "  Previous commit: $$(cat storage/app/deploy-previous-sha)"; \
+		echo "  Pre-migration dump: $$(ls -1t $(BACKUP_DIR)/*.dump 2>/dev/null | head -1)"; \
 		exit 1; \
 	fi
 	# 6. Queue + Reverb. queue:restart is a signal flag in Redis - workers
@@ -256,6 +266,18 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 	# 7. Maintenance mode OFF, traffic resumes against verified code.
 	php artisan up
 	@echo "\n  $(APP_ENV) deploy complete!\n  Verify: sudo supervisorctl status\n"
+
+db-backup: ## Dump the app database (pg_dump custom format) into BACKUP_DIR
+	@mkdir -p $(BACKUP_DIR) && chmod 700 $(BACKUP_DIR)
+	@set -euo pipefail; \
+	env_val() { grep -m1 "^$$1=" .env | cut -d= -f2- | tr -d "'" | tr -d '"'; }; \
+	file="$(BACKUP_DIR)/$(APP_ENV)-$$(date +%Y%m%d-%H%M%S)-$$(git rev-parse --short HEAD).dump"; \
+	PGPASSWORD="$$(env_val DB_PASSWORD)" pg_dump --format=custom --no-owner \
+		--host="$$(env_val DB_HOST)" --port="$$(env_val DB_PORT)" \
+		--username="$$(env_val DB_USERNAME)" --dbname="$$(env_val DB_DATABASE)" \
+		--file="$$file"; \
+	chmod 600 "$$file"; \
+	echo "  Database dumped to $$file"
 
 recache: ## Re-read .env into the runtime config cache safely (run after editing .env on the server)
 	@if [ -z "$(APP_ENV)" ]; then echo "APP_ENV not set (no .env?)"; exit 1; fi

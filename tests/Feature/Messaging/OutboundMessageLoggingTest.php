@@ -21,13 +21,13 @@ beforeEach(function (): void {
 it('logs a sent SMS with the body encrypted at rest', function (): void {
     Http::fake(['sms.arkesel.com/*' => Http::response(['status' => 'success', 'data' => [['id' => 'ark-123']]], 200)]);
 
-    $ok = app(SmsService::class)->send('+233241234567', 'Your Nidlo verification code is: 123456.', 'otp');
+    $ok = app(SmsService::class)->send('+233241234567', 'Your order 123456 is ready for pickup.', 'order_status');
 
     expect($ok)->toBeTrue();
 
     $row = OutboundMessage::query()->firstOrFail();
     expect($row->channel)->toBe(MessageChannel::Sms);
-    expect($row->category)->toBe('otp');
+    expect($row->category)->toBe('order_status');
     expect($row->status)->toBe(MessageStatus::Sent);
     expect($row->provider)->toBe('arkesel');
     expect($row->body)->toContain('123456');

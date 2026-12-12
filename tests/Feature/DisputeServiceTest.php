@@ -111,7 +111,7 @@ it('resolves with Refund and triggers refund + designer wallet clawback', functi
     $serviceMock->shouldReceive('initiateRefund')
         ->once()
         ->andReturnUsing(function (Payment $p): Payment {
-            $p->forceFill(['status' => PaymentStatus::Refunded->value])->save();
+            $p->forceFill(['status' => PaymentStatus::Refunded->value, 'metadata' => ['refunded_amount_pesewas' => $p->refundableAmount()]])->save();
 
             return $p;
         });

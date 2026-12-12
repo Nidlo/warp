@@ -21,7 +21,7 @@ it('redirects an authenticated non-admin to login instead of a hard 403', functi
 
     $response->assertRedirect('/admin/login');
     // And the session was torn down so the next request starts clean.
-    expect(auth()->check())->toBeFalse();
+    expect(auth('admin')->check())->toBeFalse();
 });
 
 it('lets a super-admin through to the panel', function (): void {
@@ -67,5 +67,5 @@ it('breaks the loop: the denied user is logged out so the login redirect lands c
     $response = $this->actingAs($client)->followingRedirects()->get('/admin');
 
     $response->assertSuccessful();
-    expect(auth()->check())->toBeFalse();
+    expect(auth('admin')->check())->toBeFalse();
 });

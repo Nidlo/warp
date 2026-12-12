@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\LogoutOtherDevicesController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\Notifications\UnsubscribeController;
+use App\Http\Middleware\RestrictAdminIps;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -39,26 +40,29 @@ Route::get('/admin/health', [HealthController::class, 'deep'])
         VerifyCsrfToken::class,
     ]);
 
-// QA-AD-AUTH-007 - Revoke OTHER admin sessions + Sanctum tokens. Routed via
-// the standard web stack so the admin's session cookie + CSRF token are
-// available. The controller checks Auth::user() itself and redirects to
-// /admin/login when absent - avoids needing a `login` named-route binding
-// (Filament uses `filament.admin.auth.login` not `login`).
-Route::post('/admin/security/logout-other-devices', LogoutOtherDevicesController::class)
-    ->middleware(['web'])
-    ->name('admin.logout-other-devices');
+// Admin-only routes outside the Filament panel: admin guard and session,
+// same address allowlist as the panel.
+Route::middleware(['web', RestrictAdminIps::class, 'auth:admin'])->group(function () {
+    Route::post('/admin/security/logout-other-devices', LogoutOtherDevicesController::class)
+        ->name('admin.logout-other-devices');
 
-// QA-AD-USER-012 - Audit-logged user impersonation. Start is super-admin
-// only (controller-enforced); stop is reachable from the impersonated user
-// session itself, so it must be 'web' but not 'auth' (the impersonated
-// user IS authenticated; gating on canImpersonate would lock them out).
-Route::post('/admin/impersonate/{user}', [ImpersonationController::class, 'start'])
-    ->middleware(['web', 'auth'])
-    ->name('admin.impersonate.start');
+    Route::post('/admin/impersonate/{user}', [ImpersonationController::class, 'start'])
+        ->name('admin.impersonate.start');
 
-Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationController::class, 'stop'])
+    Route::get('/admin/verification-documents/{document}/file', \App\Http\Controllers\VerificationDocumentFileController::class)
+        ->middleware('signed')
+        ->name('admin.verification-documents.file');
+});
+
+// Impersonation runs in the app's session, never the admin's: the admin
+// opens a single-use signed link here, and Stop ends only this session.
+Route::get('/impersonation/enter/{token}', [ImpersonationController::class, 'enter'])
+    ->middleware(['web', 'signed'])
+    ->name('impersonation.enter');
+
+Route::match(['get', 'post'], '/impersonation/stop', [ImpersonationController::class, 'stop'])
     ->middleware(['web', 'auth'])
-    ->name('admin.impersonate.stop');
+    ->name('impersonation.stop');
 
 // QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe link
 // stamped into every transactional email's footer + List-Unsubscribe
@@ -69,3 +73,9 @@ Route::match(['get', 'post'], '/admin/impersonate-stop', [ImpersonationControlle
 Route::match(['get', 'post'], '/notifications/unsubscribe/{user}', UnsubscribeController::class)
     ->middleware(['web', 'signed'])
     ->name('notifications.unsubscribe');
+
+// Identity documents are private: a signed, short-lived URL, and the
+// controller allows only the owner or a verification reviewer.
+Route::get('/verification-documents/{document}/file', \App\Http\Controllers\VerificationDocumentFileController::class)
+    ->middleware(['web', 'auth', 'signed'])
+    ->name('verification-documents.file');

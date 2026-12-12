@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\MeasurementScanJob;
+use App\Services\Measurement\MeasurementPhotoStorage;
 use Illuminate\Console\Command;
 
 /**
@@ -22,7 +23,7 @@ class PurgeExpiredScanJobs extends Command
 
     protected $description = 'Delete expired AI body-scan job rows + their uploaded images.';
 
-    public function handle(): int
+    public function handle(MeasurementPhotoStorage $photos): int
     {
         $expired = MeasurementScanJob::query()
             ->where('expires_at', '<', now())
@@ -30,8 +31,7 @@ class PurgeExpiredScanJobs extends Command
 
         $purged = 0;
         foreach ($expired as $job) {
-            $job->deleteImages();
-            $job->delete();
+            $job->purge($photos);
             $purged++;
         }
 

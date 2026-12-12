@@ -39,6 +39,18 @@ Schedule::command('users:purge-soft-deleted --days=30')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/users-purge.log'));
 
+// Alert finance to payouts and refunds whose transfer outcome is still
+// unknown, so a missed gateway callback never leaves money in limbo.
+Schedule::command('payments:report-unsettled --hours=2')
+    ->hourly()
+    ->withoutOverlapping();
+
+// End timed suspensions (the automatic 24 h one after three warnings)
+// once deactivated_until passes, so the account record matches reality.
+Schedule::command('users:lift-expired-suspensions')
+    ->hourly()
+    ->withoutOverlapping();
+
 // Fitscan continuous-learning data tap. Weekly export of the AI-vs-
 // human measurement deltas to JSONL - the calibrator trainer (Phase 5,
 // not built yet) consumes these files. Runs Sunday 03:45 UTC, AFTER

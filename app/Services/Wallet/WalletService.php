@@ -128,7 +128,7 @@ class WalletService
      */
     public function verifyWallet(WalletAccount $wallet): WalletAccount
     {
-        return DB::transaction(function () use ($wallet): WalletAccount {
+        $wallet = DB::transaction(function () use ($wallet): WalletAccount {
             $wallet->update([
                 'is_verified' => true,
                 'verified_at' => now(),
@@ -145,13 +145,15 @@ class WalletService
                 $wallet->update(['is_primary' => true]);
             }
 
-            $wallet->refresh();
-
-            // Process any wallet_pending payouts now that designer has a verified account
-            $this->triggerPendingPayouts($wallet->user);
-
-            return $wallet;
+            return $wallet->refresh();
         });
+
+        // Pay out any wallet_pending payouts now the designer has a verified
+        // account. Done after the commit so no gateway transfer runs while
+        // the transaction holds its locks.
+        $this->triggerPendingPayouts($wallet->user);
+
+        return $wallet;
     }
 
     /**

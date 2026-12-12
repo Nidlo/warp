@@ -104,7 +104,8 @@ it('completes client onboarding with all fields', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.completeClientOnboarding');
-    expect($data['email'])->toBe('ama@example.com')
+    // Email is added through the verified contact flow, never here.
+    expect($data['email'])->toBeNull()
         ->and($data['city'])->toBe('Accra')
         ->and($data['isOnboarded'])->toBeTrue();
 
@@ -166,11 +167,7 @@ it('requires authentication', function () {
     expect($response->json('errors'))->not()->toBeEmpty();
 });
 
-it('persists an optional phone supplied during client onboarding (email-signup path)', function () {
-    // Email-OTP signup users land in onboarding with email set + phone
-    // null. The form now offers an optional phone input; supplied
-    // values go through PhoneValidationService so "0241234567" lands
-    // on users.phone as "+233241234567", same as a phone-OTP signup.
+it('ignores a phone supplied during onboarding: contacts are added only once verified', function () {
     $user = User::create([
         'email' => 'email-signup@example.com',
         'is_verified' => true,
@@ -179,10 +176,7 @@ it('persists an optional phone supplied during client onboarding (email-signup p
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
             mutation ($input: CompleteClientOnboardingInput!) {
-                completeClientOnboarding(input: $input) {
-                    id
-                    isOnboarded
-                }
+                completeClientOnboarding(input: $input) { id isOnboarded }
             }
         ',
         'variables' => [
@@ -196,34 +190,6 @@ it('persists an optional phone supplied during client onboarding (email-signup p
     ]);
 
     $response->assertOk()->assertJsonMissingPath('errors');
-    expect($user->fresh()->phone)->toBe('+233241234567');
-});
-
-it('rejects an invalid phone supplied during client onboarding', function () {
-    $user = User::create([
-        'email' => 'bad-phone@example.com',
-        'is_verified' => true,
-    ]);
-
-    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => '
-            mutation ($input: CompleteClientOnboardingInput!) {
-                completeClientOnboarding(input: $input) { id }
-            }
-        ',
-        'variables' => [
-            'input' => [
-                'firstName' => 'Ama',
-                'lastName' => 'Mensah',
-                'phone' => 'not-a-phone',
-                'termsAccepted' => true,
-            ],
-        ],
-    ]);
-
-    $response->assertOk();
-    expect($response->json('errors.0.message'))->toContain('valid phone');
-    // Onboarding row stays untouched on rejection - no half-completed
-    // user with name set but onboarded_at unflipped.
-    expect($user->fresh()->phone)->toBeNull();
+    expect($user->fresh()->phone)->toBeNull()
+        ->and($response->json('data.completeClientOnboarding.isOnboarded'))->toBeTrue();
 });

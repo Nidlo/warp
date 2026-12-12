@@ -18,7 +18,7 @@ final readonly class VerifyOtp
 
     /**
      * @param  array{phone: string, code: string, invitationToken?: ?string}  $args
-     * @return array{token: ?string, user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: ?array{deletedAt: \Illuminate\Support\Carbon, expiresAt: \Illuminate\Support\Carbon, daysRemaining: int}}
+     * @return array{user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: ?array{deletedAt: \Illuminate\Support\Carbon, expiresAt: \Illuminate\Support\Carbon, daysRemaining: int}}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -53,7 +53,6 @@ final readonly class VerifyOtp
             $daysRemaining = max(0, (int) floor(now()->diffInDays($expiresAt, false)));
 
             return [
-                'token' => null,
                 'user' => $user,
                 'isNew' => false,
                 'claimedOrdersCount' => 0,
@@ -66,10 +65,9 @@ final readonly class VerifyOtp
             ];
         }
 
-        $token = $this->authService->loginSession($user);
+        $this->authService->loginSession($user);
 
         return [
-            'token' => $token,
             'user' => $user,
             'isNew' => $authResult['is_new'],
             'claimedOrdersCount' => $authResult['claimed']['orders'],

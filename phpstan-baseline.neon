@@ -1,42 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$amount\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$balanceInt\.$#'
-			identifier: property.notFound
-			count: 3
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 4
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:deposit\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:forceWithdraw\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:withdraw\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Console/Commands/RefundUnclaimedPayments.php
-
-		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
 			count: 1
@@ -235,12 +199,6 @@ parameters:
 			path: app/Filament/Widgets/FraudSignalsWidget.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Measurement\:\:\$unit\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Mutations/ApplyMeasurementRescan.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$portfolio_images\.$#'
 			identifier: property.notFound
 			count: 1
@@ -275,12 +233,6 @@ parameters:
 			identifier: method.nonObject
 			count: 1
 			path: app/GraphQL/Mutations/UpdateOrder.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$created_at\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/ConversationMessages.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$avatar_url\.$#'
@@ -365,12 +317,6 @@ parameters:
 			identifier: property.notFound
 			count: 1
 			path: app/GraphQL/Queries/PaymentStatus.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/GraphQL/Types/ConversationUnreadCount.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Contracts\\Auth\\Authenticatable\:\:\$email\.$#'
@@ -505,18 +451,6 @@ parameters:
 			path: app/Services/Measurement/MeasurementService.php
 
 		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Services/Messaging/MessageService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Notification/NotificationService.php
-
-		-
 			message: '#^Cannot call method lt\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -539,18 +473,6 @@ parameters:
 			identifier: property.notFound
 			count: 1
 			path: app/Services/Order/OrderNotificationService.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:forceWithdraw\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Services/Order/OrderRefundClawbackService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Order/OrderService.php
 
 		-
 			message: '#^Cannot access property \$value on string\.$#'
@@ -609,7 +531,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:deposit\(\)\.$#'
 			identifier: method.notFound
-			count: 2
+			count: 1
 			path: app/Services/Payment/PayoutService.php
 
 		-

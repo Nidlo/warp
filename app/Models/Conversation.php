@@ -47,6 +47,9 @@ class Conversation extends Model
         return $this->belongsTo(User::class, 'client_id');
     }
 
+    /**
+     * @return HasMany<Message, $this>
+     */
     public function messages(): HasMany
     {
         // Plain relation - resolvers / services apply their own ordering.
@@ -59,7 +62,7 @@ class Conversation extends Model
 
     public function latestMessage(): HasOne
     {
-        return $this->hasOne(Message::class)->orderByDesc('created_at');
+        return $this->hasOne(Message::class)->where('is_hidden', false)->orderByDesc('created_at');
     }
 
     // ── Scopes ─────────────────────────────────────────────────

@@ -35,22 +35,23 @@ afterEach(function (): void {
     Redis::del("admin_otp:sms:{$this->admin->id}");
 });
 
-it('logs the admin in directly when zero second factors are configured', function (): void {
+it('sends an email code instead of logging in when no second factor is set up', function (): void {
+    // A password alone never opens the admin panel.
     Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
         ->set('data.password', 'password')
         ->call('authenticate')
-        ->assertHasNoErrors();
+        ->assertHasNoErrors()
+        ->assertSet('activeMethod', 'email');
 
-    expect(Auth::check())->toBeTrue();
-    expect(Auth::id())->toBe($this->admin->id);
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('prompts for TOTP when TOTP is enabled and the user logs in', function (): void {
     $svc = app(TwoFactorService::class);
     $secret = $svc->generateSecret();
     $svc->enable($this->admin, $secret, $svc->generateRecoveryCodes());
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -60,7 +61,7 @@ it('prompts for TOTP when TOTP is enabled and the user logs in', function (): vo
 
     expect($component->get('challengedUserId'))->toBe($this->admin->id);
     expect($component->get('activeMethod'))->toBe('totp');
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 
     $code = (new Google2FACore)->getCurrentOtp($secret);
     $component
@@ -68,7 +69,7 @@ it('prompts for TOTP when TOTP is enabled and the user logs in', function (): vo
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
+    expect(Auth::guard('admin')->check())->toBeTrue();
 });
 
 it('prompts for Email OTP when only Email is enabled and verifies it', function (): void {
@@ -80,7 +81,7 @@ it('prompts for Email OTP when only Email is enabled and verifies it', function 
         ->call('authenticate');
 
     expect($component->get('activeMethod'))->toBe('email');
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 
     // sendCode wrote a hash to redis - pull the user-side plaintext by
     // calling the service ourselves so we know what to type in.
@@ -93,8 +94,8 @@ it('prompts for Email OTP when only Email is enabled and verifies it', function 
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
-    expect(Auth::id())->toBe($this->admin->id);
+    expect(Auth::guard('admin')->check())->toBeTrue();
+    expect(Auth::guard('admin')->id())->toBe($this->admin->id);
 });
 
 it('prompts for SMS OTP when only SMS is enabled and verifies it', function (): void {
@@ -118,14 +119,14 @@ it('prompts for SMS OTP when only SMS is enabled and verifies it', function (): 
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
+    expect(Auth::guard('admin')->check())->toBeTrue();
 });
 
 it('switches from TOTP to Email when the admin clicks the fallback', function (): void {
     $svc = app(TwoFactorService::class);
     $svc->enable($this->admin, $svc->generateSecret(), $svc->generateRecoveryCodes());
     $this->admin->forceFill(['admin_email_otp_enabled' => true])->save();
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -149,14 +150,14 @@ it('switches from TOTP to Email when the admin clicks the fallback', function ()
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
+    expect(Auth::guard('admin')->check())->toBeTrue();
 });
 
 it('refuses switchMethod to a method the user has not enabled (no escalation)', function (): void {
     $svc = app(TwoFactorService::class);
     $svc->enable($this->admin, $svc->generateSecret(), $svc->generateRecoveryCodes());
     // Note: Email + SMS NOT enabled.
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -175,7 +176,7 @@ it('allows the recovery-code fallback when TOTP is enabled', function (): void {
     $secret = $svc->generateSecret();
     $codes = $svc->generateRecoveryCodes();
     $svc->enable($this->admin, $secret, $codes);
-    Auth::logout();
+    Auth::guard('admin')->logout();
 
     $component = Livewire\Livewire::test(TwoFactorAwareLogin::class)
         ->set('data.email', $this->admin->email)
@@ -190,7 +191,7 @@ it('allows the recovery-code fallback when TOTP is enabled', function (): void {
         ->call('authenticate')
         ->assertHasNoErrors();
 
-    expect(Auth::check())->toBeTrue();
+    expect(Auth::guard('admin')->check())->toBeTrue();
 });
 
 it('rejects an invalid email OTP without committing the login', function (): void {
@@ -206,7 +207,7 @@ it('rejects an invalid email OTP without committing the login', function (): voi
         ->call('authenticate')
         ->assertHasErrors(['data.verification_code']);
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });
 
 it('still rejects a wrong password before any second-factor branching', function (): void {
@@ -216,5 +217,5 @@ it('still rejects a wrong password before any second-factor branching', function
         ->call('authenticate')
         ->assertHasErrors(['data.email']);
 
-    expect(Auth::check())->toBeFalse();
+    expect(Auth::guard('admin')->check())->toBeFalse();
 });

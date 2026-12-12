@@ -28,60 +28,68 @@ class SocialAuthService
     }
 
     /**
-     * Verify Google token (access_token or id_token).
+     * Verify a Google token (id_token, or the access_token the PWA's
+     * implicit flow returns) and extract user data.
+     *
+     * Both kinds go through Google's tokeninfo endpoint, which reports the
+     * client the token was issued to. A token minted for any other app is
+     * refused: otherwise a site that obtained a user's Google token could
+     * sign in to Nidlo as that user. The email is returned only when Google
+     * says it is verified.
      *
      * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}
      */
     private function verifyGoogle(string $token): array
     {
+        $expectedClientId = config('services.google.client_id');
+        if (! is_string($expectedClientId) || $expectedClientId === '') {
+            Log::error('Google sign-in attempted without services.google.client_id configured');
+            throw new Error('Google sign-in is not available right now.');
+        }
+
         try {
-            // Determine token type: JWTs (id_tokens) contain dots, access_tokens don't
+            // id_tokens are JWTs (three dot-separated parts); access tokens are opaque.
             $isIdToken = substr_count($token, '.') === 2;
 
-            if ($isIdToken) {
-                $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
-                    'id_token' => $token,
-                ]);
-            } else {
-                // Access token - use userinfo endpoint
-                $response = Http::withToken($token)
-                    ->get('https://www.googleapis.com/oauth2/v3/userinfo');
-            }
+            $response = Http::get('https://oauth2.googleapis.com/tokeninfo', [
+                $isIdToken ? 'id_token' : 'access_token' => $token,
+            ]);
 
             if (! $response->successful()) {
                 throw new Error('Invalid Google token.');
             }
 
-            $data = $response->json();
+            $info = $response->json();
 
-            // Audience check only applies to id_tokens
-            if ($isIdToken) {
-                $expectedClientId = config('services.google.client_id');
-                if ($expectedClientId && ($data['aud'] ?? null) !== $expectedClientId) {
-                    throw new Error('Google token audience mismatch.');
-                }
+            $audience = $info['aud'] ?? $info['azp'] ?? null;
+            if ($audience !== $expectedClientId) {
+                throw new Error('Google token audience mismatch.');
             }
 
             // `sub` is the canonical Google user id - refuse to mint a Nidlo
             // account if it's missing rather than letting `null` propagate
-            // and become an empty `google_id`. (BE-NIDLO-AUTH-16)
-            if (! isset($data['sub']) || $data['sub'] === '') {
+            // and become an empty `google_id`.
+            if (! isset($info['sub']) || $info['sub'] === '') {
                 throw new Error('Invalid Google token payload.');
             }
 
-            // Google provides given_name/family_name; fall back to splitting name
-            $firstName = $data['given_name'] ?? null;
-            $lastName = $data['family_name'] ?? null;
+            // Access-token tokeninfo carries no names; fetch them best-effort.
+            $profile = $isIdToken ? $info : $this->googleProfile($token);
 
-            if ($firstName === null && isset($data['name'])) {
-                $parts = explode(' ', $data['name'], 2);
+            $firstName = $profile['given_name'] ?? null;
+            $lastName = $profile['family_name'] ?? null;
+
+            if ($firstName === null && isset($profile['name'])) {
+                $parts = explode(' ', (string) $profile['name'], 2);
                 $firstName = $parts[0];
                 $lastName = $parts[1] ?? null;
             }
 
             return [
-                'id' => (string) $data['sub'],
-                'email' => $data['email'] ?? null,
+                'id' => (string) $info['sub'],
+                'email' => $this->isVerifiedFlag($info['email_verified'] ?? null)
+                    ? ($info['email'] ?? null)
+                    : null,
                 'first_name' => $firstName,
                 'last_name' => $lastName,
             ];
@@ -94,12 +102,37 @@ class SocialAuthService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function googleProfile(string $accessToken): array
+    {
+        $response = Http::withToken($accessToken)
+            ->get('https://www.googleapis.com/oauth2/v3/userinfo');
+
+        return $response->successful() ? (array) $response->json() : [];
+    }
+
+    /**
+     * Providers send `email_verified` as a boolean or as the string "true".
+     */
+    private function isVerifiedFlag(mixed $flag): bool
+    {
+        return $flag === true || $flag === 'true';
+    }
+
+    /**
      * Verify Apple Sign-In JWT.
      *
      * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}
      */
     private function verifyApple(string $identityToken): array
     {
+        $expectedClientId = config('services.apple.client_id');
+        if (! is_string($expectedClientId) || $expectedClientId === '') {
+            Log::error('Apple sign-in attempted without services.apple.client_id configured');
+            throw new Error('Apple sign-in is not available right now.');
+        }
+
         try {
             $jwks = $this->getAppleJwks();
             $keys = JWK::parseKeySet($jwks, 'RS256');
@@ -115,14 +148,15 @@ class SocialAuthService
                 throw new Error('Invalid Apple token issuer.');
             }
 
-            $expectedClientId = config('services.apple.client_id');
-            if ($expectedClientId && ($payload['aud'] ?? null) !== $expectedClientId) {
+            if (($payload['aud'] ?? null) !== $expectedClientId) {
                 throw new Error('Apple token audience mismatch.');
             }
 
             return [
                 'id' => $payload['sub'],
-                'email' => $payload['email'] ?? null,
+                'email' => $this->isVerifiedFlag($payload['email_verified'] ?? null)
+                    ? ($payload['email'] ?? null)
+                    : null,
                 'first_name' => null, // Apple only sends name on first auth
                 'last_name' => null,
             ];
