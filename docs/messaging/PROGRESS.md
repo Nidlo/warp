@@ -30,11 +30,27 @@ Status: not started · in progress · done.
 
 ## Phase 2: contact channels and phone verification
 
-- **Status:** not started
+- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done; verifying a phone through Telegram, WhatsApp or a paid code comes with Phases 4 and 5.
+- **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`
+- **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`
 
 ## Phase 3: notification layer
 
-- **Status:** not started
+- **Status:** backend done; the preferences grid and its API come later with the settings screens.
+- **What changed:**
+  - Preferences are stored per category (orders, payments, messages, reminders, marketing) and channel; existing choices were carried over.
+  - Every opt-in and opt-out is kept in `notification_consents`, shown read-only on the admin user page.
+  - All senders sit behind one channel interface (`app/Services/Messaging/Channels`).
+  - Delivery runs in `DeliverNotification` on the `messaging` queue after the transaction commits: one row per channel in `delivery_logs`, with no text and no recipient. If every chosen channel fails for an order or payment message, it falls back through `MESSAGING_FALLBACK_ORDER`.
+  - Push and SMS carry a signed `/n/<id>` link that marks the item read.
+  - Order messages name the order (`NID-XXXXXXXX`). Linked clients hear through their own choices; walk-in clients keep the direct SMS.
+- **Files (warp):** `app/Enums/{NotificationCategory,ConsentSource,DeliveryStatus}.php`, `app/Models/{NotificationConsent,DeliveryLog}.php`, `app/Services/Messaging/{ConsentRecorder,DeepLink}.php`, `app/Services/Messaging/Channels/*`, `app/Services/Notification/NotificationService.php`, `app/Jobs/DeliverNotification.php`, `app/Http/Controllers/Notifications/DeepLinkController.php`, `app/Filament/Resources/DeliveryLogResource.php`, `app/Filament/Resources/UserResource/RelationManagers/NotificationConsentsRelationManager.php`, `app/Services/Order/OrderNotificationService.php`, three migrations dated 2026-12-12
+- **Tests added:** `tests/Feature/Notifications/{NotificationMatrixTest,NotificationDispatchTest,SignedDeepLinkTest}.php`, `tests/Feature/Messaging/{ConsentRecordsTest,ChannelDriversTest,DeliveryLogTest}.php`, order edit and reference cases in `tests/Feature/Order/StatusNotificationTest.php`
+- **Env keys used:** `MESSAGING_FALLBACK_ORDER`, `MESSAGING_DEEP_LINK_TTL_DAYS` (already in `.env.example`)
+- **Manual steps for Snad:**
+  1. Horizon must be running with the `messaging` supervisor before this deploys: push, email and SMS for notifications now go only through the queue. Run `sudo make deploy-configs` on each server first (Phase 1, step 4).
+  2. Let the queue drain before deploying. Push jobs queued by the old code use a class that no longer exists and would fail.
+  3. `APP_URL` must be the public API host, because the `/n/` links in push and SMS point at it.
 
 ## Phase 4: Telegram bot
 
