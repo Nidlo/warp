@@ -112,7 +112,7 @@ class OtpService
 
             return [
                 'success' => false,
-                'message' => "Couldn't send the email. Please try again, or sign in with your phone.",
+                'message' => "We couldn't send the code. Try again.",
             ];
         }
 

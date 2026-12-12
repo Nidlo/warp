@@ -7,6 +7,7 @@ namespace App\Services\Notification;
 use App\Enums\MessageChannel;
 use App\Enums\MessageStatus;
 use App\Models\OutboundMessage;
+use App\Services\Mail\MailChannel;
 use App\Services\Messaging\OutboundMessageLogger;
 use Illuminate\Support\Facades\Log;
 use Resend;
@@ -27,12 +28,17 @@ use Throwable;
  * NOT a Laravel Mailable. We deliberately bypass `Mail::to(...)->send`
  * because NotificationService already routes channels.
  */
-class ResendMailer
+class ResendMailer implements MailChannel
 {
     public function __construct(
         private readonly MailProviderSettings $settings,
         private readonly OutboundMessageLogger $logger,
     ) {}
+
+    public function isConfigured(): bool
+    {
+        return $this->settings->apiKey() !== '';
+    }
 
     /**
      * Send a single transactional email and log it. Returns the Resend
@@ -60,7 +66,7 @@ class ResendMailer
             // Dev-time path: no key configured. Log the row so the pipeline
             // is observable end-to-end, then bail. Production MUST set the key.
             Log::info('ResendMailer skipped: no Resend API key configured', [
-                'to' => $toAddress,
+                'email_hash' => substr(hash('sha256', $toAddress), 0, 8),
                 'subject' => $subject,
             ]);
 
@@ -192,7 +198,7 @@ class ResendMailer
             // S-13 - log the technical detail, never let it bubble to a
             // user-facing surface. Email dispatch is fire-and-forget.
             Log::warning('ResendMailer send failed', [
-                'to' => $toAddress,
+                'email_hash' => substr(hash('sha256', $toAddress), 0, 8),
                 'subject' => $subject,
                 'exception' => $e->getMessage(),
             ]);
