@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Notifications;
 
-use App\Enums\NotificationType;
+use App\Enums\NotificationCategory;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\User;
@@ -32,11 +32,11 @@ final class UnsubscribeController extends Controller
         $prefs = is_array($user->notification_preferences) ? $user->notification_preferences : [];
 
         $changed = 0;
-        foreach (NotificationType::cases() as $type) {
-            $existing = $prefs[$type->value] ?? [];
+        foreach (NotificationCategory::cases() as $category) {
+            $existing = $prefs[$category->value] ?? [];
             if (($existing['email'] ?? null) !== false) {
                 $existing['email'] = false;
-                $prefs[$type->value] = $existing;
+                $prefs[$category->value] = $existing;
                 $changed++;
             }
         }

@@ -39,9 +39,11 @@ final readonly class UpdateNotificationPreferences
                 continue;
             }
 
+            // Stored per category: a type's switch sets its whole category.
             // Merge so channels this form does not show (the email opt-out
             // set from an unsubscribe link) are kept.
-            $currentPrefs[$snakeKey] = array_merge($currentPrefs[$snakeKey] ?? [], [
+            $categoryKey = NotificationType::from($snakeKey)->category()->value;
+            $currentPrefs[$categoryKey] = array_merge($currentPrefs[$categoryKey] ?? [], [
                 'push' => (bool) $channels['push'],
                 'sms' => (bool) $channels['sms'],
             ]);
@@ -55,20 +57,12 @@ final readonly class UpdateNotificationPreferences
 
     private function resolvePreferences(User $user): array
     {
-        $prefs = $user->notification_preferences ?? [];
         $result = [];
 
         foreach (NotificationType::cases() as $type) {
-            $typeKey = $type->value;
-            $defaults = $type->defaultChannels();
-
-            $result[lcfirst(str_replace('_', '', ucwords($typeKey, '_')))] = [
-                'push' => isset($prefs[$typeKey]['push'])
-                    ? (bool) $prefs[$typeKey]['push']
-                    : in_array('push', $defaults, true),
-                'sms' => isset($prefs[$typeKey]['sms'])
-                    ? (bool) $prefs[$typeKey]['sms']
-                    : in_array('sms', $defaults, true),
+            $result[lcfirst(str_replace('_', '', ucwords($type->value, '_')))] = [
+                'push' => $user->wantsChannel($type->category(), 'push'),
+                'sms' => $user->wantsChannel($type->category(), 'sms'),
             ];
         }
 

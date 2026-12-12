@@ -80,19 +80,19 @@ class NotificationService
         $data = $notification->data ?? [];
         $absoluteActionUrl = self::absolutizeUrl($notification->action_url);
 
-        if ($user->wantsChannel($type, 'push') && $user->fcm_token) {
+        if ($user->wantsChannel($type->category(), 'push') && $user->fcm_token) {
             $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
         }
 
         // SMS fallback: only for dormant users (no activity in 30 min).
-        if ($user->wantsChannel($type, 'sms') && $this->isDormant($user)) {
+        if ($user->wantsChannel($type->category(), 'sms') && $this->isDormant($user)) {
             $this->sendSms($user, $type, $title, $body, $absoluteActionUrl);
         }
 
         // Transactional email via Resend. No dormant-only gate: email carries
         // security alerts and receipts the user expects regardless of recent
         // activity. Skipped when the user has no email on file.
-        if ($user->email !== null && $user->wantsChannel($type, 'email')) {
+        if ($user->email !== null && $user->wantsChannel($type->category(), 'email')) {
             $this->sendEmail($user, $type, $title, $body, $data, $absoluteActionUrl);
         }
     }

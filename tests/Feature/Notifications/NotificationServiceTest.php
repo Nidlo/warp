@@ -76,7 +76,7 @@ it('does not dispatch the FCM push job when user has push disabled', function ()
     $user = User::factory()->client()->create([
         'fcm_token' => 'fake-fcm-token',
         'notification_preferences' => [
-            'order_created' => ['push' => false, 'sms' => false],
+            'orders' => ['push' => false, 'sms' => false],
         ],
     ]);
 

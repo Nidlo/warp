@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\NotificationType;
+use App\Enums\NotificationCategory;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
 use Filament\Models\Contracts\FilamentUser;
@@ -407,16 +407,39 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $end->lessThanOrEqualTo(now()) ? $end->addDay() : $end;
     }
 
-    public function wantsChannel(NotificationType $type, string $channel): bool
+    /**
+     * Whether this user wants messages of a category on a channel. An
+     * explicit choice wins; otherwise the category default applies, plus
+     * the primary chat app for orders and payments. In-app is always on.
+     */
+    public function wantsChannel(NotificationCategory $category, string $channel): bool
     {
-        $prefs = $this->notification_preferences ?? [];
-        $typeKey = $type->value;
-
-        if (isset($prefs[$typeKey][$channel])) {
-            return (bool) $prefs[$typeKey][$channel];
+        if ($channel === 'in_app') {
+            return true;
         }
 
-        // Fall back to type defaults
-        return in_array($channel, $type->defaultChannels(), true);
+        $prefs = $this->notification_preferences ?? [];
+        if (isset($prefs[$category->value][$channel])) {
+            return (bool) $prefs[$category->value][$channel];
+        }
+
+        if (in_array($channel, NotificationCategory::CHAT_CHANNELS, true)) {
+            return in_array($category, [NotificationCategory::Orders, NotificationCategory::Payments], true)
+                && $this->primaryChatChannel()?->channel->value === $channel;
+        }
+
+        return in_array($channel, $category->defaultChannels(), true);
+    }
+
+    /**
+     * The chat app used by default: the one marked primary, else the first
+     * connected one still active.
+     */
+    public function primaryChatChannel(): ?ContactChannel
+    {
+        return $this->contactChannels()->active()
+            ->orderByDesc('is_primary')
+            ->orderBy('created_at')
+            ->first();
     }
 }

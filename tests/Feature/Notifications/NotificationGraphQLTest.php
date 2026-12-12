@@ -153,10 +153,10 @@ it('updates notification preferences', function () {
         ->assertJsonPath('data.updateNotificationPreferences.messageReceived.sms', true);
 
     $prefs = $user->fresh()->notification_preferences;
-    expect($prefs['order_created']['push'])->toBeTrue()
-        ->and($prefs['order_created']['sms'])->toBeFalse()
-        ->and($prefs['message_received']['push'])->toBeFalse()
-        ->and($prefs['message_received']['sms'])->toBeTrue();
+    expect($prefs['orders']['push'])->toBeTrue()
+        ->and($prefs['orders']['sms'])->toBeFalse()
+        ->and($prefs['messages']['push'])->toBeFalse()
+        ->and($prefs['messages']['sms'])->toBeTrue();
 });
 
 it('updates quiet hours', function () {
