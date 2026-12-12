@@ -17,8 +17,9 @@ final class ChannelRegistry
         PushChannel $push,
         EmailChannel $email,
         SmsChannel $sms,
+        TelegramChannel $telegram,
     ) {
-        foreach ([$inApp, $push, $email, $sms] as $channel) {
+        foreach ([$inApp, $push, $email, $sms, $telegram] as $channel) {
             $this->channels[$channel->key()] = $channel;
         }
     }

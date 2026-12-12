@@ -25,8 +25,8 @@ function outbound(NotificationType $type = NotificationType::OrderStatusChanged)
 }
 
 it('registers every driver under its preference key', function (): void {
-    expect(array_keys(app(ChannelRegistry::class)->all()))->toBe(['in_app', 'push', 'email', 'sms'])
-        ->and(app(ChannelRegistry::class)->get('telegram'))->toBeNull();
+    expect(array_keys(app(ChannelRegistry::class)->all()))->toBe(['in_app', 'push', 'email', 'sms', 'telegram'])
+        ->and(app(ChannelRegistry::class)->get('whatsapp'))->toBeNull();
 });
 
 it('always lands in-app', function (): void {
