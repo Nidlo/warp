@@ -102,10 +102,11 @@ class OtpService
             return $gate;
         }
 
-        $code = $this->generateCode();
+        $testCode = $this->testCodeFor($email);
+        $code = $testCode ?? $this->generateCode();
         $this->storeCode(self::CHANNEL_EMAIL, $email, $code);
 
-        $sent = $this->emailSender->send($email, $code);
+        $sent = $testCode !== null || $this->emailSender->send($email, $code);
 
         if (! $sent) {
             $this->rollbackStoredCode(self::CHANNEL_EMAIL, $email);
@@ -294,6 +295,24 @@ class OtpService
             'channel' => $channel,
             'handle_hash' => substr(hash('sha256', $handle), 0, 8),
         ], $context));
+    }
+
+    /**
+     * The fixed e2e code for an address on the test email domain. Only when
+     * APP_ENV is testing; null everywhere else, so the code is never
+     * predictable in a real environment.
+     */
+    private function testCodeFor(string $email): ?string
+    {
+        $domain = config('auth.otp.test_email_domain');
+        $code = config('auth.otp.test_code');
+
+        if (! app()->environment('testing') || ! is_string($domain) || $domain === ''
+            || ! is_string($code) || preg_match('/^\d{6}$/', $code) !== 1) {
+            return null;
+        }
+
+        return str_ends_with($email, '@'.mb_strtolower($domain)) ? $code : null;
     }
 
     private function generateCode(): string

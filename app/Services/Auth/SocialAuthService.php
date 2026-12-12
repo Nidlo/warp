@@ -20,11 +20,44 @@ class SocialAuthService
      */
     public function verify(string $provider, string $token): array
     {
+        $testIdentity = $this->testIdentity($token);
+        if ($testIdentity !== null) {
+            return $testIdentity;
+        }
+
         return match ($provider) {
             'google' => $this->verifyGoogle($token),
             'apple' => $this->verifyApple($token),
             default => throw new Error("Unsupported provider: {$provider}"),
         };
+    }
+
+    /**
+     * e2e stand-in for a provider token: `test:<email>` on the test email
+     * domain signs in as that verified address. Only when APP_ENV is
+     * testing; null everywhere else.
+     *
+     * @return array{id: string, email: ?string, first_name: ?string, last_name: ?string}|null
+     */
+    private function testIdentity(string $token): ?array
+    {
+        $domain = config('auth.otp.test_email_domain');
+
+        if (! app()->environment('testing') || ! is_string($domain) || $domain === '' || ! str_starts_with($token, 'test:')) {
+            return null;
+        }
+
+        $email = mb_strtolower(substr($token, 5));
+        if (! str_ends_with($email, '@'.mb_strtolower($domain)) || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
+        }
+
+        return [
+            'id' => 'test-'.substr(hash('sha256', $email), 0, 24),
+            'email' => $email,
+            'first_name' => 'Test',
+            'last_name' => null,
+        ];
     }
 
     /**
