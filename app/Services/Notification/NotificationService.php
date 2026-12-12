@@ -14,6 +14,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Services\Messaging\Channels\ChannelRegistry;
 use App\Services\Messaging\Channels\OutboundMessage;
+use App\Services\Messaging\DeepLink;
 use Illuminate\Support\Facades\Log;
 
 class NotificationService
@@ -44,7 +45,7 @@ class NotificationService
             'title' => $title,
             'body' => $body,
             'data' => ! empty($data) ? $data : null,
-            'action_url' => $actionUrl,
+            'action_url' => DeepLink::safePath($actionUrl),
         ]);
 
         try {

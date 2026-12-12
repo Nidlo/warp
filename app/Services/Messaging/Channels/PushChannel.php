@@ -24,8 +24,9 @@ final class PushChannel implements MessagingChannel
     public function send(User $user, OutboundMessage $message): DeliveryResult
     {
         $data = $message->data;
-        if ($message->actionUrl !== null) {
-            $data['click_action'] = $message->actionUrl;
+        $link = $message->linkFor($this->key());
+        if ($link !== null) {
+            $data['click_action'] = $link;
         }
 
         return $this->fcm->send((string) $user->fcm_token, $message->title, $message->body, $data)

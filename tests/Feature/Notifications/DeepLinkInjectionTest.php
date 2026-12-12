@@ -129,13 +129,13 @@ it('still stores the RELATIVE path on the notification row (in-app feed compat)'
     expect($notification->action_url)->toBe('/orders/abc-123');
 });
 
-it('routes the absolute URL into the FCM push click_action', function () {
+it('routes a signed deep link into the FCM push click_action', function () {
     Event::fake();
     $sent = [];
 
     $user = User::factory()->client()->create(['fcm_token' => 'fcm-tok']);
 
-    notificationService(fcm: recordingFcm($sent))->send(
+    $notification = notificationService(fcm: recordingFcm($sent))->send(
         $user,
         NotificationType::OrderCreated,
         'New order',
@@ -144,5 +144,5 @@ it('routes the absolute URL into the FCM push click_action', function () {
         '/orders/abc-123',
     );
 
-    expect($sent[0]['data']['click_action'] ?? null)->toBe('https://nidlo.test/orders/abc-123');
+    expect($sent[0]['data']['click_action'] ?? null)->toBe(\App\Services\Messaging\DeepLink::for($notification->id, 'push'));
 });

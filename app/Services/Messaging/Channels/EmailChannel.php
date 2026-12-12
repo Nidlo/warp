@@ -10,6 +10,10 @@ use App\Services\Notification\NotificationEmailComposer;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
+/**
+ * Email links go straight to the screen, not through a deep link: mail
+ * scanners open links before the user does, which would mark it read.
+ */
 final class EmailChannel implements MessagingChannel
 {
     public function __construct(
