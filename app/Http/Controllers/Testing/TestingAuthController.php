@@ -21,7 +21,8 @@ class TestingAuthController extends Controller
 
     /**
      * Find or create a user with a verified email, optionally as an onboarded
-     * client or designer, and start a session for them.
+     * client or designer, and start a session for them. Returns what the PWA
+     * needs to seed its signed-in state.
      */
     public function login(TestingLoginRequest $request): JsonResponse
     {
@@ -38,7 +39,12 @@ class TestingAuthController extends Controller
 
         $this->authService->loginSession($user);
 
-        return response()->json(['id' => $user->id]);
+        return response()->json([
+            'id' => $user->id,
+            'email' => $user->email,
+            'isDesigner' => $user->isDesigner(),
+            'isOnboarded' => $user->onboarded_at !== null,
+        ]);
     }
 
     /**

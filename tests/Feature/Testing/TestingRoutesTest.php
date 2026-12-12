@@ -11,7 +11,8 @@ uses(RefreshDatabase::class);
 it('signs a new client in with a verified email', function () {
     $this->postJson('/__testing/login', ['email' => 'Client@Test.Nidlo.Local'])
         ->assertOk()
-        ->assertJsonStructure(['id']);
+        ->assertJsonStructure(['id', 'email', 'isDesigner', 'isOnboarded'])
+        ->assertJsonPath('isDesigner', false);
 
     $user = User::query()->where('email', 'client@test.nidlo.local')->firstOrFail();
 
