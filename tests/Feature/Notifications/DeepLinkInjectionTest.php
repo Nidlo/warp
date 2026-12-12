@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Services\Notification\NotificationEmailComposer;
 use App\Services\Notification\NotificationService;
 use App\Services\Notification\ResendMailer;
-use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 
@@ -94,6 +93,7 @@ it('absolutizes the email href so mail clients can resolve it', function () {
 
     $composer = app(NotificationEmailComposer::class);
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')
         ->once()
         ->withArgs(function (string $toAddress, string $subject, string $html, string $unsubscribeUrl): bool {
@@ -101,11 +101,7 @@ it('absolutizes the email href so mail clients can resolve it', function () {
                 && str_contains($html, 'href="https://nidlo.test/orders/abc-123"');
         });
 
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        $mailer,
-        $composer,
-    );
+    $service = notificationService(mailer: $mailer);
 
     $service->send(
         $user,
@@ -121,13 +117,7 @@ it('still stores the RELATIVE path on the notification row (in-app feed compat)'
     Event::fake();
 
     $user = User::factory()->client()->create();
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(),
-        app(NotificationEmailComposer::class),
-    );
-
-    $notification = $service->send(
+    $notification = notificationService()->send(
         $user,
         NotificationType::OrderCreated,
         'New order',
@@ -141,16 +131,11 @@ it('still stores the RELATIVE path on the notification row (in-app feed compat)'
 
 it('routes the absolute URL into the FCM push click_action', function () {
     Event::fake();
-    \Illuminate\Support\Facades\Queue::fake();
+    $sent = [];
 
     $user = User::factory()->client()->create(['fcm_token' => 'fcm-tok']);
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(),
-        app(NotificationEmailComposer::class),
-    );
 
-    $service->send(
+    notificationService(fcm: recordingFcm($sent))->send(
         $user,
         NotificationType::OrderCreated,
         'New order',
@@ -159,8 +144,5 @@ it('routes the absolute URL into the FCM push click_action', function () {
         '/orders/abc-123',
     );
 
-    \Illuminate\Support\Facades\Queue::assertPushed(
-        \App\Jobs\SendPushNotification::class,
-        fn ($job): bool => ($job->data['click_action'] ?? null) === 'https://nidlo.test/orders/abc-123',
-    );
+    expect($sent[0]['data']['click_action'] ?? null)->toBe('https://nidlo.test/orders/abc-123');
 });

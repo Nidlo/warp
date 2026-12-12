@@ -44,6 +44,7 @@ it('dispatches email via the mailer when wantsChannel(email) is true', function 
     ]);
 
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')->once()->withArgs(function (string $to, string $subject, string $html, ?string $unsubUrl) {
         expect($to)->toBe('bobble@example.com');
         expect($subject)->toBe('Payment confirmed');
@@ -113,6 +114,7 @@ it('does not blow up in send() if Resend throws (in-app row still created)', fun
     ]);
 
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')->once()->andThrow(new RuntimeException('resend down'));
     app()->instance(ResendMailer::class, $mailer);
 

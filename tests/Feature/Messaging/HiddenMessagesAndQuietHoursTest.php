@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Enums\NotificationType;
 use App\Events\NotificationCreated;
 use App\Jobs\DeliverNotification;
-use App\Jobs\SendPushNotification;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -63,12 +62,12 @@ it('holds push until quiet hours end but updates the in-app badge now', function
     app(NotificationService::class)->send($user, NotificationType::OrderCreated, 'New order', 'Body');
 
     Event::assertDispatched(NotificationCreated::class);
-    Queue::assertNotPushed(SendPushNotification::class);
     Queue::assertPushed(DeliverNotification::class, fn (DeliverNotification $job) => $job->delay !== null);
 });
 
 it('delivers a held notification once quiet hours are over', function () {
-    Queue::fake();
+    $sent = [];
+    $service = notificationService(fcm: recordingFcm($sent));
     $user = User::factory()->client()->create([
         'fcm_token' => 'fake-token',
         'quiet_hours_start' => now()->subHours(3)->format('H:i'),
@@ -80,9 +79,9 @@ it('delivers a held notification once quiet hours are over', function () {
         'body' => 'Body',
     ]);
 
-    (new DeliverNotification($notification->id))->handle(app(NotificationService::class));
+    (new DeliverNotification($notification->id))->handle($service);
 
-    Queue::assertPushed(SendPushNotification::class);
+    expect($sent)->toHaveCount(1);
 });
 
 it('keeps the email opt-out when push and SMS preferences are saved', function () {

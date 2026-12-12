@@ -4,28 +4,31 @@ declare(strict_types=1);
 
 namespace App\Services\Notification;
 
+use App\Enums\DeliveryStatus;
+use App\Enums\NotificationCategory;
 use App\Enums\NotificationType;
 use App\Events\NotificationCreated;
 use App\Jobs\DeliverNotification;
-use App\Jobs\SendPushNotification;
+use App\Models\DeliveryLog;
 use App\Models\Notification;
 use App\Models\User;
-use App\Services\Sms\SmsService;
+use App\Services\Messaging\Channels\ChannelRegistry;
+use App\Services\Messaging\Channels\OutboundMessage;
 use Illuminate\Support\Facades\Log;
 
 class NotificationService
 {
-    public function __construct(
-        private readonly SmsService $sms,
-        private readonly ResendMailer $mailer,
-        private readonly NotificationEmailComposer $emailComposer,
-    ) {}
+    /** Categories that may reach a user on a channel they did not pick when every picked one failed. */
+    private const FALLBACK_CATEGORIES = [NotificationCategory::Orders, NotificationCategory::Payments];
+
+    public function __construct(private readonly ChannelRegistry $channels) {}
 
     /**
-     * Create and dispatch a notification to a user.
+     * Create a notification and queue its delivery.
      *
-     * Always creates a DB record (for in-app feed).
-     * Push, SMS and email follow the user's preferences and wait for quiet hours to end.
+     * The in-app record and badge update happen now. Every other channel is
+     * sent by a job on the messaging queue once the surrounding transaction
+     * commits, held until quiet hours end.
      */
     public function send(
         User $user,
@@ -35,7 +38,6 @@ class NotificationService
         array $data = [],
         ?string $actionUrl = null,
     ): Notification {
-        // 1. Always persist to DB (feeds the in-app notification feed)
         /** @var Notification $notification */
         $notification = $user->notifications()->create([
             'type' => $type,
@@ -45,8 +47,6 @@ class NotificationService
             'action_url' => $actionUrl,
         ]);
 
-        // 2. Realtime badge update. In-app only, so it is not held back by
-        // quiet hours.
         try {
             event(new NotificationCreated($notification));
         } catch (\Throwable $e) {
@@ -56,85 +56,91 @@ class NotificationService
             ]);
         }
 
-        // 3. Push, SMS and email wait until quiet hours end instead of
-        // being dropped.
+        $delivery = DeliverNotification::dispatch($notification->id);
         if ($user->isInQuietHours()) {
-            DeliverNotification::dispatch($notification->id)->delay($user->quietHoursEnd());
-
-            return $notification;
+            $delivery->delay($user->quietHoursEnd());
         }
-
-        $this->deliver($user, $notification);
 
         return $notification;
     }
 
     /**
-     * Send a stored notification over the user's outside-the-app channels.
+     * Send a stored notification on every channel the user picked for its
+     * category, reading the preferences at send time. A channel already
+     * logged as sent is never sent again. When no picked channel succeeds,
+     * order and payment news walks the fallback order, skipping channels the
+     * user turned off.
      */
     public function deliver(User $user, Notification $notification): void
     {
-        $type = $notification->type;
-        $title = $notification->title;
-        $body = $notification->body;
-        $data = $notification->data ?? [];
-        $absoluteActionUrl = self::absolutizeUrl($notification->action_url);
+        $category = $notification->type->category();
+        $message = OutboundMessage::fromNotification($notification);
+        $tried = [];
+        $delivered = false;
 
-        if ($user->wantsChannel($type->category(), 'push') && $user->fcm_token) {
-            $this->sendPush($user, $title, $body, $data, $absoluteActionUrl);
+        foreach (array_keys($this->channels->all()) as $key) {
+            if ($key === 'in_app' || ! $user->wantsChannel($category, $key)) {
+                continue;
+            }
+
+            $outcome = $this->attempt($user, $notification, $message, $key);
+            if ($outcome !== null) {
+                $tried[] = $key;
+                $delivered = $delivered || $outcome;
+            }
         }
 
-        // SMS fallback: only for dormant users (no activity in 30 min).
-        if ($user->wantsChannel($type->category(), 'sms') && $this->isDormant($user)) {
-            $this->sendSms($user, $type, $title, $body, $absoluteActionUrl);
+        if ($delivered || ! in_array($category, self::FALLBACK_CATEGORIES, true)) {
+            return;
         }
 
-        // Transactional email via Resend. No dormant-only gate: email carries
-        // security alerts and receipts the user expects regardless of recent
-        // activity. Skipped when the user has no email on file.
-        if ($user->email !== null && $user->wantsChannel($type->category(), 'email')) {
-            $this->sendEmail($user, $type, $title, $body, $data, $absoluteActionUrl);
+        foreach ((array) config('messaging.fallback_order') as $key) {
+            if (in_array($key, $tried, true) || $this->refused($user, $category, $key)) {
+                continue;
+            }
+
+            if ($this->attempt($user, $notification, $message, $key) === true) {
+                return;
+            }
         }
     }
 
     /**
-     * Dispatch FCM delivery to a queue so a slow FCM API call doesn't
-     * block the GraphQL request that created the notification.
+     * Sends on one channel and logs the outcome. Null when the channel can't
+     * reach this user, so it doesn't count as tried.
      */
-    private function sendPush(User $user, string $title, string $body, array $data, ?string $actionUrl): void
+    private function attempt(User $user, Notification $notification, OutboundMessage $message, string $key): ?bool
     {
-        $token = $user->fcm_token;
-        if ($token === null) {
-            return;
+        $channel = $this->channels->get($key);
+        if ($channel === null || ! $channel->isAvailableFor($user) || ($key === 'sms' && ! $this->isDormant($user))) {
+            return null;
         }
 
-        $pushData = $data;
-        if ($actionUrl !== null) {
-            $pushData['click_action'] = $actionUrl;
+        $log = DeliveryLog::query()->where('notification_id', $notification->id)->where('channel', $key)->first();
+        if ($log !== null && $log->status !== DeliveryStatus::Failed && $log->status !== DeliveryStatus::Queued) {
+            return true;
         }
 
-        SendPushNotification::dispatch($token, $title, $body, $pushData);
+        $result = $channel->send($user, $message);
+
+        DeliveryLog::query()->updateOrCreate(
+            ['notification_id' => $notification->id, 'channel' => $key],
+            [
+                'user_id' => $user->id,
+                'category' => $notification->type->category()->value,
+                'status' => $result->ok ? DeliveryStatus::Sent : DeliveryStatus::Failed,
+                'provider_message_id' => $result->providerMessageId,
+                'cost_estimate_minor' => $result->costMinor,
+                'error_code' => $result->errorCode,
+            ],
+        );
+
+        return $result->ok;
     }
 
-    private function sendSms(User $user, NotificationType $type, string $title, string $body, ?string $absoluteActionUrl): void
+    private function refused(User $user, NotificationCategory $category, string $key): bool
     {
-        if (! $user->phone) {
-            return;
-        }
-
-        try {
-            $this->sms->send(
-                $user->phone,
-                $this->composeSmsMessage($title, $body, $absoluteActionUrl),
-                $type->value,
-                $user->id,
-            );
-        } catch (\Throwable $e) {
-            Log::warning('SMS notification failed', [
-                'user_id' => $user->id,
-                'error' => $e->getMessage(),
-            ]);
-        }
+        return ($user->notification_preferences[$category->value][$key] ?? null) === false;
     }
 
     /**
@@ -183,38 +189,6 @@ class NotificationService
         $path = '/'.ltrim($actionUrl, '/');
 
         return $base.$path;
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    private function sendEmail(
-        User $user,
-        NotificationType $type,
-        string $title,
-        string $body,
-        array $data,
-        ?string $actionUrl,
-    ): void {
-        try {
-            $payload = $this->emailComposer->compose($user, $type, $title, $body, $data, $actionUrl);
-            $this->mailer->send(
-                toAddress: (string) $user->email,
-                subject: $payload['subject'],
-                html: $payload['html'],
-                unsubscribeUrl: $payload['unsubscribeUrl'],
-                category: $type->value,
-                userId: $user->id,
-            );
-        } catch (\Throwable $e) {
-            // Email is fire-and-forget. A Resend hiccup must not roll
-            // back the in-app notification row. Swallow + log.
-            Log::warning('Email notification failed', [
-                'user_id' => $user->id,
-                'type' => $type->value,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 
     private function isDormant(User $user): bool

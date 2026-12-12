@@ -10,15 +10,21 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * Sends a notification's push, SMS and email once the user's quiet hours
- * end. The in-app record and badge update already happened when it was
- * created. If quiet hours were changed meanwhile, it waits again.
+ * Sends a notification on every channel outside the app, on the messaging
+ * queue, once the transaction that created it has committed. The in-app
+ * record and badge update already happened. If quiet hours started
+ * meanwhile, it waits again. Safe to retry: channels already sent are
+ * skipped.
  */
 final class DeliverNotification implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public readonly string $notificationId) {}
+    public function __construct(public readonly string $notificationId)
+    {
+        $this->onQueue('messaging');
+        $this->afterCommit();
+    }
 
     public function handle(NotificationService $notifications): void
     {
