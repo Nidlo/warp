@@ -30,7 +30,7 @@ Status: not started · in progress · done.
 
 ## Phase 2: contact channels and phone verification
 
-- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done; verifying a phone through Telegram, WhatsApp or a paid code comes with Phases 4 and 5.
+- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done, and a phone can be verified by sharing it with the Telegram bot (Phase 4). WhatsApp and the paid code fallback come next; the app screens come with the settings work.
 - **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`
 - **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`
 
@@ -54,7 +54,21 @@ Status: not started · in progress · done.
 
 ## Phase 4: Telegram bot
 
-- **Status:** not started
+- **Status:** backend done; the "Connect Telegram" button in the app comes with the settings screens.
+- **What changed:**
+  - `telegram:set-webhook` points the bot at `APP_URL/api/webhooks/telegram`.
+  - The webhook accepts a call only with the right `X-Telegram-Bot-Api-Secret-Token` header, and handles each update once.
+  - `startTelegramLink` returns a one-time `t.me` link (ten minutes, five an hour). Pressing Start links the chat; sharing your own contact verifies the phone. Forwarded cards and numbers held by another account are refused.
+  - Linked chats get `/orders`, `/order NID-XXXXXXXX`, `/help` and `/stop`; unlinked chats get only the sign-up link.
+  - Telegram is a notification channel: on by default for orders and payments when it is the user's primary chat app. Blocking the bot marks the chat stopped.
+  - Order references now use the last 8 characters of the id. Ids are time-ordered, so the first 8 repeated across orders created in the same minute.
+- **Files (warp):** `app/Services/Telegram/{TelegramClient,TelegramException,TelegramLinkService,TelegramUpdateHandler}.php`, `app/Console/Commands/TelegramSetWebhook.php`, `app/Http/Controllers/TelegramWebhookController.php`, `app/Http/Controllers/Testing/TestingWebhookController.php`, `app/GraphQL/Mutations/StartTelegramLink.php`, `app/Services/Messaging/PhoneVerificationService.php`, `app/Services/Messaging/Channels/TelegramChannel.php`, `graphql/{types,mutations}/messaging.graphql`, `routes/{api,testing}.php`
+- **Tests added:** `tests/Feature/Telegram/{TelegramClientTest,SetWebhookCommandTest,TelegramWebhookTest,TelegramConnectTest,TelegramCommandsTest}.php`, `tests/Feature/Messaging/TelegramChannelTest.php`
+- **Env keys used:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` (already in `.env.example`)
+- **Manual steps for Snad:**
+  1. Create the bot with @BotFather and set its name, picture and the command list (`orders`, `order`, `help`, `stop`).
+  2. Set the three env keys on each server. The secret is any 32 or more random letters and digits.
+  3. After each deploy that changes `APP_URL`, run `php artisan telegram:set-webhook`.
 
 ## Phase 5: WhatsApp Cloud API
 
