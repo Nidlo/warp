@@ -14,8 +14,10 @@ Status: not started · in progress · done.
 
 ## Phase 1: email, Google and Apple login
 
-- **Status:** not started
+- **Status:** in progress
+- **Before deploying this phase:** set `AUTH_LEGACY_PHONE_LOGIN=true` in the staging and production `.env`. The default is `false`, which ends phone sign-in at once and would lock out every phone-only account.
 - **Turning off phone login:** set `AUTH_LEGACY_PHONE_LOGIN=false`, then run `php artisan config:cache`. Do it once the phone-only count reaches 0.
+- **Behaviour while the flag is on:** only an existing account with a phone and no verified email gets a code. An unknown number gets the same "code sent" answer with no SMS, and no account is ever created by phone. After a phone sign-in the app asks for an email; once it is verified, phone sign-in is refused for that number.
 
 ## Phase 2: contact channels and phone verification
 

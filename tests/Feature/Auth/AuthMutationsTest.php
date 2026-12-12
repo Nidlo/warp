@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Redis;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
 
@@ -32,6 +33,8 @@ beforeEach(function () {
 });
 
 it('requests an OTP via GraphQL', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233241234567']);
+
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
@@ -68,7 +71,8 @@ it('rejects invalid phone numbers', function () {
     expect($response->json('errors.0.message'))->toContain('valid phone number for an active country');
 });
 
-it('verifies OTP and returns auth payload with new user', function () {
+it('signs a phone-only account in and asks for an email', function () {
+    $existing = User::factory()->phoneOnly()->create(['phone' => '+233241234567']);
     $capturedCode = null;
 
     $smsService = Mockery::mock(SmsService::class);
@@ -83,18 +87,15 @@ it('verifies OTP and returns auth payload with new user', function () {
         ->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
 
-    $otpService = app(OtpService::class);
-    $otpService->requestOtp('+233241234567');
+    app(OtpService::class)->requestOtp('+233241234567');
 
     $response = $this->postJson('/graphql', [
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
                     isNew
-                    user {
-                        id
-                        phone
-                    }
+                    requiresEmail
+                    user { id phone }
                 }
             }
         ',
@@ -107,12 +108,11 @@ it('verifies OTP and returns auth payload with new user', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
-    expect($data['isNew'])->toBeTrue();
-    expect($data['user']['phone'])->toBe('+233241234567');
-    expect(auth('web')->id())->toBe($data['user']['id']);
-    expect(User::find($data['user']['id'])->tokens()->count())->toBe(0);
-
-    $this->assertDatabaseHas('users', ['phone' => '+233241234567']);
+    expect($data['isNew'])->toBeFalse()
+        ->and($data['requiresEmail'])->toBeTrue()
+        ->and($data['user']['id'])->toBe($existing->id)
+        ->and(auth('web')->id())->toBe($existing->id)
+        ->and($existing->tokens()->count())->toBe(0);
 });
 
 it('verifies OTP for existing user returns isNew false', function () {
@@ -158,6 +158,8 @@ it('verifies OTP for existing user returns isNew false', function () {
 });
 
 it('verifies OTP after a wrong attempt within TTL (no resend needed)', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // SMS OTPs cost real money. Bug B: a single mistype must not invalidate
     // the still-valid code - the user should be able to retry without
     // burning a fresh SMS. This test covers the end-to-end GraphQL path.
@@ -198,10 +200,12 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     $right->assertOk();
     $right->assertJsonMissingPath('errors');
     expect($right->json('data.verifyOtp.user.phone'))->toBe('+233557560032');
-    expect($right->json('data.verifyOtp.isNew'))->toBeTrue();
+    expect($right->json('data.verifyOtp.isNew'))->toBeFalse();
 });
 
 it('persists the session cookie so a follow-up Me query authenticates', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // Bug A reproducer: after verifyOtp, the next authed request (e.g. Me,
     // becomeDesigner, completeOnboarding) must still see the user as
     // authenticated. If the session cookie isn't sticking the user gets
@@ -267,7 +271,9 @@ it('AuthService::loginSession works when Sanctum is the active guard', function 
     expect(Auth::guard('web')->user()?->id)->toBe($user->id);
 });
 
-it('lets a new user immediately call becomeDesigner after verifyOtp', function () {
+it('lets a phone-only user call becomeDesigner straight after verifyOtp', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // Full new-designer flow: phone verify → becomeDesigner. If the session
     // cookie isn't persisted, becomeDesigner returns Unauthenticated and the
     // FE Apollo errorLink kicks the user back to /auth/phone (Bug A).

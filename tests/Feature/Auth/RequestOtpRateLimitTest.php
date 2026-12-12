@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Redis;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
     // Cache backend used by Laravel RateLimiter - wipe so tests
@@ -47,6 +48,11 @@ beforeEach(function () {
 
 function fireRequestOtp(string $phone): \Illuminate\Testing\TestResponse
 {
+    \App\Models\User::query()->firstOrCreate(
+        ['phone' => \App\Services\Auth\PhoneValidationService::normalize($phone)],
+        ['email' => null, 'email_verified_at' => null],
+    );
+
     return test()->postJson('/graphql', [
         'query' => '
             mutation ($phone: String!) {
