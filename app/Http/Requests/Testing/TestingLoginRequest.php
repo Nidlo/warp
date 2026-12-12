@@ -19,7 +19,8 @@ class TestingLoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'email:rfc', 'max:255'],
+            'email' => ['required_without:phone', 'email:rfc', 'max:255'],
+            'phone' => ['required_without:email', 'string', 'max:20'],
             'role' => ['sometimes', 'in:client,designer'],
             'onboarded' => ['sometimes', 'boolean'],
         ];

@@ -9,6 +9,7 @@ use App\Http\Requests\Testing\TestingLoginRequest;
 use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\PhoneValidationService;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -20,14 +21,22 @@ class TestingAuthController extends Controller
     public function __construct(private readonly AuthService $authService) {}
 
     /**
-     * Find or create a user with a verified email, optionally as an onboarded
+     * Find or create a user with a verified email (or, given a phone, a
+     * phone-only account from before email sign-in), optionally as an onboarded
      * client or designer, and start a session for them. Returns what the PWA
      * needs to seed its signed-in state.
      */
     public function login(TestingLoginRequest $request): JsonResponse
     {
+        $phone = $request->validated('phone');
+
         /** @var User $user */
-        $user = $this->authService->findOrCreateByEmail($request->validated('email'))['user'];
+        $user = $phone !== null
+            ? User::query()->firstOrCreate(
+                ['phone' => PhoneValidationService::normalize($phone)],
+                ['phone_verified_at' => now(), 'is_verified' => true],
+            )
+            : $this->authService->findOrCreateByEmail($request->validated('email'))['user'];
 
         if ($request->validated('role') === 'designer' && ! $user->isDesigner()) {
             $this->authService->becomeDesigner($user, DesignerInvitation::issue(null, 'e2e')['code']);
@@ -42,6 +51,8 @@ class TestingAuthController extends Controller
         return response()->json([
             'id' => $user->id,
             'email' => $user->email,
+            'phone' => $user->phone,
+            'emailVerifiedAt' => $user->email_verified_at?->toIso8601String(),
             'isDesigner' => $user->isDesigner(),
             'isOnboarded' => $user->onboarded_at !== null,
         ]);

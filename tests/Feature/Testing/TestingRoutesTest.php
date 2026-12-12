@@ -11,7 +11,7 @@ uses(RefreshDatabase::class);
 it('signs a new client in with a verified email', function () {
     $this->postJson('/__testing/login', ['email' => 'Client@Test.Nidlo.Local'])
         ->assertOk()
-        ->assertJsonStructure(['id', 'email', 'isDesigner', 'isOnboarded'])
+        ->assertJsonStructure(['id', 'email', 'phone', 'emailVerifiedAt', 'isDesigner', 'isOnboarded'])
         ->assertJsonPath('isDesigner', false);
 
     $user = User::query()->where('email', 'client@test.nidlo.local')->firstOrFail();
@@ -31,6 +31,17 @@ it('creates an onboarded designer when asked', function () {
 
     expect($user->isDesigner())->toBeTrue()
         ->and($user->onboarded_at)->not->toBeNull();
+});
+
+it('creates a phone-only account when given a phone', function () {
+    $this->postJson('/__testing/login', ['phone' => '+233241234567', 'onboarded' => true])
+        ->assertOk()
+        ->assertJsonPath('phone', '+233241234567')
+        ->assertJsonPath('emailVerifiedAt', null);
+
+    $user = User::query()->where('phone', '+233241234567')->firstOrFail();
+    expect($user->email)->toBeNull();
+    $this->assertAuthenticatedAs($user, 'web');
 });
 
 it('rejects an invalid email', function () {
