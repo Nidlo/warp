@@ -30,7 +30,7 @@ Status: not started · in progress · done.
 
 ## Phase 2: contact channels and phone verification
 
-- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done, and a phone can be verified by sharing it with the Telegram bot (Phase 4). WhatsApp and the paid code fallback come next; the app screens come with the settings work.
+- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done, and a phone can be verified by sharing it with the Telegram bot (Phase 4) or by sending one WhatsApp message (Phase 5). The paid code fallback comes next; the app screens come with the settings work.
 - **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`
 - **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`
 
@@ -72,7 +72,24 @@ Status: not started · in progress · done.
 
 ## Phase 5: WhatsApp Cloud API
 
-- **Status:** not started
+- **Status:** backend done; the "Verify on WhatsApp" button in the app comes with the settings screens.
+- **What changed:**
+  - One client for the official Cloud API, sending text, templates and authentication codes. Template names, languages and categories and the per-category costs live in `config/messaging.php`.
+  - `GET /api/webhooks/whatsapp` answers Meta's subscription check only for `WHATSAPP_VERIFY_TOKEN`. `POST` accepts only a valid `X-Hub-Signature-256`.
+  - Delivery statuses move the delivery log forward only. Each inbound message is handled once.
+  - `startWhatsappVerification` returns a `wa.me` link with `VERIFY <8 characters>` typed in (ten minutes, five an hour). Sending it verifies the number it was sent from and connects WhatsApp. Five wrong codes an hour per number are allowed.
+  - `STOP` turns WhatsApp off and records consent. Numbers that aren't linked get only the sign-up link.
+  - WhatsApp is a notification channel: on by default for orders and payments when it is the user's primary chat app.
+    - Within 24 hours of the user's last message it sends free text.
+    - After that it sends the approved template for the message type, logged with the template's cost. Types with no template fail with `template_missing` and fall back.
+- **Files (warp):** `app/Services/Whatsapp/{WhatsappClient,WhatsappException,WhatsappWebhookHandler,WhatsappInboundHandler,WhatsappVerificationService}.php`, `app/Http/Controllers/WhatsappWebhookController.php`, `app/GraphQL/Mutations/StartWhatsappVerification.php`, `app/Services/Messaging/Channels/WhatsappChannel.php`, `app/Services/Messaging/Channels/OutboundMessage.php` (`templateHint`), `app/Services/Messaging/DeepLink.php` (`suffix`), `graphql/mutations/messaging.graphql`, `routes/{api,testing}.php`
+- **Tests added:** `tests/Feature/Whatsapp/{WhatsappClientTest,WhatsappWebhookTest,WhatsappVerifyTest}.php`, `tests/Feature/Messaging/WhatsappChannelTest.php`
+- **Env keys used:** `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_NUMBER`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_COST_*` (already in `.env.example`)
+- **Manual steps for Snad:**
+  1. In Meta Business: create the app, the WhatsApp Business Account and the phone number. Make a permanent system-user token with `whatsapp_business_messaging`.
+  2. Submit the utility templates `order_accepted`, `order_stage_changed`, `order_ready`, `payment_received` and `deadline_reminder`. Each has one body variable `{{1}}` (the whole update text) and one URL button `https://<API host>/n/{{1}}`. Also submit the authentication template `verification_code` with a copy-code button. If Meta approves a different name, change it in `config/messaging.php`.
+  3. In the app's WhatsApp settings, set the callback URL to `https://<API host>/api/webhooks/whatsapp` with `WHATSAPP_VERIFY_TOKEN`, then subscribe to `messages`.
+  4. Set the env keys on each server.
 
 ## Phase 6: designer "Send update on WhatsApp"
 
