@@ -163,3 +163,38 @@ it('purge command deletes expired rows + their on-disk images', function () {
     expect(Storage::disk('local')->exists($expired->front_image_path))->toBeFalse();
     expect(Storage::disk('local')->exists($alive->front_image_path))->toBeTrue();
 });
+
+it('worker job keeps Fitscan\'s retake message and marks the photo rejected', function () {
+    Event::fake([MeasurementScanCompleted::class]);
+    $user = User::factory()->client()->create();
+    $job = MeasurementScanJob::factory()->for($user)->create();
+    Storage::disk('local')->put($job->front_image_path, 'fake-bytes');
+    Http::fake([
+        '*/api/v1/measure' => Http::response([
+            'detail' => [
+                'code' => 'image_quality',
+                'message' => 'Retake the photo: it is too dark, blurry or small.',
+            ],
+        ], 422),
+    ]);
+
+    (new RunAiMeasurementScan($job->id))->handle(app(\App\Services\Measurement\AiMeasurementService::class));
+
+    $fresh = $job->fresh();
+    expect($fresh->status)->toBe(ScanJobStatus::ImageRejected);
+    expect($fresh->error_category)->toBe(ScanJobErrorCategory::ImageQuality);
+    expect($fresh->error_message)->toBe('Retake the photo: it is too dark, blurry or small.');
+});
+
+it('worker job does not show the body of an unexplained Fitscan error', function () {
+    Event::fake([MeasurementScanCompleted::class]);
+    $user = User::factory()->client()->create();
+    $job = MeasurementScanJob::factory()->for($user)->create();
+    Storage::disk('local')->put($job->front_image_path, 'fake-bytes');
+    Http::fake(['*/api/v1/measure' => Http::response(['detail' => 'Traceback ...'], 500)]);
+
+    (new RunAiMeasurementScan($job->id))->handle(app(\App\Services\Measurement\AiMeasurementService::class));
+
+    expect($job->fresh()->error_category)->toBe(ScanJobErrorCategory::UpstreamError);
+    expect($job->fresh()->error_message)->not->toContain('Traceback');
+});

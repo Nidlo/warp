@@ -78,7 +78,9 @@ class RunAiMeasurementScan implements ShouldQueue
 
             if (! ($result['success'] ?? false)) {
                 $job->markFailed(
-                    $this->categoriseError($result['error'] ?? 'Unknown error.'),
+                    ($result['retake'] ?? false)
+                        ? ScanJobErrorCategory::ImageQuality
+                        : $this->categoriseError($result['error'] ?? 'Unknown error.'),
                     (string) ($result['error'] ?? 'Unknown error.'),
                 );
             } else {

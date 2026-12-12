@@ -239,6 +239,17 @@ class AiMeasurementService
 
             $response = $request->post("{$url}/api/v1/measure", $formData);
 
+            // A 422 with a code is a photo the user can retake (or a missing
+            // height); its message is written to be shown as is.
+            $retake = $response->status() === 422 ? $response->json('detail') : null;
+            if (is_array($retake) && is_string($retake['code'] ?? null) && is_string($retake['message'] ?? null)) {
+                return [
+                    'success' => false,
+                    'error' => $retake['message'],
+                    'retake' => true,
+                ];
+            }
+
             if (! $response->successful()) {
                 Log::warning('AI measurement service returned error', [
                     'status' => $response->status(),
