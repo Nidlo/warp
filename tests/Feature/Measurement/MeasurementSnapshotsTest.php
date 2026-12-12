@@ -339,3 +339,25 @@ it('exposes applyMeasurementRescan mutation with full delta breakdown', function
     ]);
     expect($payload['deltas'][0]['tier'])->toBe('auto');
 });
+
+it('applies a rescan sent without a unit as centimetres', function () {
+    $user = User::factory()->client()->create();
+    $measurement = app(MeasurementService::class)->create(
+        user: $user,
+        label: 'AI scan',
+        unit: 'cm',
+        data: ['upper_body' => ['bust' => 91.4, 'waist' => 72.0]],
+        source: 'ai_photo',
+    );
+
+    $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($id: ID!, $input: ApplyRescanInput!) { applyMeasurementRescan(id: $id, input: $input) { applied { section field } } }',
+        'variables' => [
+            'id' => $measurement->id,
+            'input' => ['data' => ['upper_body' => ['bust' => 91.9]]],
+        ],
+    ]);
+
+    $response->assertJsonMissingPath('errors');
+    expect($measurement->fresh()->data_mm['upper_body']['bust'])->toBe(919);
+});

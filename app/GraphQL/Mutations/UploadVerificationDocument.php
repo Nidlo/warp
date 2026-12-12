@@ -91,11 +91,13 @@ final readonly class UploadVerificationDocument
 
     private function storePrivately(UploadedFile $file, string $userId): string
     {
-        $extension = $file->guessExtension() ?: 'bin';
+        if (str_starts_with((string) $file->getMimeType(), 'image/')) {
+            ['bytes' => $bytes, 'extension' => $extension] = ImageMetadataStripper::clean($file);
+        } else {
+            $bytes = (string) file_get_contents($file->getRealPath());
+            $extension = $file->guessExtension() ?: 'bin';
+        }
         $path = "verification/{$userId}/".bin2hex(random_bytes(16)).".{$extension}";
-        $bytes = str_starts_with((string) $file->getMimeType(), 'image/')
-            ? ImageMetadataStripper::strip($file)
-            : (string) file_get_contents($file->getRealPath());
 
         Storage::disk(VerificationDocument::PRIVATE_DISK)->put($path, $bytes);
 
