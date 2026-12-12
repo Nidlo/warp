@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace App\Filament\Resources\OrderResource\Pages;
 
 use App\Concerns\LogsAdminActions;
+use App\Enums\DisputeStatus;
 use App\Enums\OrderStatus;
+use App\Filament\Resources\DisputeResource;
 use App\Filament\Resources\OrderResource;
+use App\Models\Dispute;
 use App\Models\Order;
+use App\Models\User;
+use App\Services\Dispute\DisputeService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -33,7 +38,41 @@ class ViewOrder extends ViewRecord
         return [
             $this->emergencyEditStatusAction($order),
             $this->refundWithClawbackAction($order),
+            $this->openDisputeAction($order),
         ];
+    }
+
+    private function openDisputeAction(Order $order): Action
+    {
+        return Action::make('open_dispute')
+            ->label('Open dispute')
+            ->icon('heroicon-o-scale')
+            ->color('warning')
+            ->visible(fn (): bool => Auth::user()?->can('openDispute', Dispute::class) === true
+                && ! $order->disputes()->whereIn('status', [DisputeStatus::Open, DisputeStatus::Investigating])->exists())
+            ->modalDescription('Records a dispute raised by the client or designer (for example through support) so it can be investigated and resolved from the Disputes list.')
+            ->form([
+                Textarea::make('reason')
+                    ->label('What is disputed')
+                    ->required()
+                    ->minLength(10)
+                    ->maxLength(2000),
+            ])
+            ->action(function (array $data) use ($order): void {
+                /** @var User $admin */
+                $admin = Auth::user();
+                $dispute = app(DisputeService::class)->openDispute($order, $admin, $data['reason']);
+
+                FilamentNotification::make()
+                    ->title('Dispute opened')
+                    ->success()
+                    ->actions([
+                        \Filament\Notifications\Actions\Action::make('view')
+                            ->label('View dispute')
+                            ->url(DisputeResource::getUrl('view', ['record' => $dispute])),
+                    ])
+                    ->send();
+            });
     }
 
     private function emergencyEditStatusAction(Order $order): Action

@@ -261,3 +261,35 @@ it('grants view to support and finance roles, denies moderator without permissio
     expect($this->moderator->can('view', $this->order))->toBeFalse();
     expect($this->admin->can('view', $this->order))->toBeTrue();
 });
+
+// ── Open dispute ──────────────────────────────────────────────────
+
+it('opens an audit-logged dispute on the order', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewOrder::class, ['record' => $this->order->getKey()])
+        ->callAction('open_dispute', data: ['reason' => 'Client reports the garment does not match the agreed style.']);
+
+    $dispute = App\Models\Dispute::query()->where('order_id', $this->order->id)->sole();
+    expect($dispute->status)->toBe(App\Enums\DisputeStatus::Open)
+        ->and($dispute->opened_by)->toBe($this->admin->id);
+    expect(AuditLog::query()->where('action', 'dispute.opened')->exists())->toBeTrue();
+});
+
+it('hides open dispute while one is already open', function (): void {
+    App\Models\Dispute::factory()->create(['order_id' => $this->order->id, 'opened_by' => $this->client->id]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewOrder::class, ['record' => $this->order->getKey()])
+        ->assertActionHidden('open_dispute');
+});
+
+it('does not offer open dispute to staff without dispute or user access', function (): void {
+    $staff = User::factory()->create();
+
+    expect($staff->can('openDispute', App\Models\Dispute::class))->toBeFalse();
+
+    $staff->givePermissionTo(Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'dispute.view', 'guard_name' => 'web']));
+
+    expect($staff->fresh()->can('openDispute', App\Models\Dispute::class))->toBeTrue();
+});
