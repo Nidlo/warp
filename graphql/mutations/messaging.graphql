@@ -16,4 +16,10 @@ extend type Mutation {
         @guard
         @throttle(maxAttempts: 20, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\StartTelegramLink")
+
+    "A wa.me link with a one-time code typed in. Sending it from WhatsApp verifies that phone and connects WhatsApp."
+    startWhatsappVerification: LinkStart!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StartWhatsappVerification")
 }
