@@ -25,6 +25,7 @@ final readonly class UnreadMessagesCount
         }
 
         return Message::whereIn('conversation_id', $conversationIds)
+            ->visible()
             ->forRecipient($user->id)
             ->unread()
             ->count();

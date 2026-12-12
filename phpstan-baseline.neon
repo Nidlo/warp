@@ -241,12 +241,6 @@ parameters:
 			path: app/GraphQL/Mutations/UpdateOrder.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$created_at\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/ConversationMessages.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$avatar_url\.$#'
 			identifier: property.notFound
 			count: 1
@@ -329,12 +323,6 @@ parameters:
 			identifier: property.notFound
 			count: 1
 			path: app/GraphQL/Queries/PaymentStatus.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/GraphQL/Types/ConversationUnreadCount.php
 
 		-
 			message: '#^Access to an undefined property Illuminate\\Contracts\\Auth\\Authenticatable\:\:\$email\.$#'
@@ -467,18 +455,6 @@ parameters:
 			identifier: property.notFound
 			count: 1
 			path: app/Services/Measurement/MeasurementService.php
-
-		-
-			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:forRecipient\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: app/Services/Messaging/MessageService.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Services/Notification/NotificationService.php
 
 		-
 			message: '#^Cannot call method lt\(\) on string\.$#'

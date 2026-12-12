@@ -39,10 +39,12 @@ final readonly class UpdateNotificationPreferences
                 continue;
             }
 
-            $currentPrefs[$snakeKey] = [
+            // Merge so channels this form does not show (the email opt-out
+            // set from an unsubscribe link) are kept.
+            $currentPrefs[$snakeKey] = array_merge($currentPrefs[$snakeKey] ?? [], [
                 'push' => (bool) $channels['push'],
                 'sms' => (bool) $channels['sms'],
-            ];
+            ]);
         }
 
         $user->update(['notification_preferences' => $currentPrefs]);

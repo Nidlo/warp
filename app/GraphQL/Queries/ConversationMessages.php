@@ -35,7 +35,7 @@ final readonly class ConversationMessages
         }
 
         $first = $args['first'] ?? 50;
-        $query = $conversation->messages()->with('sender');
+        $query = $conversation->messages()->visible()->with('sender');
 
         if (isset($args['before']) && $args['before'] !== null) {
             $query->where('created_at', '<', Carbon::parse($args['before']));

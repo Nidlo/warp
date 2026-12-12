@@ -372,6 +372,16 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $now >= $start && $now < $end;
     }
 
+    /**
+     * When the current quiet-hours window ends, for deferring delivery.
+     */
+    public function quietHoursEnd(): \Illuminate\Support\Carbon
+    {
+        $end = now()->setTimeFromTimeString((string) $this->quiet_hours_end);
+
+        return $end->lessThanOrEqualTo(now()) ? $end->addDay() : $end;
+    }
+
     public function wantsChannel(NotificationType $type, string $channel): bool
     {
         $prefs = $this->notification_preferences ?? [];
