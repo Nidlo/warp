@@ -141,9 +141,6 @@ class PaymentService
             ],
         );
 
-        // Use gateway manager (Moolre primary, Paystack fallback)
-        $response = $this->gatewayManager->initializePayment($initiationData);
-
         // Create payment record inside a SAVEPOINT so a partial-
         // unique-index violation rolls back ONLY the INSERT - not
         // whatever transaction the caller may already be in (e.g.
@@ -168,7 +165,7 @@ class PaymentService
                 'status' => PaymentStatus::Pending,
                 'reference' => $reference,
                 'idempotency_key' => $idempotencyKey,
-                'provider' => $response->provider,
+                'provider' => $this->gatewayManager->primaryProvider(),
             ]));
         } catch (QueryException $e) {
             if ($e->getCode() === '23505') {
@@ -189,8 +186,14 @@ class PaymentService
             throw $e;
         }
 
+        // The row exists before the gateway is called, so a webhook for this
+        // reference always finds it and a duplicate initiate is stopped by
+        // the unique index before any checkout is created.
+        $response = $this->gatewayManager->initializePayment($initiationData);
+
         if (! $response->success) {
             $payment->update([
+                'provider' => $response->provider,
                 'status' => PaymentStatus::Failed,
                 'metadata' => ['error' => $response->message],
             ]);
@@ -203,6 +206,7 @@ class PaymentService
         // Handle Moolre OTP requirement (first-time payer)
         if ($response->requiresOtp) {
             $payment->update([
+                'provider' => $response->provider,
                 'session_id' => $response->sessionId,
                 'metadata' => [
                     'requires_otp' => true,
@@ -215,6 +219,7 @@ class PaymentService
 
         // Store provider response data
         $payment->update([
+            'provider' => $response->provider,
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
             'metadata' => [
@@ -325,8 +330,6 @@ class PaymentService
             redirectUrl: $redirectUrl,
         );
 
-        $response = $this->gatewayManager->initializePayment($initiationData);
-
         try {
             $payment = DB::transaction(fn () => Payment::create([
                 'order_id' => $order->id,
@@ -341,7 +344,7 @@ class PaymentService
                 'status' => PaymentStatus::Pending,
                 'reference' => $reference,
                 'idempotency_key' => $idempotencyKey,
-                'provider' => $response->provider,
+                'provider' => $this->gatewayManager->primaryProvider(),
             ]));
         } catch (QueryException $e) {
             if ($e->getCode() === '23505') {
@@ -358,8 +361,14 @@ class PaymentService
             throw $e;
         }
 
+        // The row exists before the gateway is called, so a webhook for this
+        // reference always finds it and a duplicate initiate is stopped by
+        // the unique index before any checkout is created.
+        $response = $this->gatewayManager->initializePayment($initiationData);
+
         if (! $response->success) {
             $payment->update([
+                'provider' => $response->provider,
                 'status' => PaymentStatus::Failed,
                 'metadata' => ['error' => $response->message],
             ]);
@@ -374,6 +383,7 @@ class PaymentService
         // and the webhook closes the Payment row out from
         // markPaymentSuccess when the customer approves.
         $payment->update([
+            'provider' => $response->provider,
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
             'metadata' => [
@@ -771,6 +781,22 @@ class PaymentService
         $this->recordRefundAttempt($payment, 'failed', (int) ($attempt['amount'] ?? 0), 'Confirmed not sent by finance.');
 
         return $payment->refresh();
+    }
+
+    /**
+     * Settle a processing refund from the gateway's transfer callback.
+     */
+    public function settleRefundTransfer(string $reference, bool $sent): ?Payment
+    {
+        $payment = Payment::query()->where('metadata->refund_attempt->reference', $reference)->first();
+
+        if ($payment === null) {
+            Log::warning('Refund transfer callback for unknown reference', ['reference' => $reference]);
+
+            return null;
+        }
+
+        return $sent ? $this->confirmRefundSent($payment) : $this->markRefundNotSent($payment);
     }
 
     /**
