@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\PayoutStatus;
 use App\Filament\Resources\OrderResource;
 use App\Filament\Resources\OrderResource\Pages\ListOrders;
 use App\Filament\Resources\OrderResource\Pages\ViewOrder;
@@ -160,7 +161,7 @@ it('refunds successful payments and claws back successful payouts', function ():
     $serviceMock->shouldReceive('initiateRefund')
         ->once()
         ->andReturnUsing(function (Payment $p): Payment {
-            $p->forceFill(['status' => PaymentStatus::Refunded->value])->save();
+            $p->forceFill(['status' => PaymentStatus::Refunded->value, 'metadata' => ['refunded_amount_pesewas' => $p->refundableAmount()]])->save();
 
             return $p;
         });
@@ -185,14 +186,44 @@ it('refunds successful payments and claws back successful payouts', function ():
     expect($this->designer->fresh()->balanceInt)->toBe(-36_000);
 });
 
-it('skips clawback when no successful payouts exist', function (): void {
+it('takes back a failed payout\'s wallet credit and closes it', function (): void {
     $payment = Payment::factory()->success()->create([
         'order_id' => $this->order->id,
         'payer_id' => $this->client->id,
-        'amount' => 40_000,
+    ]);
+    $payout = Payout::factory()->failed()->create([
+        'payment_id' => $payment->id,
+        'order_id' => $this->order->id,
+        'designer_id' => $this->designer->id,
     ]);
 
-    Payout::factory()->failed()->create([
+    $serviceMock = Mockery::mock(PaymentService::class);
+    $serviceMock->shouldReceive('initiateRefund')->once()->andReturnUsing(function (Payment $p): Payment {
+        $p->forceFill(['status' => PaymentStatus::Refunded->value, 'metadata' => ['refunded_amount_pesewas' => $p->refundableAmount()]])->save();
+
+        return $p;
+    });
+    app()->instance(PaymentService::class, $serviceMock);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewOrder::class, ['record' => $this->order->getKey()])
+        ->callAction('refund_with_clawback', data: [
+            'reason' => 'Failed payout: the money is still in the designer wallet.',
+        ]);
+
+    $log = AuditLog::query()->where('action', 'order.refund_with_clawback')->first();
+    expect($log->metadata['refunded_payments'])->toBe(1);
+    expect($log->metadata['clawback_payouts'])->toBe(1);
+    expect($payout->fresh()->status)->toBe(PayoutStatus::Refunded);
+});
+
+it('does not claw back when the refund is not confirmed', function (): void {
+    $payment = Payment::factory()->success()->create([
+        'order_id' => $this->order->id,
+        'payer_id' => $this->client->id,
+    ]);
+    Payout::factory()->success()->create([
         'payment_id' => $payment->id,
         'order_id' => $this->order->id,
         'designer_id' => $this->designer->id,
@@ -206,13 +237,13 @@ it('skips clawback when no successful payouts exist', function (): void {
 
     Livewire\Livewire::test(ViewOrder::class, ['record' => $this->order->getKey()])
         ->callAction('refund_with_clawback', data: [
-            'reason' => 'Refund-only path: payout failed so nothing to claw back.',
+            'reason' => 'Gateway rejected the refund; designer must not be debited.',
         ]);
 
     $log = AuditLog::query()->where('action', 'order.refund_with_clawback')->first();
-    expect($log->metadata['refunded_payments'])->toBe(1);
+    expect($log->metadata['refund_failures'])->toBe(1);
     expect($log->metadata['clawback_payouts'])->toBe(0);
-    expect($log->metadata['clawback_total_pesewas'])->toBe(0);
+    expect($this->designer->fresh()->balanceInt)->toBe(0);
 });
 
 it('denies refund to non-super-admin (Policy)', function (): void {
