@@ -10,4 +10,10 @@ extend type Mutation {
         @guard
         @throttle(maxAttempts: 20, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\MakePrimaryContactChannel")
+
+    "A one-time link that opens the Nidlo bot in Telegram and connects the signed-in user's chat."
+    startTelegramLink: LinkStart!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StartTelegramLink")
 }

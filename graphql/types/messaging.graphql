@@ -16,3 +16,9 @@ type MessagingChannel {
     "The chat app used by default for order and payment updates."
     isPrimary: Boolean! @rename(attribute: "is_primary")
 }
+
+"A one-time link that connects a chat app to the signed-in user."
+type LinkStart {
+    url: String!
+    expiresAt: DateTime!
+}
