@@ -51,3 +51,45 @@ input NotificationPreferencesInput {
     payoutProcessed: NotificationChannelsInput
     externalPaymentRecorded: NotificationChannelsInput
 }
+
+"A kind of message a user can route to chat apps and other channels."
+enum NotificationCategoryKey {
+    ORDERS @enum(value: "orders")
+    PAYMENTS @enum(value: "payments")
+    MESSAGES @enum(value: "messages")
+    REMINDERS @enum(value: "reminders")
+    MARKETING @enum(value: "marketing")
+}
+
+"A way Nidlo can reach a user."
+enum NotificationChannelKey {
+    IN_APP @enum(value: "in_app")
+    PUSH @enum(value: "push")
+    EMAIL @enum(value: "email")
+    SMS @enum(value: "sms")
+    TELEGRAM @enum(value: "telegram")
+    WHATSAPP @enum(value: "whatsapp")
+}
+
+type NotificationCell {
+    channel: NotificationChannelKey!
+    enabled: Boolean!
+    "False when the channel can't reach the user yet (not connected, no email, no device)."
+    available: Boolean!
+}
+
+type NotificationRow {
+    category: NotificationCategoryKey!
+    label: String!
+    "Notification types filed under this category."
+    types: [String!]!
+    cells: [NotificationCell!]!
+}
+
+type NotificationMatrix {
+    rows: [NotificationRow!]!
+    "Quiet-hours start in 24h HH:MM (UTC). Null when no window is set."
+    quietHoursStart: String
+    "Quiet-hours end in 24h HH:MM (UTC). Null when no window is set."
+    quietHoursEnd: String
+}

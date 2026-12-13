@@ -13,4 +13,9 @@ extend type Query {
     myNotificationPreferences: NotificationCategoryPreferences!
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\MyNotificationPreferences")
+
+    "The signed-in user's notification choices as categories by channels."
+    notificationMatrix: NotificationMatrix!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\NotificationMatrix")
 }
