@@ -7,6 +7,7 @@ use App\Models\Notification;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\RateLimiter;
 
 uses(RefreshDatabase::class);
 
@@ -80,12 +81,21 @@ it('refuses to send an update without a session', function () {
     expect(Order::query()->count())->toBe(0);
 });
 
+it('clears rate-limit counters between runs', function () {
+    RateLimiter::hit('e2e-counter');
+
+    $this->postJson('/__testing/reset')->assertNoContent();
+
+    expect(RateLimiter::attempts('e2e-counter'))->toBe(0);
+});
+
 it('answers 404 outside the testing environment', function () {
     app()->detectEnvironment(fn () => 'production');
 
     $this->postJson('/__testing/login', ['email' => 'x@test.nidlo.local'])->assertNotFound();
     $this->postJson('/__testing/designer-invite')->assertNotFound();
     $this->postJson('/__testing/notify')->assertNotFound();
+    $this->postJson('/__testing/reset')->assertNotFound();
 
     expect(User::query()->count())->toBe(0);
 });
