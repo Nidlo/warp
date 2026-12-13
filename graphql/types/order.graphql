@@ -3,6 +3,8 @@ type OrderType {
     clientId: ID @rename(attribute: "client_id")
     designerId: ID! @rename(attribute: "designer_id")
     clientPhone: String @rename(attribute: "client_phone")
+    "The client's WhatsApp number (digits, no +), only for the order's designer and only when the client allows WhatsApp order updates. Null otherwise."
+    clientWhatsappNumber: String @field(resolver: "App\\GraphQL\\Types\\OrderWhatsappField@clientWhatsappNumber")
     clientName: String @rename(attribute: "client_name")
     isInternal: Boolean! @rename(attribute: "is_internal")
     measurementId: ID @rename(attribute: "measurement_id")
