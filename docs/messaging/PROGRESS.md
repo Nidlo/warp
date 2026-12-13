@@ -110,11 +110,24 @@ Status: not started · in progress · done.
 
 ## Phase 6: designer "Send update on WhatsApp"
 
-- **Status:** not started
+- **Status:** done.
+- **What changed:**
+  - `Order.clientWhatsappNumber` gives the order's designer, and nobody else, the client's number as digits. For a walk-in client it is the phone on the order. For a linked client it is their phone only when it is verified and they take order updates on WhatsApp.
+  - `logManualWhatsappSend` logs each tap in `delivery_logs` as `whatsapp_manual`, cost 0. Walk-in taps have no user, so `delivery_logs.user_id` is now nullable. Limited to 30 an hour per designer.
+  - weft: the designer's order page has "Send update on WhatsApp". It opens their own WhatsApp with "Hi <name>, your Nidlo order NID-XXXXXXXX is now <status>. Track it here: <link>" typed in. The order header now shows the same `NID-` reference as messages.
+- **Files (warp):** `app/GraphQL/Types/OrderWhatsappField.php`, `app/GraphQL/Mutations/LogManualWhatsappSend.php`, `database/migrations/2026_12_13_090000_make_delivery_logs_user_id_nullable.php`, `graphql/{types,mutations}/order.graphql`
+- **Files (weft):** `src/components/order/whatsapp-update-button.tsx`, `src/lib/utils/{share-link,order}.ts`, `src/app/(private)/orders/[id]/page.tsx`
+- **Tests added:** `tests/Feature/Order/ClientWhatsappNumberTest.php`; weft `src/components/order/whatsapp-update-button.test.tsx`, `src/lib/utils/share-link.test.ts`
+- **Manual steps for Snad:** run `php artisan migrate` on each server.
 
 ## Phase 7: social links on profiles
 
-- **Status:** not started (fields and profile icons already built; portfolio sharing remains)
+- **Status:** done.
+- **What changed:**
+  - The social fields (Instagram, TikTok, Facebook, X, Snapchat, WhatsApp) and their profile icons were already in place.
+  - weft: a portfolio piece opened on a designer's page has WhatsApp, Copy Link and share-sheet buttons for that piece. The link is `/designer/<slug>?item=<public_id>`, and opening it shows the same piece.
+- **Files (weft):** `src/app/designer/[slug]/{page,designer-profile-view}.tsx`, `src/components/shared/share-buttons.tsx` (`message`), `src/components/ui/image-lightbox.tsx` (`actions`)
+- **Tests added:** weft `src/app/designer/[slug]/designer-profile-view.test.tsx` (two cases)
 
 ## Later (flags only)
 
