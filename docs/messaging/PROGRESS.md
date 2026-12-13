@@ -30,9 +30,20 @@ Status: not started · in progress · done.
 
 ## Phase 2: contact channels and phone verification
 
-- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done, and a phone can be verified by sharing it with the Telegram bot (Phase 4) or by sending one WhatsApp message (Phase 5). The paid code fallback comes next; the app screens come with the settings work.
-- **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`
-- **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`
+- **Status:** done.
+- **What changed:**
+  - The `contact_channels` table and its API (list, disconnect, make primary).
+  - A phone can be verified for free by sharing it with the Telegram bot (Phase 4) or by sending one WhatsApp message (Phase 5).
+  - "Get a code instead" sends the code through the first sender in `MESSAGING_VERIFICATION_DRIVERS` that is configured and succeeds: the WhatsApp `verification_code` template, the Telegram Gateway, then SMS. If they all fail, the user sees "We couldn't send a code right now. Try again in a few minutes." Phone sign-in under the legacy flag still uses SMS only.
+  - weft: Settings > "Phone & messaging apps" shows the verified phone and the connected chat apps, and offers "Connect Telegram", "Verify on WhatsApp" and "Get a code instead". While it waits for the bot or WhatsApp it polls every 3 seconds, for up to 10 minutes, and only while the screen is open. It opens only `https://t.me/` and `https://wa.me/` links from the server.
+  - Client and designer onboarding have an optional "Phone" step with "Skip for now". The client's first step no longer asks for a phone.
+- **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`, `app/Services/Messaging/PhoneVerification/*`, `app/Services/Auth/OtpService.php`, `app/GraphQL/Mutations/RequestContactChange.php`
+- **Files (weft):** `src/components/messaging/{phone-verify-options,phone-step}.tsx`, `src/app/(private)/settings/messaging/page.tsx`, `src/app/(private)/settings/page.tsx`, `src/app/(private)/onboarding/{page,client/page,client/step-basic-info}.tsx`, `src/components/shared/onboarding-shell.tsx`, `src/lib/graphql/{queries,mutations}/messaging.ts`
+- **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`, `tests/Feature/Auth/PhoneCodeFallbackTest.php`; weft `src/components/messaging/phone-verify-options.test.tsx`, `src/app/(private)/settings/messaging/page.test.tsx`
+- **Env keys used:** `MESSAGING_VERIFICATION_DRIVERS`, `TELEGRAM_GATEWAY_TOKEN` (already in `.env.example`)
+- **Manual steps for Snad:**
+  1. To use the Telegram Gateway, open an account at gateway.telegram.org, add funds and set `TELEGRAM_GATEWAY_TOKEN`. Leave it empty to skip that sender.
+  2. The WhatsApp sender needs the approved `verification_code` authentication template (Phase 5).
 
 ## Phase 3: notification layer
 
