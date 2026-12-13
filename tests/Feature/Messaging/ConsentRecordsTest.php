@@ -62,12 +62,14 @@ it('records a withdrawn consent when a chat app is disconnected', function (): v
 });
 
 it('records only the switches a settings save actually changed', function (): void {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['phone' => '+233241234567']);
 
-    $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => 'mutation ($input: NotificationPreferencesInput!) { updateNotificationPreferences(input: $input) { orderCreated { push sms } } }',
-        'variables' => ['input' => ['orderCreated' => ['push' => true, 'sms' => true]]],
-    ])->assertJsonMissingPath('errors');
+    foreach ([['SMS', true], ['SMS', true]] as [$channel, $enabled]) {
+        $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+            'query' => 'mutation ($ch: NotificationChannelKey!, $e: Boolean!) { setNotificationPreference(category: ORDERS, channel: $ch, enabled: $e) { category } }',
+            'variables' => ['ch' => $channel, 'e' => $enabled],
+        ])->assertJsonMissingPath('errors');
+    }
 
     $consent = NotificationConsent::query()->sole();
     expect($consent)

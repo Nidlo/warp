@@ -16,42 +16,6 @@ type NotificationConnection {
     paginatorInfo: PaginatorInfo!
 }
 
-type NotificationChannels {
-    push: Boolean!
-    sms: Boolean!
-}
-
-type NotificationCategoryPreferences {
-    orderCreated: NotificationChannels!
-    orderStatusChanged: NotificationChannels!
-    messageReceived: NotificationChannels!
-    paymentReceived: NotificationChannels!
-    paymentConfirmed: NotificationChannels!
-    reviewReceived: NotificationChannels!
-    payoutProcessed: NotificationChannels!
-    externalPaymentRecorded: NotificationChannels!
-    "Quiet-hours start in 24h HH:MM (UTC). Null when no window is set."
-    quietHoursStart: String
-    "Quiet-hours end in 24h HH:MM (UTC). Null when no window is set."
-    quietHoursEnd: String
-}
-
-input NotificationChannelsInput {
-    push: Boolean!
-    sms: Boolean!
-}
-
-input NotificationPreferencesInput {
-    orderCreated: NotificationChannelsInput
-    orderStatusChanged: NotificationChannelsInput
-    messageReceived: NotificationChannelsInput
-    paymentReceived: NotificationChannelsInput
-    paymentConfirmed: NotificationChannelsInput
-    reviewReceived: NotificationChannelsInput
-    payoutProcessed: NotificationChannelsInput
-    externalPaymentRecorded: NotificationChannelsInput
-}
-
 "A kind of message a user can route to chat apps and other channels."
 enum NotificationCategoryKey {
     ORDERS @enum(value: "orders")

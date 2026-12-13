@@ -9,11 +9,6 @@ extend type Query {
         @guard
         @field(resolver: "App\\GraphQL\\Queries\\UnreadNotificationsCount")
 
-    "Get the authenticated user's notification preferences (merged with defaults)."
-    myNotificationPreferences: NotificationCategoryPreferences!
-        @guard
-        @field(resolver: "App\\GraphQL\\Queries\\MyNotificationPreferences")
-
     "The signed-in user's notification choices as categories by channels."
     notificationMatrix: NotificationMatrix!
         @guard
