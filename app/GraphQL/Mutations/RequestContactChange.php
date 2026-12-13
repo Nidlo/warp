@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
 use App\Services\Auth\PhoneValidationService;
+use App\Services\Messaging\PhoneVerification\VerificationCodeSender;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
@@ -21,6 +22,7 @@ final readonly class RequestContactChange
         private OtpService $otpService,
         private AuthService $authService,
         private PhoneValidationService $phoneValidation,
+        private VerificationCodeSender $codeSender,
     ) {}
 
     /**
@@ -49,7 +51,7 @@ final readonly class RequestContactChange
         $this->authService->assertContactAvailable($user, $channel, $value);
 
         return $channel === 'PHONE'
-            ? $this->otpService->requestOtp($value)
+            ? $this->otpService->requestOtp($value, $this->codeSender)
             : $this->otpService->requestEmailOtp($value);
     }
 }
