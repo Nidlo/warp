@@ -6,6 +6,7 @@ namespace App\GraphQL\Types;
 
 use App\Enums\NotificationCategory;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 
 final class OrderWhatsappField
@@ -24,6 +25,7 @@ final class OrderWhatsappField
         if ($order->client_id === null) {
             $phone = $order->client_phone;
         } else {
+            /** @var User|null $client */
             $client = $order->client;
             $phone = $client !== null
                 && $client->phone_verified_at !== null
