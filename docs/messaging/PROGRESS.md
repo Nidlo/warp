@@ -131,4 +131,11 @@ Status: not started · in progress · done.
 
 ## Later (flags only)
 
-- **Status:** not started
+- **Status:** done (flags and interfaces only; nothing runs and nothing is bound).
+- **Files (warp):** `app/Services/Messaging/Later/{EmbeddedSignupProvider,InboxProvider,FlowHandler}.php`
+- **Tests added:** none (no behaviour)
+- **Env keys used:** `FEATURE_WHATSAPP_COEXISTENCE`, `FEATURE_META_INBOX`, `FEATURE_WHATSAPP_FLOWS` (all `false`, already in `.env.example`)
+- **What each needs before it can start:**
+  1. `EmbeddedSignupProvider` (`FEATURE_WHATSAPP_COEXISTENCE`): designers send updates from their own WhatsApp Business number through Embedded Signup v4. Nidlo must be an approved Meta Tech Provider; each designer adds a payment method in Meta; throughput is 20 messages a second per number.
+  2. `InboxProvider` (`FEATURE_META_INBOX`): Messenger and Instagram DMs in one inbox. Replies are allowed within 24 hours of the last message; after that only through the human-agent path. Needs the page and Instagram account linked to the Meta app with messaging permissions approved.
+  3. `FlowHandler` (`FEATURE_WHATSAPP_FLOWS`): WhatsApp Flows screens, starting with an AI support agent that can act in the chat. Needs Flows enabled on the WhatsApp Business Account and a Flow endpoint key pair.
