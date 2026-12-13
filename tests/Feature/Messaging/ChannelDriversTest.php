@@ -81,7 +81,7 @@ it('composes a review reminder email', function (): void {
 
 it('texts the composed sms and maps failure to an error code', function (): void {
     $sms = Mockery::mock(SmsService::class);
-    $expected = NotificationService::composeSmsMessage('Order update', 'Your order is now Sewing', 'https://nidlo.test/orders/o1');
+    $expected = NotificationService::composeSmsMessage('Order update', 'Your order is now Sewing', 'https://nidlo.test/orders/o1', route('notifications.preferences-link'));
     $sms->expects('send')->with('+233241234567', $expected, 'order_status_changed', Mockery::any())->andReturn(true);
     $sms->expects('send')->andThrow(new RuntimeException('gateway down'));
     $channel = new SmsChannel($sms);

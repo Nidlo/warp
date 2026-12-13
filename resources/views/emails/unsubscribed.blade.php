@@ -11,5 +11,5 @@
         In-app and push notifications are still on so you don't miss order updates or messages. Re-enable email any time from your settings.
     </p>
 
-    @include('emails.partials.button', ['url' => $frontendUrl.'/settings/notifications', 'label' => 'Manage preferences'])
+    @include('emails.partials.button', ['url' => $frontendUrl.'/notifications/preferences', 'label' => 'Manage preferences'])
 @endsection

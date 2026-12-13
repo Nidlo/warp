@@ -80,7 +80,7 @@ it('records only the switches a settings save actually changed', function (): vo
 it('records an email opt-out for each category the unsubscribe link turned off', function (): void {
     $user = User::factory()->create(['notification_preferences' => []]);
 
-    $this->get(URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]))->assertSuccessful();
+    $this->post(URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]))->assertSuccessful();
 
     $categories = NotificationConsent::query()->pluck('category')->map->value->sort()->values()->all();
     expect($categories)->toBe(['orders', 'payments', 'reminders'])
