@@ -23,6 +23,7 @@ use Illuminate\Support\Facades\Redis;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::flush();
 
@@ -44,6 +45,11 @@ beforeEach(function () {
 /** POST a requestOtp from a specific (simulated CGNAT) client IP. */
 function requestOtpFromIp(string $phone, string $ip): \Illuminate\Testing\TestResponse
 {
+    \App\Models\User::query()->firstOrCreate(
+        ['phone' => \App\Services\Auth\PhoneValidationService::normalize($phone)],
+        ['email' => null, 'email_verified_at' => null],
+    );
+
     return test()->call(
         'POST',
         '/graphql',

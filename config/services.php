@@ -67,6 +67,10 @@ return [
         'from_name' => env('MAIL_FROM_NAME', 'Nidlo'),
     ],
 
+    'brevo' => [
+        'key' => env('BREVO_API_KEY'),
+    ],
+
     'healthchecks' => [
         'scheduler_url' => env('HEALTHCHECKS_SCHEDULER_URL'),
     ],

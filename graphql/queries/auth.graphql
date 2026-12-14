@@ -1,4 +1,7 @@
 extend type Query {
     "Get the currently authenticated user."
     me: User! @guard @field(resolver: "App\\GraphQL\\Queries\\Me")
+
+    "Sign-in methods to offer on the sign-in page."
+    authOptions: AuthOptions! @field(resolver: "App\\GraphQL\\Queries\\AuthOptions")
 }

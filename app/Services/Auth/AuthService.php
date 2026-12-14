@@ -40,6 +40,24 @@ class AuthService
     ) {}
 
     /**
+     * The account that may still sign in by phone while legacy phone
+     * sign-in is on: one holding this number (including a soft-deleted one
+     * inside its recovery window) that has no verified email yet. Null when
+     * phone sign-in is off, the number is unknown, or the account already
+     * signs in by email.
+     */
+    public function legacyPhoneAccount(string $phone): ?User
+    {
+        if (! config('auth.otp.legacy_phone_login')) {
+            return null;
+        }
+
+        $user = User::withTrashed()->where('phone', PhoneValidationService::normalize($phone))->first();
+
+        return $user !== null && $user->email_verified_at === null ? $user : null;
+    }
+
+    /**
      * Find or create a user by phone number after OTP verification.
      *
      * If the phone matches a soft-deleted account still inside its recovery

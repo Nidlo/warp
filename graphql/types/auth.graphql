@@ -13,6 +13,14 @@ type AuthPayload {
     claimedMeasurementsCount: Int!
     "Populated when the OTP-verified phone belongs to a soft-deleted account still inside its recovery window. The caller has NOT been signed in; show the restore prompt and call `restoreAccount` or `declineRestore`."
     pendingRestore: PendingRestore
+    "True after a legacy phone sign-in by an account with no verified email: the PWA asks for an email before anything else."
+    requiresEmail: Boolean! @field(resolver: "App\\GraphQL\\Types\\AuthPayloadField@requiresEmail")
+}
+
+"Which sign-in methods the PWA should offer."
+type AuthOptions {
+    "Phone sign-in is still offered to existing phone-only accounts."
+    legacyPhoneLogin: Boolean!
 }
 
 "Surface set when an OTP-verified phone matches a soft-deleted account inside its recovery window. The caller is not signed in; they choose between `restoreAccount` (revive the existing account) and `declineRestore` (let the soft-delete run its course and start fresh after the window closes)."

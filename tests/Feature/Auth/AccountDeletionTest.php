@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Redis;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
 

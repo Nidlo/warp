@@ -483,59 +483,47 @@ supervisorctl status nidlo-reverb-production
 
 > **Why we bind to 127.0.0.1:6001 (not 0.0.0.0:8080).** Public traffic enters at 443 on nginx, which proxies the `/app` and `/apps` paths to the loopback Reverb. Exposing Reverb directly to the internet bypasses the firewall rules and TLS termination. Staging mirrors this on `127.0.0.1:6002` so the two envs coexist on one VPS.
 
-### A.9.5 - Supervisor for the queue worker
+### A.9.5 - Supervisor for the queue workers (Horizon)
 
-**Critical.** Without these workers, every dispatched job sits in Redis untouched: payouts queue but never execute, AI scans stay "pending" forever, no emails / push / SMS are sent, account deletion (RTBF) silently fails. `QUEUE_CONNECTION=redis` in the `.env` only routes jobs **to** Redis - something has to **consume** them.
+**Critical.** Without these workers, every dispatched job sits in Redis untouched: payouts queue but never execute, AI scans stay "pending" forever, no emails / push / SMS / chat messages are sent, account deletion (RTBF) silently fails. `QUEUE_CONNECTION=redis` in the `.env` only routes jobs **to** Redis - something has to **consume** them.
+
+Laravel Horizon is that consumer. Supervisor runs one `artisan horizon` master process; Horizon starts and scales the workers defined in `config/horizon.php`:
+
+| Horizon supervisor | Queue | Carries | Settings |
+|---|---|---|---|
+| `supervisor-default` | `default` | payouts, AI scans, account deletion, broadcasts | tries 3, backoff 10 s, timeout 60 s, restart after 1 h or 1000 jobs; production up to 5 processes, staging 2 |
+| `supervisor-messaging` | `messaging` | notification delivery: push, email, SMS, Telegram, WhatsApp | tries 3, backoff 30 s, timeout 30 s; production up to 3 processes, staging 1 |
+
+Install with `make deploy-configs`, which copies `deploy/supervisor/nidlo-queue-$APP_ENV.conf` (program `nidlo-queue-<env>`, command `artisan horizon`, `numprocs=1`, `stopwaitsecs=3600`):
 
 ```bash
-cat > /etc/supervisor/conf.d/nidlo-queue-production.conf <<'CONF'
-[program:nidlo-queue-production]
-process_name=%(program_name)s_%(process_num)02d
-command=/usr/bin/php /var/www/nidlo/warp-production/artisan queue:work redis --sleep=3 --tries=3 --max-time=3600 --max-jobs=1000 --backoff=10
-autostart=true
-autorestart=true
-stopasgroup=true
-killasgroup=true
-user=deploy
-numprocs=5
-redirect_stderr=true
-stdout_logfile=/var/log/supervisor/nidlo-queue-production.log
-stdout_logfile_maxbytes=10MB
-stdout_logfile_backups=5
-stopwaitsecs=3600
-CONF
-
-supervisorctl reread
-supervisorctl update
+sudo make deploy-configs
 supervisorctl status | grep nidlo-queue-production
 ```
 
-Flag rationale (worth understanding because tuning these is a real choice you'll re-make under load):
+- `stopwaitsecs=3600` - supervisor waits up to an hour for in-flight jobs to finish on `stop` / `restart`. Critical: a deploy mid-payment-transfer must not kill a worker between "debit buyer" and "credit designer".
+- Staging and production share one Redis server but use different `REDIS_DB` values, so their Horizon data and queues stay apart.
 
-- `--sleep=3` - poll interval when the queue is empty. Low overhead + fast wake on a new job.
-- `--tries=3` - retry a failing job three times before moving it to `failed_jobs`. Anything past three is almost always a real bug, not a transient.
-- `--max-time=3600` + `--max-jobs=1000` - the worker exits after 1 hour or 1000 jobs, and supervisor restarts it. Two independent guardrails against PHP memory bloat over long-lived processes.
-- `--backoff=10` - 10s between retries. Gives transient Moolre / SMS provider errors room to recover before the next attempt.
-- `numprocs=5` - five parallel workers. Beta scale (2-3) works on as few as 2; AI scans are long-running so 5 keeps short jobs from starving behind them. Each worker is a separate PHP process (~50-80 MB) so do the multiplication when sizing the VPS.
-- `stopwaitsecs=3600` - supervisor waits up to an hour for an in-flight job to finish on `stop` / `restart`. Critical: a deploy mid-payment-transfer must not kill the worker between "debit buyer" and "credit designer". Matches `--max-time`.
+Dashboard: `/admin/horizon`. It uses the admin session cookie and the `ADMIN_ALLOWED_IPS` allowlist, and opens only for an active admin with settings access. Job payloads can contain user data, so it is closed to everyone else in every environment, including `local`.
 
 Quick sanity:
 
 ```bash
-# Are the procs running and the queue draining?
 supervisorctl status | grep nidlo-queue-production
-redis-cli -n 0 LLEN queues:default     # should be near 0
+php artisan horizon:status        # "Horizon is running."
 ```
 
-If they're stuck in `STARTING` or flip to `FATAL`, the log is the first thing to check:
+If it is stuck in `STARTING` or flips to `FATAL`, check the log first:
 
 ```bash
 tail -50 /var/log/supervisor/nidlo-queue-production.log
 ```
 
-The most common cause is a permissions mismatch: the `user=deploy` line must match the actual file owner of `/var/www/nidlo/warp-production/.env` (otherwise the workers can't read the env and immediately die).
+The most common cause is a permissions mismatch: the `user=deploy` line must match the actual file owner of `/var/www/nidlo/warp-production/.env`.
 
-> **Deploy semantics.** `make deploy` runs `php artisan queue:restart`, which sets a Redis signal flag. Running workers check the flag between jobs; when they see it, they exit cleanly. Supervisor's `autorestart=true` brings them back, now running the new code. You do **not** need to `supervisorctl restart` the queue program on deploy. (Reverb is different - its WebSocket process holds long-lived connections, so the Makefile restarts it explicitly.)
+> **Deploy semantics.** `make deploy` runs `php artisan horizon:terminate`: Horizon finishes in-flight jobs, exits, and supervisor's `autorestart=true` brings it back on the new code. You do **not** need to `supervisorctl restart` the queue program on deploy. (Reverb is different - its WebSocket process holds long-lived connections, so the Makefile restarts it explicitly.)
+
+> **First switch from `queue:work`.** On a server still running the old `queue:work` program, run `sudo make deploy-configs` once after pulling this change. `supervisorctl update` replaces the five `queue:work` processes with the single Horizon process under the same program name.
 
 ### A.10 - Narrow sudoers for the deploy user
 

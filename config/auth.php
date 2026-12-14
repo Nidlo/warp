@@ -119,4 +119,25 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | One-Time Codes
+    |--------------------------------------------------------------------------
+    |
+    | Email sign-in codes: lifetime, wrong tries before a lockout, and the
+    | lockout length. Phone sign-in stays available only to existing
+    | phone-only accounts while legacy_phone_login is on. The test email
+    | domain and code are honoured only when APP_ENV is testing.
+    |
+    */
+
+    'otp' => [
+        'ttl' => (int) env('AUTH_OTP_TTL', 600),
+        'max_attempts' => (int) env('AUTH_OTP_MAX_ATTEMPTS', 5),
+        'lockout_seconds' => (int) env('AUTH_OTP_LOCKOUT_SECONDS', 900),
+        'legacy_phone_login' => (bool) env('AUTH_LEGACY_PHONE_LOGIN', false),
+        'test_email_domain' => env('TEST_EMAIL_DOMAIN'),
+        'test_code' => env('TEST_OTP_CODE'),
+    ],
+
 ];

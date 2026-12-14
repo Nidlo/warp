@@ -257,11 +257,11 @@ deploy: ## Deploy code update to server (maintenance mode + migrate + cache rebu
 		echo "  Pre-migration dump: $$(ls -1t $(BACKUP_DIR)/*.dump 2>/dev/null | head -1)"; \
 		exit 1; \
 	fi
-	# 6. Queue + Reverb. queue:restart is a signal flag in Redis - workers
-	#    exit cleanly on their next loop and supervisor's autorestart brings
-	#    them back running the new code. Reverb needs an explicit restart
-	#    because its long-lived WS process doesn't poll for signal flags.
-	php artisan queue:restart
+	# 6. Queue + Reverb. horizon:terminate lets in-flight jobs finish, then
+	#    Horizon exits and supervisor's autorestart brings it back running the
+	#    new code. Reverb needs an explicit restart because its long-lived WS
+	#    process doesn't poll for signal flags.
+	php artisan horizon:terminate
 	sudo supervisorctl restart nidlo-reverb-$(APP_ENV)
 	# 7. Maintenance mode OFF, traffic resumes against verified code.
 	php artisan up
