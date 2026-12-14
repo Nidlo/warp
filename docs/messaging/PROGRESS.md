@@ -71,7 +71,7 @@ Status: not started · in progress · done.
 
 ## Phase 4: Telegram bot
 
-- **Status:** backend done; the "Connect Telegram" button in the app comes with the settings screens.
+- **Status:** done. "Connect Telegram" is in Settings > Phone & messaging apps (Phase 2).
 - **What changed:**
   - `telegram:set-webhook` points the bot at `APP_URL/api/webhooks/telegram`.
   - The webhook accepts a call only with the right `X-Telegram-Bot-Api-Secret-Token` header, and handles each update once.
@@ -89,7 +89,7 @@ Status: not started · in progress · done.
 
 ## Phase 5: WhatsApp Cloud API
 
-- **Status:** backend done; the "Verify on WhatsApp" button in the app comes with the settings screens.
+- **Status:** done. "Verify on WhatsApp" is in Settings > Phone & messaging apps (Phase 2).
 - **What changed:**
   - One client for the official Cloud API, sending text, templates and authentication codes. Template names, languages and categories and the per-category costs live in `config/messaging.php`.
   - `GET /api/webhooks/whatsapp` answers Meta's subscription check only for `WHATSAPP_VERIFY_TOKEN`. `POST` accepts only a valid `X-Hub-Signature-256`.
@@ -110,12 +110,55 @@ Status: not started · in progress · done.
 
 ## Phase 6: designer "Send update on WhatsApp"
 
-- **Status:** not started
+- **Status:** done.
+- **What changed:**
+  - `Order.clientWhatsappNumber` gives the order's designer, and nobody else, the client's number as digits. For a walk-in client it is the phone on the order. For a linked client it is their phone only when it is verified and they take order updates on WhatsApp.
+  - `logManualWhatsappSend` logs each tap in `delivery_logs` as `whatsapp_manual`, cost 0. Walk-in taps have no user, so `delivery_logs.user_id` is now nullable. Limited to 30 an hour per designer.
+  - weft: the designer's order page has "Send update on WhatsApp". It opens their own WhatsApp with "Hi <name>, your Nidlo order NID-XXXXXXXX is now <status>. Track it here: <link>" typed in. The order header now shows the same `NID-` reference as messages.
+- **Files (warp):** `app/GraphQL/Types/OrderWhatsappField.php`, `app/GraphQL/Mutations/LogManualWhatsappSend.php`, `database/migrations/2026_12_13_090000_make_delivery_logs_user_id_nullable.php`, `graphql/{types,mutations}/order.graphql`
+- **Files (weft):** `src/components/order/whatsapp-update-button.tsx`, `src/lib/utils/{share-link,order}.ts`, `src/app/(private)/orders/[id]/page.tsx`
+- **Tests added:** `tests/Feature/Order/ClientWhatsappNumberTest.php`; weft `src/components/order/whatsapp-update-button.test.tsx`, `src/lib/utils/share-link.test.ts`
+- **Manual steps for Snad:** run `php artisan migrate` on each server.
 
 ## Phase 7: social links on profiles
 
-- **Status:** not started (fields and profile icons already built; portfolio sharing remains)
+- **Status:** done.
+- **What changed:**
+  - The social fields (Instagram, TikTok, Facebook, X, Snapchat, WhatsApp) and their profile icons were already in place.
+  - weft: a portfolio piece opened on a designer's page has WhatsApp, Copy Link and share-sheet buttons for that piece. The link is `/designer/<slug>?item=<public_id>`, and opening it shows the same piece.
+- **Files (weft):** `src/app/designer/[slug]/{page,designer-profile-view}.tsx`, `src/components/shared/share-buttons.tsx` (`message`), `src/components/ui/image-lightbox.tsx` (`actions`)
+- **Tests added:** weft `src/app/designer/[slug]/designer-profile-view.test.tsx` (two cases)
 
 ## Later (flags only)
 
-- **Status:** not started
+- **Status:** done (flags and interfaces only; nothing runs and nothing is bound).
+- **Files (warp):** `app/Services/Messaging/Later/{EmbeddedSignupProvider,InboxProvider,FlowHandler}.php`
+- **Tests added:** none (no behaviour)
+- **Env keys used:** `FEATURE_WHATSAPP_COEXISTENCE`, `FEATURE_META_INBOX`, `FEATURE_WHATSAPP_FLOWS` (all `false`, already in `.env.example`)
+- **What each needs before it can start:**
+  1. `EmbeddedSignupProvider` (`FEATURE_WHATSAPP_COEXISTENCE`): designers send updates from their own WhatsApp Business number through Embedded Signup v4. Nidlo must be an approved Meta Tech Provider; each designer adds a payment method in Meta; throughput is 20 messages a second per number.
+  2. `InboxProvider` (`FEATURE_META_INBOX`): Messenger and Instagram DMs in one inbox. Replies are allowed within 24 hours of the last message; after that only through the human-agent path. Needs the page and Instagram account linked to the Meta app with messaging permissions approved.
+  3. `FlowHandler` (`FEATURE_WHATSAPP_FLOWS`): WhatsApp Flows screens, starting with an AI support agent that can act in the chat. Needs Flows enabled on the WhatsApp Business Account and a Flow endpoint key pair.
+
+## End-to-end tests
+
+- **Status:** done.
+- **What changed:** the `auth` e2e group covers phone verification through Telegram and through WhatsApp, a notification choice surviving a reload, and an order update reaching the bell and opening the order, both from the list and from its `/n/` link. It passes twice in a row.
+- **Files (warp):** `routes/testing.php` (`/__testing/notify`, `/__testing/reset`), `app/Http/Controllers/Testing/{TestingNotificationController,TestingAuthController,TestingWebhookController}.php`. The webhook test routes answer the bot's replies locally, so no run reaches Telegram or Meta.
+- **Files (weft):** `playwright.config.ts` (`auth-setup` project), `e2e/setup/reset.setup.ts`, `e2e/helpers/messaging.ts`, `e2e/auth/add-phone-{telegram,whatsapp}.spec.ts`, `e2e/notifications/{preferences,deep-link}.spec.ts`, `e2e/README.md`
+- **Tests added:** `tests/Feature/Testing/TestingRoutesTest.php` (notify and reset cases)
+- **Running them:** seed the testing database (`php artisan migrate --seed --env=testing`) and serve warp with `CACHE_STORE=file`, as in `weft/e2e/README.md`. The warp test suite empties the testing database, so seed again after running it.
+
+## Manual steps before shipping
+
+In this order, on staging first, then production:
+
+1. Set `AUTH_LEGACY_PHONE_LOGIN=true` in the server `.env`, so phone-only accounts can still sign in.
+2. Run `sudo make deploy-configs` once, so supervisor runs Horizon with the `messaging` queue. Let the old queue drain before deploying.
+3. Deploy warp and weft together (the old notification preferences API is gone), then run `php artisan migrate`.
+4. Check `APP_URL` is the public API host: the `/n/` and `/p` links in push, SMS and WhatsApp point at it.
+5. Telegram: create the bot with @BotFather, set its name, picture and commands (`orders`, `order`, `help`, `stop`), set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` and `TELEGRAM_WEBHOOK_SECRET`, then run `php artisan telegram:set-webhook`.
+6. WhatsApp: in Meta Business, set up the WhatsApp Business Account, the phone number id and a permanent system-user token. Set the callback URL `https://<API host>/api/webhooks/whatsapp` with `WHATSAPP_VERIFY_TOKEN`, subscribe to `messages`, and submit the 6 templates (Phase 5). Set the `WHATSAPP_*` keys.
+7. If `MAIL_DRIVER_OTP=brevo`, set `BREVO_API_KEY` and verify the sender address in Brevo.
+8. Optional: open a Telegram Gateway account and set `TELEGRAM_GATEWAY_TOKEN` for the "Get a code instead" fallback.
+9. Run the phone-only count (Phase 0, command in AUDIT.md) each week. When it reaches 0, set `AUTH_LEGACY_PHONE_LOGIN=false` and run `php artisan config:cache`.
