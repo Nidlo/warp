@@ -6,6 +6,8 @@ use App\Http\Controllers\MeasurementPhotoController;
 use App\Http\Controllers\MoolreWebhookController;
 use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\SystemMaintenanceController;
+use App\Http\Controllers\TelegramWebhookController;
+use App\Http\Controllers\WhatsappWebhookController;
 use App\Http\Middleware\LogWebhookThrottleTrips;
 use Illuminate\Support\Facades\Route;
 
@@ -23,6 +25,18 @@ Route::post('/webhooks/moolre', MoolreWebhookController::class)
 Route::post('/webhooks/paystack', PaystackWebhookController::class)
     ->middleware([LogWebhookThrottleTrips::class, 'throttle:60,1'])
     ->name('webhooks.paystack');
+
+Route::post('/webhooks/telegram', TelegramWebhookController::class)
+    ->middleware([LogWebhookThrottleTrips::class, 'throttle:120,1'])
+    ->name('webhooks.telegram');
+
+Route::get('/webhooks/whatsapp', [WhatsappWebhookController::class, 'verify'])
+    ->middleware([LogWebhookThrottleTrips::class, 'throttle:300,1'])
+    ->name('webhooks.whatsapp.verify');
+
+Route::post('/webhooks/whatsapp', [WhatsappWebhookController::class, 'receive'])
+    ->middleware([LogWebhookThrottleTrips::class, 'throttle:300,1'])
+    ->name('webhooks.whatsapp');
 
 // QA-AD-OPS-011 - Public maintenance-flag read. Unauthenticated by
 // design - the PWA needs to read this BEFORE login (e.g. to render the
