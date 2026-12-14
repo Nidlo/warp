@@ -44,7 +44,7 @@ class CreatePaymentNotification
             user: $designer,
             type: NotificationType::PaymentReceived,
             title: 'Payment Received',
-            body: "{$payerName} paid GHS {$amountGhs} for order #{$order->reference}",
+            body: "{$payerName} paid GHS {$amountGhs} for order {$order->displayReference()}",
             data: [
                 'order_id' => $order->id,
                 'payment_id' => $payment->id,
@@ -60,7 +60,7 @@ class CreatePaymentNotification
                 user: $client,
                 type: NotificationType::PaymentConfirmed,
                 title: 'Payment Confirmed',
-                body: "Your payment of GHS {$amountGhs} for order #{$order->reference} was confirmed",
+                body: "Your payment of GHS {$amountGhs} for order {$order->displayReference()} was confirmed",
                 data: [
                     'order_id' => $order->id,
                     'payment_id' => $payment->id,

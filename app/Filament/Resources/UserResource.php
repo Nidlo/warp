@@ -298,6 +298,7 @@ class UserResource extends Resource
             RelationManagers\VerificationDocumentsRelationManager::class,
             RelationManagers\WalletAccountsRelationManager::class,
             RelationManagers\SessionsRelationManager::class,
+            RelationManagers\NotificationConsentsRelationManager::class,
         ];
     }
 

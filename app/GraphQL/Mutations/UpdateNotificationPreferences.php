@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\ConsentSource;
+use App\Enums\NotificationCategory;
 use App\Enums\NotificationType;
 use App\Models\User;
+use App\Services\Messaging\ConsentRecorder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 final readonly class UpdateNotificationPreferences
 {
+    public function __construct(private ConsentRecorder $consents) {}
+
     /**
      * @param  array{input: array<string, array{push: bool, sms: bool}>}  $args
      */
@@ -39,36 +45,57 @@ final readonly class UpdateNotificationPreferences
                 continue;
             }
 
+            // Stored per category: a type's switch sets its whole category.
             // Merge so channels this form does not show (the email opt-out
             // set from an unsubscribe link) are kept.
-            $currentPrefs[$snakeKey] = array_merge($currentPrefs[$snakeKey] ?? [], [
+            $categoryKey = NotificationType::from($snakeKey)->category()->value;
+            $currentPrefs[$categoryKey] = array_merge($currentPrefs[$categoryKey] ?? [], [
                 'push' => (bool) $channels['push'],
                 'sms' => (bool) $channels['sms'],
             ]);
         }
 
-        $user->update(['notification_preferences' => $currentPrefs]);
+        $before = $this->effectiveChoices($user);
+
+        DB::transaction(function () use ($user, $currentPrefs, $before): void {
+            $user->update(['notification_preferences' => $currentPrefs]);
+
+            foreach ($this->effectiveChoices($user) as $key => $granted) {
+                if ($before[$key] !== $granted) {
+                    [$category, $channel] = explode('.', $key);
+                    $this->consents->record($user, NotificationCategory::from($category), $channel, $granted, ConsentSource::Settings);
+                }
+            }
+        });
 
         // Return the merged preferences (same logic as the query)
         return $this->resolvePreferences($user);
     }
 
+    /**
+     * @return array<string, bool> keyed "category.channel" for the channels this form sets
+     */
+    private function effectiveChoices(User $user): array
+    {
+        $choices = [];
+
+        foreach (NotificationCategory::cases() as $category) {
+            foreach (['push', 'sms'] as $channel) {
+                $choices[$category->value.'.'.$channel] = $user->wantsChannel($category, $channel);
+            }
+        }
+
+        return $choices;
+    }
+
     private function resolvePreferences(User $user): array
     {
-        $prefs = $user->notification_preferences ?? [];
         $result = [];
 
         foreach (NotificationType::cases() as $type) {
-            $typeKey = $type->value;
-            $defaults = $type->defaultChannels();
-
-            $result[lcfirst(str_replace('_', '', ucwords($typeKey, '_')))] = [
-                'push' => isset($prefs[$typeKey]['push'])
-                    ? (bool) $prefs[$typeKey]['push']
-                    : in_array('push', $defaults, true),
-                'sms' => isset($prefs[$typeKey]['sms'])
-                    ? (bool) $prefs[$typeKey]['sms']
-                    : in_array('sms', $defaults, true),
+            $result[lcfirst(str_replace('_', '', ucwords($type->value, '_')))] = [
+                'push' => $user->wantsChannel($type->category(), 'push'),
+                'sms' => $user->wantsChannel($type->category(), 'sms'),
             ];
         }
 

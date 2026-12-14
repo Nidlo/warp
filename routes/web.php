@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Admin\LogoutOtherDevicesController;
 use App\Http\Controllers\HealthController;
+use App\Http\Controllers\Notifications\DeepLinkController;
 use App\Http\Controllers\Notifications\UnsubscribeController;
 use App\Http\Middleware\RestrictAdminIps;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -73,6 +74,10 @@ Route::match(['get', 'post'], '/impersonation/stop', [ImpersonationController::c
 Route::match(['get', 'post'], '/notifications/unsubscribe/{user}', UnsubscribeController::class)
     ->middleware(['web', 'signed'])
     ->name('notifications.unsubscribe');
+
+Route::get('/n/{notification}', DeepLinkController::class)
+    ->middleware(['web', 'throttle:60,1'])
+    ->name('notifications.deep-link');
 
 // Identity documents are private: a signed, short-lived URL, and the
 // controller allows only the owner or a verification reviewer.

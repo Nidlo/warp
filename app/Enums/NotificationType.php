@@ -21,26 +21,24 @@ enum NotificationType: string
     case ReviewReminder = 'review_reminder';
 
     /**
-     * Default channels for this notification type.
-     *
-     * BE-NIDLO-NOTIF-09: rebalanced for Resend rollout. Email is on
-     * by default for the operationally important types (orders,
-     * payments, payouts, verification, disputes) since a logged-out
-     * user checking their email expects to see them. SMS is reserved
-     * for the highest-stakes monetary events (payment received,
-     * payout processed) where the user wants the multi-channel
-     * confirmation even if their phone is dead. Messages stay
-     * push-only, too chatty for email/SMS.
-     *
-     * @return array<string>
+     * The category whose channel choices apply to this type.
      */
-    public function defaultChannels(): array
+    public function category(): NotificationCategory
     {
         return match ($this) {
-            self::MessageReceived => ['push'],
+            self::OrderCreated,
+            self::OrderStatusChanged,
+            self::VerificationApproved,
+            self::VerificationRejected,
+            self::DisputeResolved => NotificationCategory::Orders,
             self::PaymentReceived,
-            self::PayoutProcessed => ['push', 'email', 'sms'],
-            default => ['push', 'email'],
+            self::PaymentConfirmed,
+            self::PayoutProcessed,
+            self::ExternalPaymentRecorded,
+            self::WalletSetupRequired => NotificationCategory::Payments,
+            self::MessageReceived => NotificationCategory::Messages,
+            self::ReviewReceived,
+            self::ReviewReminder => NotificationCategory::Reminders,
         };
     }
 
