@@ -84,16 +84,15 @@ it('delivers a held notification once quiet hours are over', function () {
     expect($sent)->toHaveCount(1);
 });
 
-it('keeps the email opt-out when push and SMS preferences are saved', function () {
+it('keeps the email opt-out when another channel is saved', function () {
     $user = User::factory()->client()->create([
         'notification_preferences' => ['orders' => ['email' => false]],
     ]);
 
     $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => 'mutation ($input: NotificationPreferencesInput!) { updateNotificationPreferences(input: $input) { orderCreated { push sms } } }',
-        'variables' => ['input' => ['orderCreated' => ['push' => true, 'sms' => false]]],
-    ])->assertOk();
+        'query' => 'mutation { setNotificationPreference(category: ORDERS, channel: SMS, enabled: false) { category } }',
+    ])->assertJsonMissingPath('errors');
 
     expect($user->fresh()->notification_preferences['orders'])
-        ->toEqual(['email' => false, 'push' => true, 'sms' => false]);
+        ->toEqual(['email' => false, 'sms' => false]);
 });

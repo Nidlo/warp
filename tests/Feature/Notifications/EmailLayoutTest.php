@@ -60,5 +60,5 @@ it('renders the unsubscribed confirmation with a link to preferences', function 
     ])->render();
 
     expect($html)->toContain('Unsubscribed')
-        ->and($html)->toContain('https://app.nidlo.test/settings/notifications');
+        ->and($html)->toContain('https://app.nidlo.test/notifications/preferences');
 });

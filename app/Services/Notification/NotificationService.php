@@ -150,13 +150,17 @@ class NotificationService
      * 160-char window can never sever the link, otherwise the SMS would
      * look broken in clients that auto-detect bare URLs (most mobile OSes).
      *
+     * The optional stop link (a short route to the notification settings)
+     * is reserved the same way.
+     *
      * Public + static so tests can pin the truncation/URL-preserves invariants
      * without dragging in the SmsService dependency graph.
      */
-    public static function composeSmsMessage(string $title, string $body, ?string $absoluteActionUrl): string
+    public static function composeSmsMessage(string $title, string $body, ?string $absoluteActionUrl, ?string $stopUrl = null): string
     {
         $prefix = 'Nidlo: ';
-        $urlSuffix = $absoluteActionUrl !== null ? " View: {$absoluteActionUrl}" : '';
+        $urlSuffix = ($absoluteActionUrl !== null ? " View: {$absoluteActionUrl}" : '')
+            .($stopUrl !== null ? " Stop: {$stopUrl}" : '');
         $textBudget = 160 - mb_strlen($prefix) - mb_strlen($urlSuffix);
 
         $text = "{$title}: {$body}";
