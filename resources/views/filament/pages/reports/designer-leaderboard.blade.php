@@ -1,11 +1,14 @@
 <x-filament-panels::page>
-    <x-filament::section>
+    <x-filament::section
+        heading="Filters"
+        description="Ranks designers by orders finished in the range. Amounts in GHS."
+    >
         <form wire:submit.prevent>
             {{ $this->form }}
         </form>
     </x-filament::section>
 
-    <x-filament::section>
+    <x-filament::section heading="Top designers">
         <x-filament-tables::container>
             <x-filament-tables::table>
                 <x-slot name="header">
@@ -21,7 +24,9 @@
 
                 @forelse ($this->getRows() as $i => $row)
                     <x-filament-tables::row>
-                        <x-filament-tables::cell class="px-3 py-2 text-gray-500">{{ $i + 1 }}</x-filament-tables::cell>
+                        <x-filament-tables::cell class="px-3 py-2">
+                            <x-filament::badge color="gray">{{ $i + 1 }}</x-filament::badge>
+                        </x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 font-medium">{{ $row['display_name'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2">{{ $row['country_code'] ?? '-' }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['orders_completed'] }}</x-filament-tables::cell>
@@ -32,8 +37,11 @@
                     </x-filament-tables::row>
                 @empty
                     <x-filament-tables::row>
-                        <x-filament-tables::cell colspan="8" class="px-6 py-8 text-center text-gray-500">
-                            No completed orders in the selected range.
+                        <x-filament-tables::cell colspan="8">
+                            <x-filament-tables::empty-state
+                                icon="heroicon-o-trophy"
+                                heading="No completed orders in the selected range"
+                            />
                         </x-filament-tables::cell>
                     </x-filament-tables::row>
                 @endforelse
