@@ -113,3 +113,28 @@ it('audit-logs report.exported with metadata when the CSV action fires', functio
     expect($log->metadata['filters'])->toHaveKeys(['from', 'until']);
     expect($log->metadata['row_count'])->toBeInt();
 });
+
+it('refreshes the daily rows as soon as the date range changes', function (): void {
+    $this->actingAs($this->finance);
+
+    $from = now()->subDays(3)->toDateString();
+    $until = now()->subDays(2)->toDateString();
+    $outside = now()->subDays(10)->toDateString();
+
+    $component = Livewire\Livewire::test(DailyRevenuePage::class)
+        ->fillForm(['from' => $from, 'until' => $until])
+        ->assertHasNoFormErrors()
+        ->assertSee($from)
+        ->assertSee($until)
+        ->assertDontSee($outside);
+
+    expect($component->instance()->getRows())->toHaveCount(2);
+});
+
+it('shows the required error when a date is cleared', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(DailyRevenuePage::class)
+        ->fillForm(['from' => null])
+        ->assertHasFormErrors(['from' => 'required']);
+});

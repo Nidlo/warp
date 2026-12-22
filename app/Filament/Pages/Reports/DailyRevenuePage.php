@@ -23,7 +23,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-01 - Per-day revenue aggregates over a date range. Sums
+ * Per-day revenue aggregates over a date range. Sums
  * gross / fees / net / refunds / order count straight from payments +
  * payouts (no caching layer; rebuild query each request - these reports
  * are low-volume / finance-only). Refunds in this schema are payments
@@ -65,8 +65,16 @@ class DailyRevenuePage extends Page implements HasForms
     public function form(Form $form): Form
     {
         return $form->schema([
-            DatePicker::make('from')->label('From')->required(),
-            DatePicker::make('until')->label('Until')->required(),
+            DatePicker::make('from')
+                ->label('From')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
+            DatePicker::make('until')
+                ->label('Until')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
         ])->statePath('data')->columns(2);
     }
 
