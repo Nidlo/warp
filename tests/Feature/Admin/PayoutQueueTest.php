@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\MomoNetwork;
 use App\Enums\NotificationType;
 use App\Enums\PayoutStatus;
 use App\Filament\Resources\PayoutResource;
@@ -10,6 +11,7 @@ use App\Filament\Resources\PayoutResource\Pages\ViewPayout;
 use App\Filament\Resources\PlatformFeeOverrideResource;
 use App\Filament\Resources\PlatformFeeOverrideResource\Pages\CreatePlatformFeeOverride;
 use App\Filament\Resources\WalletAccountResource;
+use App\Filament\Resources\WalletAccountResource\Pages\ListWalletAccounts;
 use App\Filament\Resources\WalletAccountResource\Pages\ViewWalletAccount;
 use App\Models\AuditLog;
 use App\Models\Notification;
@@ -440,4 +442,21 @@ it('flags a payout that needs reconciliation on the list and view', function ():
 
     Livewire\Livewire::test(ViewPayout::class, ['record' => $payout->getKey()])
         ->assertSee('Needs reconciliation');
+});
+
+// ── Wallet account badges ─────────────────────────────────────────
+
+it('shows the MoMo network name and verification badge on the wallet list', function (): void {
+    $wallet = WalletAccount::factory()->create([
+        'user_id' => $this->designer->id,
+        'network' => MomoNetwork::Mtn,
+        'is_verified' => false,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListWalletAccounts::class)
+        ->assertCanSeeTableRecords([$wallet])
+        ->assertSee('MTN Mobile Money')
+        ->assertSee('Unverified');
 });
