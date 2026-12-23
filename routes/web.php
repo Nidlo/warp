@@ -13,10 +13,6 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
-Route::get('/', function () {
-    return view('welcome');
-});
-
 // Health probe - strip session/cookie middleware so LB probes don't
 // allocate session rows or hand out XSRF cookies on every poll.
 Route::get('/up', HealthController::class)
