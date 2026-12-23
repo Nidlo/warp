@@ -77,26 +77,6 @@ class OrdersByStatusWidget extends ChartWidget
 
     private function colorFor(OrderStatus $status): string
     {
-        return 'rgb('.FilamentColor::getColors()[self::colorNameFor($status)][500].')';
-    }
-
-    /**
-     * Panel colour name for each status, per the design-system order status mapping.
-     */
-    public static function colorNameFor(OrderStatus $status): string
-    {
-        return match ($status) {
-            OrderStatus::Pending => 'gray',
-            OrderStatus::Confirmed,
-            OrderStatus::FabricReady,
-            OrderStatus::Cutting,
-            OrderStatus::Sewing,
-            OrderStatus::Finishing => 'info',
-            OrderStatus::Ready,
-            OrderStatus::Delivered => 'success',
-            OrderStatus::Cancelled,
-            OrderStatus::Declined => 'danger',
-            OrderStatus::Paused => 'warning',
-        };
+        return 'rgb('.FilamentColor::getColors()[$status->color()][500].')';
     }
 }

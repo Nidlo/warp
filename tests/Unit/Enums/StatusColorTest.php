@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\DocumentStatus;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+
+it('colours every order status from the status mapping', function (OrderStatus $status, string $color): void {
+    expect($status->color())->toBe($color);
+})->with([
+    [OrderStatus::Pending, 'gray'],
+    [OrderStatus::Confirmed, 'info'],
+    [OrderStatus::FabricReady, 'info'],
+    [OrderStatus::Cutting, 'info'],
+    [OrderStatus::Sewing, 'info'],
+    [OrderStatus::Finishing, 'info'],
+    [OrderStatus::Ready, 'success'],
+    [OrderStatus::Delivered, 'success'],
+    [OrderStatus::Cancelled, 'danger'],
+    [OrderStatus::Declined, 'danger'],
+    [OrderStatus::Paused, 'warning'],
+]);
+
+it('colours every payment status from the status mapping', function (PaymentStatus $status, string $color): void {
+    expect($status->color())->toBe($color);
+})->with([
+    [PaymentStatus::Pending, 'info'],
+    [PaymentStatus::Success, 'success'],
+    [PaymentStatus::Failed, 'danger'],
+    [PaymentStatus::Refunded, 'warning'],
+]);
+
+it('colours every document status from the status mapping', function (DocumentStatus $status, string $color): void {
+    expect($status->color())->toBe($color);
+})->with([
+    [DocumentStatus::Pending, 'info'],
+    [DocumentStatus::Approved, 'success'],
+    [DocumentStatus::Rejected, 'danger'],
+]);

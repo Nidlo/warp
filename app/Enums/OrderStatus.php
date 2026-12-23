@@ -27,4 +27,18 @@ enum OrderStatus: string
     {
         return in_array($this, [self::Confirmed, self::FabricReady], true);
     }
+
+    /**
+     * Filament badge colour from the design-system status mapping.
+     */
+    public function color(): string
+    {
+        return match ($this) {
+            self::Pending => 'gray',
+            self::Confirmed, self::FabricReady, self::Cutting, self::Sewing, self::Finishing => 'info',
+            self::Ready, self::Delivered => 'success',
+            self::Cancelled, self::Declined => 'danger',
+            self::Paused => 'warning',
+        };
+    }
 }
