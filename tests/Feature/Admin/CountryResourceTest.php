@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\CountryResource;
+use App\Filament\Resources\CountryResource\Pages\CreateCountry;
 use App\Filament\Resources\CountryResource\Pages\ListCountries;
 use App\Models\AuditLog;
 use App\Models\Country;
@@ -100,4 +101,28 @@ it('denies country mutations to support role (Policy)', function (): void {
 it('grants view to support role', function (): void {
     expect($this->support->can('viewAny', Country::class))->toBeTrue();
     expect($this->support->can('view', $this->ghana))->toBeTrue();
+});
+
+it('shows the flag with the ISO2 code in one column', function (): void {
+    $this->ghana->update(['emoji' => '🇬🇭']);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListCountries::class)
+        ->assertCanSeeTableRecords([$this->ghana])
+        ->assertSee('🇬🇭 GH');
+});
+
+it('requires an ISO2 code on a new country', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(CreateCountry::class)
+        ->fillForm([
+            'name' => 'Togo',
+            'iso2' => null,
+            'iso3' => 'TGO',
+            'phone_code' => '228',
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['iso2' => 'required']);
 });

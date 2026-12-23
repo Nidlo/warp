@@ -6,6 +6,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\CountryResource\Pages;
 use App\Models\Country;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Form;
@@ -19,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-COUNTRY-01..04 - Master country list (250 seeded). super-admin-only
+ * Master country list (250 seeded). super-admin-only
  * mutations; toggling is_active flips platform access. PhoneValidationService
  * caches active_countries for 300s - the List page exposes a "Bust phone-
  * validation cache" header action that forgets that key.
@@ -41,14 +42,18 @@ class CountryResource extends Resource
     public static function form(Form $form): Form
     {
         return $form->schema([
-            TextInput::make('name')->required()->maxLength(120),
-            TextInput::make('iso2')->label('ISO2')->required()->maxLength(2),
-            TextInput::make('iso3')->label('ISO3')->required()->maxLength(3),
-            TextInput::make('phone_code')->label('Phone code')->required()->maxLength(10),
-            TextInput::make('region')->maxLength(120),
-            TextInput::make('subregion')->maxLength(120),
-            TextInput::make('sort_order')->numeric()->default(0),
-            Toggle::make('is_active')->label('Active'),
+            Section::make('Country')
+                ->icon('heroicon-o-globe-alt')
+                ->schema([
+                    TextInput::make('name')->required()->maxLength(120),
+                    TextInput::make('iso2')->label('ISO2')->required()->maxLength(2),
+                    TextInput::make('iso3')->label('ISO3')->required()->maxLength(3),
+                    TextInput::make('phone_code')->label('Phone code')->required()->maxLength(10),
+                    TextInput::make('region')->maxLength(120),
+                    TextInput::make('subregion')->maxLength(120),
+                    TextInput::make('sort_order')->numeric()->default(0),
+                    Toggle::make('is_active')->label('Active'),
+                ]),
         ]);
     }
 
@@ -57,16 +62,20 @@ class CountryResource extends Resource
         return $table
             ->defaultSort('name', 'asc')
             ->columns([
-                TextColumn::make('emoji')->label('Flag')->toggleable(),
+                TextColumn::make('iso2')
+                    ->label('Code')
+                    ->formatStateUsing(fn (string $state, Country $record): string => trim(($record->emoji ?? '').' '.$state))
+                    ->badge()
+                    ->color('gray')
+                    ->searchable(),
                 TextColumn::make('name')->searchable()->sortable(),
-                TextColumn::make('iso2')->label('ISO2')->badge()->toggleable(),
-                TextColumn::make('iso3')->label('ISO3')->badge()->toggleable(),
+                TextColumn::make('iso3')->label('ISO3')->badge()->color('gray')->toggleable(),
                 TextColumn::make('phone_code')
                     ->label('Phone code')
                     ->prefix('+')
                     ->searchable(),
-                TextColumn::make('region')->badge()->placeholder('-')->toggleable(),
-                TextColumn::make('subregion')->badge()->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('region')->badge()->color('gray')->placeholder('-')->toggleable(),
+                TextColumn::make('subregion')->badge()->color('gray')->placeholder('-')->toggleable(isToggledHiddenByDefault: true),
                 ToggleColumn::make('is_active')->label('Active'),
                 TextColumn::make('sort_order')->label('Order')->sortable()->toggleable(),
                 IconColumn::make('phone_starts_with_zero')
