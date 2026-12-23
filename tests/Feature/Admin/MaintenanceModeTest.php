@@ -122,3 +122,19 @@ it('the Filament enable_maintenance action flips the flag with the supplied mess
     expect($this->service->isActive())->toBeTrue();
     expect($this->service->status()['message'])->toBe('Live ops note');
 });
+
+it('shows the off state, then the active warning with the banner message', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(MaintenanceModePage::class)
+        ->assertSee('Maintenance mode is off')
+        ->assertDontSee('Maintenance mode is active');
+
+    $this->service->enable('Deploy note');
+
+    Livewire\Livewire::test(MaintenanceModePage::class)
+        ->assertSee('Maintenance mode is active')
+        ->assertSee('Active')
+        ->assertSee('Deploy note')
+        ->assertDontSee('Maintenance mode is off');
+});
