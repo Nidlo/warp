@@ -6,6 +6,7 @@ namespace App\GraphQL\Types;
 
 use App\Models\DesignerProfile;
 use App\Models\User;
+use App\Services\Context\ActiveContext;
 use App\Services\FeatureSwitches;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Auth;
@@ -141,6 +142,13 @@ final readonly class UserPrivateField
             ->getImpersonator();
 
         return $impersonator?->email;
+    }
+
+    public function activeContext(User $user): ?string
+    {
+        return $this->isSelf($user) && app()->bound(ActiveContext::class)
+            ? app(ActiveContext::class)->value()
+            : null;
     }
 
     public function isClient(User $user): bool
