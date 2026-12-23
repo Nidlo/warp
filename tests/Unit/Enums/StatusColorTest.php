@@ -6,6 +6,7 @@ use App\Enums\DisputeStatus;
 use App\Enums\DocumentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
+use App\Enums\ReportStatus;
 
 it('colours every order status from the status mapping', function (OrderStatus $status, string $color): void {
     expect($status->color())->toBe($color);
@@ -47,4 +48,12 @@ it('colours every dispute status from the status mapping', function (DisputeStat
     [DisputeStatus::Investigating, 'info'],
     [DisputeStatus::Resolved, 'success'],
     [DisputeStatus::Closed, 'gray'],
+]);
+
+it('colours every report status from the status mapping', function (ReportStatus $status, string $color): void {
+    expect($status->color())->toBe($color);
+})->with([
+    [ReportStatus::Open, 'warning'],
+    [ReportStatus::Resolved, 'success'],
+    [ReportStatus::Dismissed, 'gray'],
 ]);

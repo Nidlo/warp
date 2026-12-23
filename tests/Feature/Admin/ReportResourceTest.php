@@ -98,3 +98,11 @@ it('denies report view to finance role (no moderation.view)', function (): void 
     expect($this->support->can('viewAny', Report::class))->toBeTrue();
     expect($this->admin->can('viewAny', Report::class))->toBeTrue();
 });
+
+it('colours the report status badge on the view page', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewReport::class, ['record' => $this->report->getKey()])
+        ->assertSuccessful()
+        ->assertSeeHtml('fi-color-warning');
+});

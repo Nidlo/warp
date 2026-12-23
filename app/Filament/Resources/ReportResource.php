@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-MOD-01..02 - Unified report queue across messages / designer
+ * Unified report queue across messages / designer
  * profiles / reviews / users. Workflow lives on ViewReport.
  */
 class ReportResource extends Resource
@@ -72,11 +72,7 @@ class ReportResource extends Resource
                     }),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (ReportStatus $state): string => match ($state) {
-                        ReportStatus::Open => 'warning',
-                        ReportStatus::Resolved => 'success',
-                        ReportStatus::Dismissed => 'gray',
-                    }),
+                    ->color(fn (ReportStatus $state): string => $state->color()),
                 TextColumn::make('reason')->limit(60)->toggleable(),
                 TextColumn::make('created_at')->since()->sortable(),
             ])
@@ -109,9 +105,10 @@ class ReportResource extends Resource
     {
         return $infolist->schema([
             Section::make('Report')
+                ->icon('heroicon-o-flag')
                 ->schema([
                     TextEntry::make('id')->copyable(),
-                    TextEntry::make('status')->badge(),
+                    TextEntry::make('status')->badge()->color(fn (ReportStatus $state): string => $state->color()),
                     TextEntry::make('category')->badge(),
                     TextEntry::make('target_type')->formatStateUsing(fn (?string $state) => self::stripModelNamespace($state)),
                     TextEntry::make('target_id')->copyable(),
@@ -122,6 +119,7 @@ class ReportResource extends Resource
                 ])->columns(3),
 
             Section::make('Reason + resolution')
+                ->icon('heroicon-o-chat-bubble-left-ellipsis')
                 ->schema([
                     TextEntry::make('reason')->columnSpanFull(),
                     TextEntry::make('resolution_notes')->columnSpanFull()->placeholder('-'),
