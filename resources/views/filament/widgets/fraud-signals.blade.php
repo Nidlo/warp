@@ -3,9 +3,10 @@
         <x-slot name="heading">Fraud signals (last 7d)</x-slot>
 
         @if (count($rows) === 0)
-            <p class="text-sm text-gray-500 dark:text-gray-400">
-                No risk signals tripped in the last 7 days.
-            </p>
+            <x-filament-tables::empty-state
+                icon="heroicon-o-shield-check"
+                heading="No risk signals tripped in the last 7 days."
+            />
         @else
             <x-filament-tables::container>
                 <x-filament-tables::table>
@@ -21,7 +22,7 @@
                     @foreach ($rows as $r)
                         <x-filament-tables::row>
                             <x-filament-tables::cell class="px-3 py-2 font-medium">
-                                <a href="/admin/users/{{ $r['user_id'] }}" class="text-primary-600 hover:underline dark:text-primary-400">{{ $r['name'] }}</a>
+                                <x-filament::link :href="'/admin/users/'.$r['user_id']">{{ $r['name'] }}</x-filament::link>
                             </x-filament-tables::cell>
                             <x-filament-tables::cell class="px-3 py-2 text-end">
                                 <x-filament::badge :color="\App\Filament\Widgets\FraudSignalsWidget::scoreColor($r['score'])">{{ $r['score'] }}</x-filament::badge>
