@@ -31,14 +31,7 @@ class ClientOrdersRelationManager extends RelationManager
                     ->placeholder('-'),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (OrderStatus $state): string => match ($state) {
-                        OrderStatus::Pending => 'warning',
-                        OrderStatus::Confirmed, OrderStatus::FabricReady, OrderStatus::Cutting,
-                        OrderStatus::Sewing, OrderStatus::Finishing => 'info',
-                        OrderStatus::Ready => 'warning',
-                        OrderStatus::Delivered => 'success',
-                        OrderStatus::Cancelled, OrderStatus::Declined => 'danger',
-                    }),
+                    ->color(fn (OrderStatus $state): string => $state->color()),
                 TextColumn::make('confirmed_price')
                     ->label('Price')
                     ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : 'GHS '.number_format($state / 100, 2)),

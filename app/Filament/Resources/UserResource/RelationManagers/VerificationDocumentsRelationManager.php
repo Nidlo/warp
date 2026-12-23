@@ -24,11 +24,7 @@ class VerificationDocumentsRelationManager extends RelationManager
                 TextColumn::make('type')->badge(),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (DocumentStatus $state): string => match ($state) {
-                        DocumentStatus::Pending => 'warning',
-                        DocumentStatus::Approved => 'success',
-                        DocumentStatus::Rejected => 'danger',
-                    }),
+                    ->color(fn (DocumentStatus $state): string => $state->color()),
                 TextColumn::make('reviewed_at')->since()->placeholder('-'),
                 TextColumn::make('rejection_reason')->limit(40)->placeholder('-'),
                 TextColumn::make('created_at')->label('Uploaded')->since()->sortable(),

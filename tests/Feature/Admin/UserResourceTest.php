@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\OrderStatus;
 use App\Filament\Resources\UserResource;
+use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Filament\Resources\UserResource\Pages\ViewUser;
+use App\Filament\Resources\UserResource\RelationManagers\ClientOrdersRelationManager;
 use App\Jobs\PurgeUserCascadeJob;
 use App\Models\AuditLog;
 use App\Models\Order;
@@ -289,4 +292,47 @@ it('exposes no bulk actions on UserResource', function (): void {
     expect(UserResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+it('shows active, suspended and deactivated account status badges', function (): void {
+    $suspended = User::factory()->create(['deactivated_at' => now()]);
+    $deactivated = User::factory()->create();
+    $deactivated->delete();
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListUsers::class)
+        ->filterTable('trashed', true)
+        ->assertTableColumnStateSet('account_status', 'Active', $this->target)
+        ->assertTableColumnStateSet('account_status', 'Suspended', $suspended)
+        ->assertTableColumnStateSet('account_status', 'Deactivated', $deactivated);
+});
+
+it('renders a paused order on the user orders tab', function (): void {
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create([
+        'client_id' => $this->target->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Paused,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ClientOrdersRelationManager::class, [
+        'ownerRecord' => $this->target,
+        'pageClass' => ViewUser::class,
+    ])
+        ->assertSuccessful()
+        ->assertCanSeeTableRecords([$order])
+        ->assertSeeHtml('fi-color-warning')
+        ->assertSee('paused');
+});
+
+it('flags the country code as required on the user edit form', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(EditUser::class, ['record' => $this->target->getKey()])
+        ->fillForm(['country_code' => null])
+        ->call('save')
+        ->assertHasFormErrors(['country_code' => 'required']);
 });

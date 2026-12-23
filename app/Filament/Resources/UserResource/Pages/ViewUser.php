@@ -70,7 +70,7 @@ class ViewUser extends ViewRecord
     }
 
     /**
-     * QA-AD-USER-005 / BE-NIDLO-AUTH-05 - Merge a duplicate account into
+     * Merge a duplicate account into
      * the user currently being viewed (the WINNER). Super-admin only.
      * Loser is picked via Select-with-search; the merge cascades all
      * data the loser owns (orders / payments / payouts / messages /
@@ -158,7 +158,7 @@ class ViewUser extends ViewRecord
     }
 
     /**
-     * QA-AD-USER-012 - Audit-logged impersonation. Hidden when:
+     * Audit-logged impersonation. Hidden when:
      *   - the actor is not super-admin (canImpersonate returns false), OR
      *   - the target is the actor themselves, OR
      *   - the target cannot be impersonated (admin role / deactivated).

@@ -14,7 +14,6 @@ use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -25,7 +24,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 /**
- * AD-NIDLO-USER-01..15 - Support team's primary workflow surface. Read-only
+ * Support team's primary workflow surface. Read-only
  * list with full PII visible (banner shown), edit limited to identity fields
  * (phone is immutable post-signup, email change goes through a verification
  * flow on the PWA), and a battery of audit-logged actions: suspend, force-
@@ -62,6 +61,7 @@ class UserResource extends Resource
         return $form
             ->schema([
                 FormSection::make('Identity')
+                    ->icon('heroicon-o-identification')
                     ->description('Phone is immutable post-signup. Email changes route through the verification flow on the PWA - admin cannot bypass that.')
                     ->schema([
                         TextInput::make('first_name')->maxLength(100),
@@ -101,9 +101,16 @@ class UserResource extends Resource
                     ->badge()
                     ->placeholder('-')
                     ->toggleable(),
-                IconColumn::make('is_verified')
+                TextColumn::make('account_status')
+                    ->label('Status')
+                    ->state(fn (User $record): string => self::accountStatus($record))
+                    ->badge()
+                    ->color(fn (string $state): string => self::accountStatusColor($state)),
+                TextColumn::make('is_verified')
                     ->label('Verified')
-                    ->boolean()
+                    ->badge()
+                    ->color(fn ($state): string => $state ? 'success' : 'gray')
+                    ->formatStateUsing(fn ($state): string => $state ? 'Verified' : 'Unverified')
                     ->toggleable(),
                 TextColumn::make('trust_level')
                     ->label('Trust')
@@ -173,7 +180,7 @@ class UserResource extends Resource
                     ->trueLabel('With open reports')
                     ->falseLabel('No open reports')
                     ->queries(
-                        // QA-AD-MOD-008: cross-source - open reports against the
+                        // Cross-source: open reports against the
                         // user themselves OR against any of their messages /
                         // designer profile / reviews.
                         true: fn (Builder $q) => $q->whereExists(function ($sub) {
@@ -242,6 +249,7 @@ class UserResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Identity')
+                    ->icon('heroicon-o-identification')
                     ->description('PII visible - every action on this page is audit-logged.')
                     ->schema([
                         TextEntry::make('full_name')->placeholder('-'),
@@ -256,7 +264,13 @@ class UserResource extends Resource
                     ])->columns(3),
 
                 Section::make('Status')
+                    ->icon('heroicon-o-shield-check')
                     ->schema([
+                        TextEntry::make('account_status')
+                            ->label('Account')
+                            ->state(fn (User $record): string => self::accountStatus($record))
+                            ->badge()
+                            ->color(fn (string $state): string => self::accountStatusColor($state)),
                         TextEntry::make('is_verified')
                             ->badge()
                             ->color(fn ($state): string => $state ? 'success' : 'gray')
@@ -279,12 +293,34 @@ class UserResource extends Resource
                     ])->columns(3),
 
                 Section::make('T&C consent')
+                    ->icon('heroicon-o-document-check')
                     ->description('Schema only stores latest acceptance. Full history (with IP) requires the t_and_c_acceptances table - pending product decision.')
                     ->schema([
                         TextEntry::make('terms_accepted_at')->label('Accepted at')->dateTime()->placeholder('Not accepted'),
                         TextEntry::make('terms_accepted_version')->label('Version')->placeholder('-'),
                     ])->columns(2),
             ]);
+    }
+
+    /**
+     * Deactivated (soft-deleted, inside the recovery window) outranks a suspension.
+     */
+    private static function accountStatus(User $record): string
+    {
+        return match (true) {
+            $record->trashed() => 'Deactivated',
+            $record->isSuspended() => 'Suspended',
+            default => 'Active',
+        };
+    }
+
+    private static function accountStatusColor(string $status): string
+    {
+        return match ($status) {
+            'Deactivated' => 'danger',
+            'Suspended' => 'warning',
+            default => 'success',
+        };
     }
 
     /**

@@ -44,6 +44,8 @@ class SessionsRelationManager extends RelationManager
                 Action::make('revoke')
                     ->label('Revoke')
                     ->icon('heroicon-o-x-circle')
+                    ->iconButton()
+                    ->tooltip('Revoke')
                     ->color('danger')
                     ->requiresConfirmation()
                     ->visible(fn (): bool => Auth::user()?->can('forceLogout', $this->getOwnerRecord()) === true)
