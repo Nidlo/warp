@@ -39,3 +39,20 @@ it('keeps support staff out of designer invites', function (): void {
 
     Livewire::test(ListDesignerInvitations::class)->assertForbidden();
 });
+
+it('shows unused, used and expired invite status badges', function (): void {
+    $admin = User::factory()->create();
+    $admin->assignRole('super-admin');
+    $this->actingAs($admin);
+
+    $unused = DesignerInvitation::issue($admin, 'unused', now()->addDays(7))['invitation'];
+    $used = DesignerInvitation::issue($admin, 'used', now()->addDays(7))['invitation'];
+    $used->update(['used_at' => now(), 'used_by' => User::factory()->create()->id]);
+    $expired = DesignerInvitation::issue($admin, 'expired', now()->addDay())['invitation'];
+    $expired->update(['expires_at' => now()->subDay()]);
+
+    Livewire::test(ListDesignerInvitations::class)
+        ->assertTableColumnStateSet('status', 'Unused', $unused)
+        ->assertTableColumnStateSet('status', 'Used', $used)
+        ->assertTableColumnStateSet('status', 'Expired', $expired);
+});

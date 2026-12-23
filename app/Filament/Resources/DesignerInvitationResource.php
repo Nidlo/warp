@@ -33,6 +33,18 @@ class DesignerInvitationResource extends Resource
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('note')->placeholder('-')->wrap(),
+                TextColumn::make('status')
+                    ->state(fn (DesignerInvitation $record): string => match (true) {
+                        $record->used_at !== null => 'Used',
+                        $record->isUsable() => 'Unused',
+                        default => 'Expired',
+                    })
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'Used' => 'success',
+                        'Unused' => 'info',
+                        default => 'gray',
+                    }),
                 TextColumn::make('creator.full_name')->label('Issued by')->placeholder('-'),
                 TextColumn::make('created_at')->label('Issued')->since(),
                 TextColumn::make('expires_at')->label('Expires')->dateTime()->placeholder('Never'),
@@ -41,7 +53,7 @@ class DesignerInvitationResource extends Resource
             ])
             ->actions([
                 // Revoke an unused code (the policy refuses used ones).
-                DeleteAction::make()->label('Revoke'),
+                DeleteAction::make()->label('Revoke')->iconButton()->tooltip('Revoke'),
             ]);
     }
 
