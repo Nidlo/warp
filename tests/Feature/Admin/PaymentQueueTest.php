@@ -8,6 +8,7 @@ use App\Filament\Resources\PaymentResource;
 use App\Filament\Resources\PaymentResource\Pages\ListPayments;
 use App\Filament\Resources\PaymentResource\Pages\ViewPayment;
 use App\Filament\Resources\RefundResource;
+use App\Filament\Resources\RefundResource\Pages\ListRefunds;
 use App\Filament\Resources\RefundResource\Pages\ViewRefund;
 use App\Models\AuditLog;
 use App\Models\Order;
@@ -428,5 +429,27 @@ it('renders payment metadata as monospace JSON that keeps its line breaks', func
 
     Livewire\Livewire::test(ViewPayment::class, ['record' => $payment->getKey()])
         ->assertSee('applied_event_ids')
+        ->assertSeeHtml('white-space: pre-wrap');
+});
+
+// ── Refund list badges and metadata JSON ──────────────────────────
+
+it('shows refund verification badges on the list and pre-wrapped JSON on the view', function (): void {
+    $verified = Payment::factory()->moolre()->create([
+        'order_id' => $this->order->id,
+        'payer_id' => $this->client->id,
+        'status' => PaymentStatus::Refunded,
+        'refunded_at' => now(),
+        'metadata' => ['manually_verified' => true],
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListRefunds::class)
+        ->assertCanSeeTableRecords([$verified])
+        ->assertSee('Yes');
+
+    Livewire\Livewire::test(ViewRefund::class, ['record' => $verified->getKey()])
+        ->assertSee('manually_verified')
         ->assertSeeHtml('white-space: pre-wrap');
 });
