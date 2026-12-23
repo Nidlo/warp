@@ -11,7 +11,6 @@ use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -20,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-MOD-07 - Read-only review surface with HideReview action. Reuses
+ * Read-only review surface with HideReview action. Reuses
  * existing schema (`hidden_at` + `hide_reason`); the visible scope on Review
  * already filters on `whereNull('hidden_at')`.
  */
@@ -55,12 +54,14 @@ class ReviewResource extends Resource
                 TextColumn::make('designer.full_name')->label('Designer')->placeholder('-'),
                 TextColumn::make('rating')
                     ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : str_repeat('★', $state).str_repeat('☆', 5 - $state))
+                    ->color('primary')
                     ->sortable(),
                 TextColumn::make('comment')->limit(60)->placeholder('-')->toggleable(),
-                IconColumn::make('hidden_at')
+                TextColumn::make('visibility')
                     ->label('Hidden')
-                    ->boolean()
-                    ->getStateUsing(fn (Review $record): bool => $record->hidden_at !== null),
+                    ->state(fn (Review $record): string => $record->hidden_at !== null ? 'Hidden' : 'Visible')
+                    ->badge()
+                    ->color(fn (string $state): string => $state === 'Hidden' ? 'warning' : 'gray'),
                 TextColumn::make('report_count')->label('Reports')->sortable()->toggleable(),
                 TextColumn::make('created_at')->since()->sortable(),
             ])
@@ -92,10 +93,12 @@ class ReviewResource extends Resource
     {
         return $infolist->schema([
             Section::make('Review')
+                ->icon('heroicon-o-star')
                 ->schema([
                     TextEntry::make('id')->copyable(),
                     TextEntry::make('rating')
-                        ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : str_repeat('★', $state).str_repeat('☆', 5 - $state)),
+                        ->formatStateUsing(fn (?int $state): string => $state === null ? '-' : str_repeat('★', $state).str_repeat('☆', 5 - $state))
+                        ->color('primary'),
                     TextEntry::make('comment')->columnSpanFull()->placeholder('-'),
                     TextEntry::make('reviewer.full_name')->label('Reviewer')->placeholder('-'),
                     TextEntry::make('designer.full_name')->label('Designer')->placeholder('-'),
@@ -104,6 +107,7 @@ class ReviewResource extends Resource
                 ])->columns(3),
 
             Section::make('Moderation state')
+                ->icon('heroicon-o-eye-slash')
                 ->schema([
                     TextEntry::make('hidden_at')->dateTime()->placeholder('Visible'),
                     TextEntry::make('hide_reason')->placeholder('-'),
