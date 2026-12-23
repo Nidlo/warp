@@ -20,6 +20,11 @@ use Throwable;
  * Returns true on send-or-skip (no API key in dev/test counts as
  * "delivered" so the verify path still works locally) and false on a
  * real provider failure. Callers surface a friendly error on false.
+ *
+ * With APP_ENV=local the code is also written to the log, so developers
+ * can sign in without a mail provider. It sits in the message, not the
+ * context, because the PII log processor redacts context keys. No other
+ * environment logs it.
  */
 class EmailOtpSender
 {
@@ -29,6 +34,10 @@ class EmailOtpSender
 
     public function send(string $toEmail, string $code): bool
     {
+        if (app()->environment('local')) {
+            Log::info("Local sign-in code for {$toEmail}: {$code}");
+        }
+
         try {
             $html = (string) View::make('emails.otp', [
                 'code' => $code,

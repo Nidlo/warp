@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 
 beforeEach(function () {
@@ -261,4 +262,52 @@ it('returns failure when SMS fails to send', function () {
 
     expect($result['success'])->toBeFalse();
     expect($result['message'])->toContain('Failed to send SMS');
+});
+
+it('logs the code and keeps it when the SMS send fails locally', function () {
+    $capturedCode = null;
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')
+        ->once()
+        ->withArgs(function (string $phone, string $message) use (&$capturedCode) {
+            preg_match('/(\d{6})/', $message, $matches);
+            $capturedCode = $matches[1];
+
+            return true;
+        })
+        ->andReturn(false);
+    Log::spy();
+    app()['env'] = 'local';
+
+    try {
+        $result = (new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class)))
+            ->requestOtp('+233241234567');
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    expect($result['success'])->toBeTrue()
+        ->and(Redis::get('otp:phone:+233241234567'))->not()->toBeNull();
+    Log::shouldHaveReceived('info')
+        ->with("Local verification code for +233241234567: {$capturedCode}")
+        ->once();
+});
+
+it('never logs the code and still rolls back outside local', function () {
+    $smsService = Mockery::mock(SmsService::class);
+    $smsService->shouldReceive('send')->once()->andReturn(false);
+    Log::spy();
+    app()['env'] = 'production';
+
+    try {
+        $result = (new OtpService($smsService, Mockery::mock(\App\Services\Auth\EmailOtpSender::class)))
+            ->requestOtp('+233241234567');
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    expect($result['success'])->toBeFalse()
+        ->and($result['message'])->toBe('Failed to send SMS. Please try again.')
+        ->and(Redis::get('otp:phone:+233241234567'))->toBeNull();
+    Log::shouldNotHaveReceived('info');
 });

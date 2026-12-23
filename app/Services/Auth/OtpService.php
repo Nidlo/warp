@@ -36,7 +36,9 @@ class OtpService
 
     /**
      * Request a new OTP for the given phone number. Without a sender it goes
-     * by SMS; with one, through the sender's paid fallback chain.
+     * by SMS; with one, through the sender's paid fallback chain. With
+     * APP_ENV=local the code is written to the log and counts as sent, so
+     * phone codes work without SMS credentials.
      *
      * @return array{success: bool, message: string}
      */
@@ -59,6 +61,11 @@ class OtpService
                 "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
                 'otp',
             );
+
+        if (app()->environment('local')) {
+            Log::info("Local verification code for {$phone}: {$code}");
+            $sent = true;
+        }
 
         if (! $sent) {
             // Send failed: wipe the stored code AND refund the rate-limit

@@ -84,3 +84,33 @@ it('skips the send and treats it as delivered when no brevo key is set', functio
 
     Http::assertNothingSent();
 });
+
+it('logs the sign-in code when running locally', function () {
+    config(['mail.otp_driver' => 'resend', 'services.resend.key' => null]);
+    app()['env'] = 'local';
+    Log::spy();
+
+    try {
+        app(EmailOtpSender::class)->send('ama@example.com', '123456');
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    Log::shouldHaveReceived('info')
+        ->with('Local sign-in code for ama@example.com: 123456')
+        ->once();
+});
+
+it('never logs the sign-in code outside local', function () {
+    Http::fake(['api.brevo.com/*' => Http::response(['messageId' => 'm-2'], 201)]);
+    app()['env'] = 'production';
+    Log::spy();
+
+    try {
+        app(EmailOtpSender::class)->send('ama@example.com', '123456');
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    Log::shouldNotHaveReceived('info', ['Local sign-in code for ama@example.com: 123456']);
+});
