@@ -1,11 +1,15 @@
 <x-filament-panels::page>
     <x-filament::section>
+        <x-slot name="heading">Date range</x-slot>
+        <x-slot name="description">Cohorts group users by the week they signed up.</x-slot>
         <form wire:submit.prevent>
             {{ $this->form }}
         </form>
     </x-filament::section>
 
     <x-filament::section>
+        <x-slot name="heading">Signup cohorts</x-slot>
+        <x-slot name="description">Each stage counts users from the cohort who have reached it so far. Percentages are of signups.</x-slot>
         <x-filament-tables::container>
             <x-filament-tables::table>
                 <x-slot name="header">
@@ -32,8 +36,11 @@
                     </x-filament-tables::row>
                 @empty
                     <x-filament-tables::row>
-                        <x-filament-tables::cell colspan="8" class="px-6 py-8 text-center text-gray-500">
-                            No signup cohorts in the selected range.
+                        <x-filament-tables::cell colspan="8">
+                            <x-filament-tables::empty-state
+                                icon="heroicon-o-user-group"
+                                heading="No signup cohorts in the selected range"
+                            />
                         </x-filament-tables::cell>
                     </x-filament-tables::row>
                 @endforelse

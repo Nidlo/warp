@@ -20,7 +20,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-04 - Per-week signup cohort funnel. For each signup-week in
+ * Per-week signup cohort funnel. For each signup-week in
  * the chosen range, count distinct users who reached each stage:
  *   1. Signed up (users.created_at)
  *   2. Onboarded (users.onboarded_at IS NOT NULL)
@@ -73,8 +73,16 @@ class OnboardingFunnelPage extends Page implements HasForms
     public function form(Form $form): Form
     {
         return $form->schema([
-            DatePicker::make('from')->label('From')->required(),
-            DatePicker::make('until')->label('Until')->required(),
+            DatePicker::make('from')
+                ->label('From')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
+            DatePicker::make('until')
+                ->label('Until')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
         ])->statePath('data')->columns(2);
     }
 

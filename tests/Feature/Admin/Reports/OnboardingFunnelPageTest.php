@@ -165,3 +165,31 @@ it('excludes soft-deleted users from cohort counts', function (): void {
     $hit = collect($page->getRows())->first(fn ($r) => $r['cohort_week'] === $cohortMonday->toDateString());
     expect($hit['signups'])->toBe(1);
 });
+
+it('refreshes the cohort table as soon as the date range changes', function (): void {
+    $signedUp = now()->subDays(60);
+    User::factory()->create(['created_at' => $signedUp]);
+    $cohortWeek = $signedUp->copy()->startOfWeek()->toDateString();
+
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(OnboardingFunnelPage::class)
+        ->fillForm([
+            'from' => now()->subDays(70)->toDateString(),
+            'until' => now()->subDays(65)->toDateString(),
+        ])
+        ->assertHasNoFormErrors()
+        ->assertSee('No signup cohorts in the selected range')
+        ->assertDontSee($cohortWeek)
+        ->fillForm(['until' => now()->subDays(50)->toDateString()])
+        ->assertDontSee('No signup cohorts in the selected range')
+        ->assertSee($cohortWeek);
+});
+
+it('shows the required error when a date is cleared', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(OnboardingFunnelPage::class)
+        ->fillForm(['until' => null])
+        ->assertHasFormErrors(['until' => 'required']);
+});
