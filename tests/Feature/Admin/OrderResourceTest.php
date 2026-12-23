@@ -293,3 +293,17 @@ it('does not offer open dispute to staff without dispute or user access', functi
 
     expect($staff->fresh()->can('openDispute', App\Models\Dispute::class))->toBeTrue();
 });
+
+it('renders a paused order on the list and the view page with the warning badge', function (): void {
+    $this->order->update(['status' => OrderStatus::Paused]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListOrders::class)
+        ->assertSuccessful()
+        ->assertCanSeeTableRecords([$this->order])
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(ViewOrder::class, ['record' => $this->order->getKey()])
+        ->assertSuccessful()
+        ->assertSee('paused');
+});
