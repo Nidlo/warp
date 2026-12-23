@@ -8,7 +8,7 @@ use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-PAYOUT-11 - Landing page that collapses the 5 fee-config
+ * Landing page that collapses the 5 fee-config
  * surfaces into one nav entry. Each child page/resource sets
  * navigationParentItem = "Fee settings" so the sidebar shows just
  * one "Fee settings" item that expands to the children below it:
