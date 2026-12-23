@@ -60,3 +60,31 @@ it('retries a failed message from the admin page and audit-logs it', function ()
 
     expect(AuditLog::query()->where('action', 'messaging.retried')->exists())->toBeTrue();
 });
+
+it('shows icon row actions and still hides retry for one-time codes', function (): void {
+    $admin = User::factory()->create();
+    $admin->givePermissionTo(['messaging.view', 'messaging.retry']);
+    $this->actingAs($admin);
+
+    $failed = OutboundMessage::create([
+        'channel' => MessageChannel::Sms,
+        'category' => 'general',
+        'provider' => 'arkesel',
+        'recipient' => '+233241234567',
+        'body' => 'hello',
+        'status' => MessageStatus::Failed,
+    ]);
+    $otp = OutboundMessage::create([
+        'channel' => MessageChannel::Sms,
+        'category' => 'otp',
+        'provider' => 'arkesel',
+        'recipient' => '+233241234568',
+        'body' => '[one-time code withheld from the log]',
+        'status' => MessageStatus::Failed,
+    ]);
+
+    Livewire\Livewire::test(ListOutboundMessages::class)
+        ->assertTableActionVisible('retry', $failed)
+        ->assertTableActionHidden('retry', $otp)
+        ->assertSeeHtml('fi-icon-btn');
+});
