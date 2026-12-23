@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\OrderStatus;
 use App\Filament\Resources\DesignerProfileResource;
+use App\Filament\Resources\DesignerProfileResource\Pages\ListDesignerProfiles;
 use App\Filament\Resources\DesignerProfileResource\Pages\ViewDesignerProfile;
 use App\Models\AuditLog;
 use App\Models\DesignerProfile;
@@ -261,4 +262,13 @@ it('exposes no bulk actions on DesignerProfileResource', function (): void {
     expect(DesignerProfileResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+it('shows designer verification as a badge on the list', function (): void {
+    $this->designerUser->update(['is_verified' => true]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListDesignerProfiles::class)
+        ->assertTableColumnStateSet('user.is_verified', true, $this->profile)
+        ->assertSee('Verified');
 });
