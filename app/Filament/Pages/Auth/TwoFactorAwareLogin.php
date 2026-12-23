@@ -21,7 +21,7 @@ use Filament\Pages\Auth\Login;
 use Illuminate\Validation\ValidationException;
 
 /**
- * QA-AD-AUTH-004 (rev) - Soft three-method admin second-factor cascade.
+ * Soft three-method admin second-factor cascade.
  * After password validates, picks the highest-priority enabled method
  * (TOTP > Email > SMS) and prompts for it. Admins with no method
  * enabled log in straight through; a soft banner nudges them to add

@@ -93,3 +93,17 @@ it('disables 2FA and wipes the secret + recovery codes', function (): void {
     expect($fresh->two_factor_recovery_codes)->toBeNull();
     expect($fresh->two_factor_confirmed_at)->toBeNull();
 });
+
+it('renders the second-factor banner as a warning surface with a set-up button', function (): void {
+    $this->actingAs($this->admin);
+
+    $html = view('filament.partials.second-factor-banner')->render();
+
+    expect($html)
+        ->toContain('data-testid="second-factor-suggestion-banner"')
+        ->toContain('Your admin account has no second factor.')
+        ->toContain('Set up second factor')
+        ->toContain(EnableTwoFactor::getUrl())
+        ->toContain('fi-color-warning')
+        ->not->toContain('amber');
+});
