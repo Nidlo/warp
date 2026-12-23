@@ -1,0 +1,13 @@
+extend type Mutation {
+    "Disconnect one of the signed-in user's chat apps. Nidlo stops sending there at once."
+    disconnectContactChannel(id: ID!): Boolean!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\DisconnectContactChannel")
+
+    "Make one of the signed-in user's chat apps the default for order and payment updates."
+    makePrimaryContactChannel(id: ID!): MessagingChannel!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\MakePrimaryContactChannel")
+}

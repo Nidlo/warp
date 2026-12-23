@@ -16,6 +16,11 @@ class FcmService
         private readonly ?Messaging $messaging = null,
     ) {}
 
+    public function isConfigured(): bool
+    {
+        return $this->messaging !== null;
+    }
+
     /**
      * Send a push notification via Firebase Cloud Messaging.
      *

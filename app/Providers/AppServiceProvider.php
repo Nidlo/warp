@@ -12,6 +12,7 @@ use App\Services\Auth\PhoneValidationService;
 use App\Services\Mail\BrevoMailer;
 use App\Services\Mail\MailChannel;
 use App\Services\Media\ImageKitService;
+use App\Services\Messaging\Channels\EmailChannel;
 use App\Services\Notification\FcmService;
 use App\Services\Notification\ResendMailer;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -36,6 +37,10 @@ class AppServiceProvider extends ServiceProvider
             ->give(fn (): MailChannel => config('mail.otp_driver') === 'brevo'
                 ? $this->app->make(BrevoMailer::class)
                 : $this->app->make(ResendMailer::class));
+
+        $this->app->when(EmailChannel::class)
+            ->needs(MailChannel::class)
+            ->give(fn (): MailChannel => $this->app->make(ResendMailer::class));
 
         $this->app->singleton(FcmService::class, function (): FcmService {
             try {

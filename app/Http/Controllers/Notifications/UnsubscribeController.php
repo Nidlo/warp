@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Notifications;
 
-use App\Enums\NotificationType;
+use App\Enums\ConsentSource;
+use App\Enums\NotificationCategory;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\Messaging\ConsentRecorder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 /**
  * QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe handler.
@@ -27,21 +30,33 @@ use Illuminate\Http\Response;
  */
 final class UnsubscribeController extends Controller
 {
+    public function __construct(private readonly ConsentRecorder $consents) {}
+
     public function __invoke(Request $request, User $user): Response
     {
         $prefs = is_array($user->notification_preferences) ? $user->notification_preferences : [];
 
         $changed = 0;
-        foreach (NotificationType::cases() as $type) {
-            $existing = $prefs[$type->value] ?? [];
+        $withdrawn = [];
+        foreach (NotificationCategory::cases() as $category) {
+            $existing = $prefs[$category->value] ?? [];
             if (($existing['email'] ?? null) !== false) {
+                if ($user->wantsChannel($category, 'email')) {
+                    $withdrawn[] = $category;
+                }
                 $existing['email'] = false;
-                $prefs[$type->value] = $existing;
+                $prefs[$category->value] = $existing;
                 $changed++;
             }
         }
 
-        $user->forceFill(['notification_preferences' => $prefs])->save();
+        DB::transaction(function () use ($user, $prefs, $withdrawn): void {
+            $user->forceFill(['notification_preferences' => $prefs])->save();
+
+            foreach ($withdrawn as $category) {
+                $this->consents->record($user, $category, 'email', false, ConsentSource::EmailUnsubscribe);
+            }
+        });
 
         AuditLog::create([
             'actor_id' => $user->getKey(),

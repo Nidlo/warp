@@ -45,3 +45,37 @@ function something()
 {
     // ..
 }
+
+/**
+ * The real notification service with its senders swapped for the given
+ * mocks; any sender not given is a mock that ignores every call.
+ */
+function notificationService(
+    ?App\Services\Sms\SmsService $sms = null,
+    ?App\Services\Notification\ResendMailer $mailer = null,
+    ?App\Services\Notification\FcmService $fcm = null,
+): App\Services\Notification\NotificationService {
+    app()->instance(App\Services\Sms\SmsService::class, $sms ?? Mockery::mock(App\Services\Sms\SmsService::class)->shouldIgnoreMissing());
+    app()->instance(App\Services\Notification\ResendMailer::class, $mailer ?? Mockery::mock(App\Services\Notification\ResendMailer::class)->shouldIgnoreMissing());
+    app()->instance(App\Services\Notification\FcmService::class, $fcm ?? Mockery::mock(App\Services\Notification\FcmService::class)->shouldIgnoreMissing());
+
+    return app(App\Services\Notification\NotificationService::class);
+}
+
+/**
+ * A configured FCM mock that records every push it is asked to send.
+ *
+ * @param  array<int, array{token: string, title: string, body: string, data: array<string, mixed>}>  $sent
+ */
+function recordingFcm(array &$sent, bool $succeeds = true): App\Services\Notification\FcmService
+{
+    $fcm = Mockery::mock(App\Services\Notification\FcmService::class);
+    $fcm->allows('isConfigured')->andReturn(true);
+    $fcm->allows('send')->andReturnUsing(function (string $token, string $title, string $body, array $data = []) use (&$sent, $succeeds): bool {
+        $sent[] = compact('token', 'title', 'body', 'data');
+
+        return $succeeds;
+    });
+
+    return $fcm;
+}

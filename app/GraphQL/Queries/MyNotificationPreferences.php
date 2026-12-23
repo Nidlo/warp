@@ -17,21 +17,13 @@ final readonly class MyNotificationPreferences
     {
         /** @var User $user */
         $user = Auth::user();
-        $prefs = $user->notification_preferences ?? [];
-
         $result = [];
 
+        // Preferences are stored per category; each type shows its category's choice.
         foreach (NotificationType::cases() as $type) {
-            $typeKey = $type->value;
-            $defaults = $type->defaultChannels();
-
-            $result[$this->toCamelCase($typeKey)] = [
-                'push' => isset($prefs[$typeKey]['push'])
-                    ? (bool) $prefs[$typeKey]['push']
-                    : in_array('push', $defaults, true),
-                'sms' => isset($prefs[$typeKey]['sms'])
-                    ? (bool) $prefs[$typeKey]['sms']
-                    : in_array('sms', $defaults, true),
+            $result[$this->toCamelCase($type->value)] = [
+                'push' => $user->wantsChannel($type->category(), 'push'),
+                'sms' => $user->wantsChannel($type->category(), 'sms'),
             ];
         }
 

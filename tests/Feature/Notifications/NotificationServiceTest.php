@@ -3,12 +3,9 @@
 declare(strict_types=1);
 
 use App\Enums\NotificationType;
-use App\Jobs\SendPushNotification;
+use App\Jobs\DeliverNotification;
 use App\Models\Notification;
 use App\Models\User;
-use App\Services\Notification\NotificationEmailComposer;
-use App\Services\Notification\NotificationService;
-use App\Services\Notification\ResendMailer;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -16,25 +13,10 @@ use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
-function createNotificationService(?SmsService $sms = null): NotificationService
-{
-    $sms ??= Mockery::mock(SmsService::class)->shouldIgnoreMissing();
-    // BE-NIDLO-NOTIF-08 - NotificationService now takes a ResendMailer
-    // + NotificationEmailComposer too. Tests that don't care about the
-    // email branch get a no-op mailer (real composer is fine; it just
-    // renders Blade - no external calls).
-    $mailer = Mockery::mock(ResendMailer::class)->shouldIgnoreMissing();
-    $composer = app(NotificationEmailComposer::class);
-
-    return new NotificationService($sms, $mailer, $composer);
-}
-
 it('creates a DB notification record', function () {
     Event::fake();
     $user = User::factory()->client()->create();
-    $service = createNotificationService();
-
-    $notification = $service->send(
+    $notification = notificationService()->send(
         $user,
         NotificationType::OrderCreated,
         'New Order',
@@ -54,41 +36,47 @@ it('creates a DB notification record', function () {
     $this->assertDatabaseCount('notifications', 1);
 });
 
-it('dispatches the FCM push job when user has token and push enabled', function () {
+it('pushes when the user has a token and push on', function () {
     Event::fake();
-    Queue::fake();
+    $sent = [];
     $user = User::factory()->client()->create([
         'fcm_token' => 'fake-fcm-token',
-        'notification_preferences' => null, // uses defaults
+        'notification_preferences' => null,
     ]);
 
-    $service = createNotificationService();
-    $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
+    notificationService(fcm: recordingFcm($sent))->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
 
-    Queue::assertPushed(SendPushNotification::class, fn (SendPushNotification $job): bool => $job->fcmToken === 'fake-fcm-token'
-        && $job->title === 'New Order'
-        && $job->body === 'Body text');
+    expect($sent)->toHaveCount(1)
+        ->and($sent[0])->toMatchArray(['token' => 'fake-fcm-token', 'title' => 'New Order', 'body' => 'Body text']);
 });
 
-it('does not dispatch the FCM push job when user has push disabled', function () {
+it('does not push when the user turned push off', function () {
     Event::fake();
-    Queue::fake();
+    $sent = [];
     $user = User::factory()->client()->create([
         'fcm_token' => 'fake-fcm-token',
         'notification_preferences' => [
-            'order_created' => ['push' => false, 'sms' => false],
+            'orders' => ['push' => false, 'sms' => false],
         ],
     ]);
 
-    $service = createNotificationService();
-    $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
+    notificationService(fcm: recordingFcm($sent))->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
 
-    Queue::assertNotPushed(SendPushNotification::class);
+    expect($sent)->toBeEmpty();
+});
+
+it('queues delivery on the messaging queue after commit', function () {
+    Event::fake();
+    Queue::fake();
+    $user = User::factory()->client()->create();
+
+    notificationService()->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
+
+    Queue::assertPushedOn('messaging', DeliverNotification::class, fn (DeliverNotification $job): bool => $job->afterCommit === true);
 });
 
 it('sends SMS when user is dormant and SMS enabled', function () {
     Event::fake();
-    Queue::fake();
     $user = User::factory()->client()->create([
         'phone' => '+233200000001',
         'last_active_at' => now()->subHour(), // dormant
@@ -100,10 +88,10 @@ it('sends SMS when user is dormant and SMS enabled', function () {
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldReceive('send')
         ->once()
+        ->andReturn(true)
         ->with('+233200000001', Mockery::type('string'), Mockery::type('string'), Mockery::type('string'));
 
-    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
-    $service->send($user, NotificationType::PaymentReceived, 'Payment received', 'GHS 500 in.');
+    notificationService($sms)->send($user, NotificationType::PaymentReceived, 'Payment received', 'GHS 500 in.');
 });
 
 it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function () {
@@ -115,7 +103,6 @@ it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function (
     // pulled SMS out of the order-status default channel set (now
     // email + push) and reserved SMS for payments + payouts only.
     Event::fake();
-    Queue::fake();
     $user = User::factory()->client()->create([
         'phone' => '+233241000900',
         'last_active_at' => now()->subDay(), // dormant
@@ -129,8 +116,7 @@ it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function (
             && str_contains((string) $msg, 'Payment received')
         ), Mockery::type('string'), Mockery::type('string'));
 
-    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
-    $service->send(
+    notificationService($sms)->send(
         $user,
         NotificationType::PaymentReceived,
         'Payment received',
@@ -140,7 +126,6 @@ it('sends SMS on PaymentReceived for a dormant client (BE-NOTIF-12)', function (
 
 it('does not send SMS when user is active', function () {
     Event::fake();
-    Queue::fake();
     $user = User::factory()->client()->create([
         'phone' => '+233200000001',
         'last_active_at' => now()->subMinutes(5), // active
@@ -150,8 +135,7 @@ it('does not send SMS when user is active', function () {
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldNotReceive('send');
 
-    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
-    $service->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
+    notificationService($sms)->send($user, NotificationType::OrderCreated, 'New Order', 'Body text');
 });
 
 it('suppresses push and SMS during quiet hours but still creates DB record', function () {
@@ -169,10 +153,11 @@ it('suppresses push and SMS during quiet hours but still creates DB record', fun
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldNotReceive('send');
 
-    $service = new NotificationService($sms, Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(), app(NotificationEmailComposer::class));
-    $notification = $service->send($user, NotificationType::OrderCreated, 'Test', 'Body');
+    $sent = [];
+    $notification = notificationService($sms, fcm: recordingFcm($sent))->send($user, NotificationType::OrderCreated, 'Test', 'Body');
 
-    Queue::assertNotPushed(SendPushNotification::class);
+    expect($sent)->toBeEmpty();
+    Queue::assertPushed(DeliverNotification::class, fn (DeliverNotification $job): bool => $job->delay !== null);
 
     // DB record is always created
     expect($notification)->toBeInstanceOf(Notification::class);
