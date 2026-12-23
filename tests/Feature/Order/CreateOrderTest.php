@@ -258,3 +258,43 @@ it('also rejects when the designer is referenced by slug instead of UUID', funct
     expect($response->json('errors'))->not->toBeEmpty();
     expect(\App\Models\Order::query()->count())->toBe(0);
 });
+
+it('lets a designer with a client profile order from another designer', function () {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id, 'is_accepting_orders' => true]);
+    $designer->clientProfile()->create();
+    $other = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $other->id, 'is_accepting_orders' => true]);
+
+    $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => createOrderMutation(),
+        'variables' => ['input' => [
+            'designerId' => $other->id,
+            'blueprint' => validBlueprintInput(),
+            'budgetMin' => 15000,
+            'budgetMax' => 50000,
+            'deadline' => now()->addDays(14)->toDateString(),
+        ]],
+    ])->assertJsonMissingPath('errors')
+        ->assertJsonPath('data.createOrder.clientId', $designer->id);
+});
+
+it('refuses an order from your own designer profile', function () {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id, 'is_accepting_orders' => true]);
+    $designer->clientProfile()->create();
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => createOrderMutation(),
+        'variables' => ['input' => [
+            'designerId' => $designer->id,
+            'blueprint' => validBlueprintInput(),
+            'budgetMin' => 15000,
+            'budgetMax' => 50000,
+            'deadline' => now()->addDays(14)->toDateString(),
+        ]],
+    ]);
+
+    expect($response->json('errors.0.extensions.validation.designerId.0'))->toBe(\App\Models\Order::SELF_ORDER_MESSAGE)
+        ->and(\App\Models\Order::query()->count())->toBe(0);
+});

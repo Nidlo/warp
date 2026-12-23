@@ -222,7 +222,7 @@ class BlueprintDraftService
 
         if ((string) $draft->client_id === (string) $draft->designer_id) {
             throw ValidationException::withMessages([
-                'draftId' => ['You cannot place an order with yourself.'],
+                'draftId' => [Order::SELF_ORDER_MESSAGE],
             ]);
         }
 

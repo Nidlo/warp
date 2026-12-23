@@ -45,7 +45,7 @@ final readonly class CreateOrder
         // Can't order from yourself
         if ($designerProfile->user_id === $user->id) {
             throw ValidationException::withMessages([
-                'designerId' => ['You cannot place an order with yourself.'],
+                'designerId' => [Order::SELF_ORDER_MESSAGE],
             ]);
         }
 

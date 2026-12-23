@@ -22,6 +22,8 @@ class Order extends Model
 {
     use HasFactory, HasUuids, SoftDeletes;
 
+    public const SELF_ORDER_MESSAGE = "You can't order from yourself.";
+
     protected $fillable = [
         'client_id',
         'designer_id',

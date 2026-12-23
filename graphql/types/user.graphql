@@ -35,6 +35,8 @@ type User {
     hasVerifiedWalletAccount: Boolean! @method(name: "hasVerifiedWalletAccount")
     isImpersonated: Boolean! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@isImpersonated")
     impersonatorEmail: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@impersonatorEmail")
+    "True when the user has a client profile. Owner-only; false for anyone else."
+    isClient: Boolean! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@isClient")
     "Keys of the features switched on for this user. Owner-only; empty for anyone else."
     features: [String!]! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@features")
 }

@@ -143,6 +143,11 @@ final readonly class UserPrivateField
         return $impersonator?->email;
     }
 
+    public function isClient(User $user): bool
+    {
+        return $this->isSelf($user) && $user->clientProfile()->exists();
+    }
+
     /**
      * @return list<string>
      */

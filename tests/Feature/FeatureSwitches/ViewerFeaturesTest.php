@@ -62,3 +62,11 @@ it('never shows another user\'s features', function (): void {
         'variables' => ['slug' => $profile->slug],
     ])->assertJsonPath('data.designer.features', []);
 });
+
+it('tells the viewer whether they have a client profile', function (): void {
+    $this->actingAs($this->user, 'web');
+    $this->postJson('/graphql', ['query' => '{ me { isClient } }'])->assertJsonPath('data.me.isClient', false);
+
+    $this->user->clientProfile()->create();
+    $this->postJson('/graphql', ['query' => '{ me { isClient } }'])->assertJsonPath('data.me.isClient', true);
+});
