@@ -143,3 +143,18 @@ it('rejects duplicate country_code (DB unique + form unique)', function (): void
         ->call('create')
         ->assertHasFormErrors(['country_code']);
 });
+
+it('shows the margin as a percentage while typing and requires it', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(CreatePaymentSurchargeRate::class)
+        ->fillForm(['nidlo_margin_bps' => 250])
+        ->assertSee('= 2.50%')
+        ->fillForm([
+            'country_code' => 'NG',
+            'nidlo_margin_bps' => null,
+            'nidlo_margin_cap_pesewas' => 2000,
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['nidlo_margin_bps' => 'required']);
+});
