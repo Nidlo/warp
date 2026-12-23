@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Services\Messaging\PhoneVerification\VerificationCodeSender;
 use App\Services\Sms\SmsService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
@@ -34,11 +35,12 @@ class OtpService
     ) {}
 
     /**
-     * Request a new OTP for the given phone number (SMS channel).
+     * Request a new OTP for the given phone number. Without a sender it goes
+     * by SMS; with one, through the sender's paid fallback chain.
      *
      * @return array{success: bool, message: string}
      */
-    public function requestOtp(string $phone): array
+    public function requestOtp(string $phone, ?VerificationCodeSender $via = null): array
     {
         $phone = $this->normalizePhone($phone);
 
@@ -50,11 +52,13 @@ class OtpService
         $code = $this->generateCode();
         $this->storeCode(self::CHANNEL_PHONE, $phone, $code);
 
-        $sent = $this->smsService->send(
-            $phone,
-            "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
-            'otp',
-        );
+        $sent = $via !== null
+            ? $via->send($phone, $code)
+            : $this->smsService->send(
+                $phone,
+                "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
+                'otp',
+            );
 
         if (! $sent) {
             // Send failed: wipe the stored code AND refund the rate-limit
@@ -66,7 +70,9 @@ class OtpService
 
             return [
                 'success' => false,
-                'message' => 'Failed to send SMS. Please try again.',
+                'message' => $via !== null
+                    ? "We couldn't send a code right now. Try again in a few minutes."
+                    : 'Failed to send SMS. Please try again.',
             ];
         }
 

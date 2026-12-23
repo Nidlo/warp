@@ -171,7 +171,13 @@ it('names the order in a status update', function () {
         ->notifyStatusUpdate($order, OrderStatus::Sewing, $order->designer);
 
     expect(\App\Models\Notification::query()->where('user_id', $client->id)->sole()->body)
-        ->toBe('Order NID-'.strtoupper(substr($order->id, 0, 8)).' is now Sewing');
+        ->toBe('Order NID-'.strtoupper(substr($order->id, -8)).' is now Sewing');
+});
+
+it('gives orders created in the same minute different references', function () {
+    $references = Order::factory()->count(20)->create()->map(fn (Order $order) => $order->displayReference());
+
+    expect($references->unique())->toHaveCount(20);
 });
 
 it('appends the order deep-link to client SMS so they can tap straight through', function () {

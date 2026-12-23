@@ -37,6 +37,7 @@ beforeEach(function (): void {
         'phone_starts_with_zero' => true,
     ]);
 
+    config(['messaging.verification_drivers' => ['sms']]);
     $this->sentCode = null;
     $sms = Mockery::mock(SmsService::class);
     $sms->shouldReceive('send')->andReturnUsing(function (string $phone, string $message): bool {
