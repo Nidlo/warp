@@ -1,0 +1,73 @@
+# Production / staging stack for Coolify (Docker Compose resource).
+# One image, four roles. Set the env vars in Coolify; it writes them to .env
+# next to this file. Point the domain at `web` (8080) and the websocket
+# domain or /app path at `reverb` (6001). Postgres and Redis stay external.
+
+x-app: &app
+  build:
+    context: .
+    target: production
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
+  volumes:
+    - storage-app:/var/www/html/storage/app
+
+services:
+  web:
+    <<: *app
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  reverb:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "reverb:start", "--host=0.0.0.0", "--port=6001"]
+    environment:
+      AUTORUN_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 6001) ? 0 : 1);"]
+      start_period: 30s
+    expose:
+      - "6001"
+    depends_on:
+      web:
+        condition: service_healthy
+
+  horizon:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "horizon"]
+    environment:
+      AUTORUN_ENABLED: "false"
+    # Horizon finishes in-flight jobs on SIGTERM. One hour, as on the old
+    # supervisor setup, so a deploy never kills a payout between debit and credit.
+    stop_signal: SIGTERM
+    stop_grace_period: 3600s
+    healthcheck:
+      test: ["CMD", "healthcheck-horizon"]
+      start_period: 30s
+    depends_on:
+      web:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment:
+      AUTORUN_ENABLED: "false"
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "healthcheck-schedule"]
+      start_period: 30s
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  storage-app:
