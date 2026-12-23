@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Fitscan\FitscanIntegrationSettings;
 use App\Services\Fitscan\FitscanService;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
@@ -203,7 +204,7 @@ it('hides the raw exception from the test-connection notice in production', func
     Livewire\Livewire::test(FitscanIntegrationPage::class)
         ->call('testConnection')
         ->assertNotified(
-            Filament\Notifications\Notification::make()
+            Notification::make()
                 ->title('Couldn\'t reach Fitscan')
                 ->body('Check the URL and key, then try again.')
                 ->danger(),
@@ -213,7 +214,7 @@ it('hides the raw exception from the test-connection notice in production', func
     Livewire\Livewire::test(FitscanIntegrationPage::class)
         ->call('testConnection')
         ->assertNotified(
-            Filament\Notifications\Notification::make()
+            Notification::make()
                 ->title('Couldn\'t reach Fitscan')
                 ->body('SQLSTATE secret detail')
                 ->danger(),
