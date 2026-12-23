@@ -65,15 +65,22 @@ Route::match(['get', 'post'], '/impersonation/stop', [ImpersonationController::c
     ->middleware(['web', 'auth'])
     ->name('impersonation.stop');
 
-// QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe link
-// stamped into every transactional email's footer + List-Unsubscribe
-// header. URL is signed via URL::signedRoute so the route doesn't need
-// auth (the recipient isn't logged into the panel when reading their
-// inbox). Both GET and POST accepted: GET for the in-email link, POST
-// for RFC 8058 List-Unsubscribe-Post=One-Click that Gmail/Outlook fire.
-Route::match(['get', 'post'], '/notifications/unsubscribe/{user}', UnsubscribeController::class)
-    ->middleware(['web', 'signed'])
+// Unsubscribe link stamped into every notification email and its
+// List-Unsubscribe header. Signed, so it works without a session. GET only
+// shows a confirm page, because mail scanners open links; POST applies it,
+// both from that page and from RFC 8058 one-click (CSRF-exempt, the
+// signature is the guard).
+Route::get('/notifications/unsubscribe/{user}', [UnsubscribeController::class, 'show'])
+    ->middleware(['web', 'signed', 'throttle:30,1'])
     ->name('notifications.unsubscribe');
+Route::post('/notifications/unsubscribe/{user}', [UnsubscribeController::class, 'store'])
+    ->middleware(['web', 'signed', 'throttle:30,1'])
+    ->name('notifications.unsubscribe.store');
+
+// Short link at the end of every notification SMS, to the settings page.
+Route::get('/p', fn () => redirect()->away(rtrim((string) config('app.frontend_url'), '/').'/notifications/preferences'))
+    ->middleware('throttle:60,1')
+    ->name('notifications.preferences-link');
 
 Route::get('/n/{notification}', DeepLinkController::class)
     ->middleware(['web', 'throttle:60,1'])

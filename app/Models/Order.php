@@ -108,11 +108,13 @@ class Order extends Model
     }
 
     /**
-     * The short reference people see in messages, e.g. NID-3F9A2C1B.
+     * The short reference people see in messages, e.g. NID-3F9A2C1B. Taken
+     * from the end of the id: ids are time-ordered, so their first characters
+     * repeat across orders created within the same minute.
      */
     public function displayReference(): string
     {
-        return 'NID-'.strtoupper(substr((string) $this->id, 0, 8));
+        return 'NID-'.strtoupper(substr((string) $this->id, -8));
     }
 
     /**

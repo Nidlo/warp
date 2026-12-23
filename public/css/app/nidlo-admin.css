@@ -1,0 +1,140 @@
+/*
+ * Nidlo admin theme: design-system type, radius, elevation and the filled
+ * active menu item, layered over Filament's compiled styles. Fonts are
+ * self-hosted because the admin CSP only allows font-src 'self'.
+ */
+
+@font-face {
+    font-family: 'Open Sans';
+    font-style: normal;
+    font-weight: 300 800;
+    font-display: swap;
+    src: url('/fonts/open-sans-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: 'Open Sans';
+    font-style: normal;
+    font-weight: 300 800;
+    font-display: swap;
+    src: url('/fonts/open-sans-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Maven Pro';
+    font-style: normal;
+    font-weight: 400 900;
+    font-display: swap;
+    src: url('/fonts/maven-pro-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: 'Maven Pro';
+    font-style: normal;
+    font-weight: 400 900;
+    font-display: swap;
+    src: url('/fonts/maven-pro-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+    --nidlo-copper: rgb(var(--primary-400));
+    --nidlo-radius: 12px;
+    --nidlo-radius-card: 16px;
+    --nidlo-shadow: 0 0 0 1px rgba(var(--gray-950), 0.05), 0 4px 8px rgba(var(--gray-900), 0.08);
+    --nidlo-shadow-raised: 0 0 0 1px rgba(var(--gray-950), 0.05), 0 6px 12px rgba(var(--gray-900), 0.08);
+}
+
+.dark {
+    --nidlo-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 8px rgba(0, 0, 0, 0.36);
+    --nidlo-shadow-raised: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.fi-body {
+    letter-spacing: -0.01em;
+}
+
+/* Type scale */
+.fi-body .fi-header-heading,
+.fi-body .fi-simple-header-heading {
+    font-weight: 800;
+    letter-spacing: -0.05em;
+}
+
+.fi-body .fi-section-header-heading,
+.fi-body .fi-modal-heading {
+    font-weight: 600;
+    letter-spacing: -0.04em;
+}
+
+.fi-body .fi-wi-stats-overview-stat-value {
+    font-family: 'Maven Pro', 'Open Sans', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 900;
+    letter-spacing: -0.05em;
+}
+
+/* Radius */
+.fi-body .fi-btn,
+.fi-body .fi-input-wrp,
+.fi-body .fi-sidebar-item-button,
+.fi-body .fi-dropdown-panel {
+    border-radius: var(--nidlo-radius);
+}
+
+.fi-body .fi-section,
+.fi-body .fi-ta-ctn,
+.fi-body .fi-wi-stats-overview-stat,
+.fi-body .fi-simple-main,
+.fi-body .fi-modal-window {
+    border-radius: var(--nidlo-radius-card);
+}
+
+/* Elevation */
+.fi-body .fi-section,
+.fi-body .fi-ta-ctn,
+.fi-body .fi-wi-stats-overview-stat,
+.fi-body .fi-simple-main {
+    box-shadow: var(--nidlo-shadow);
+}
+
+.fi-body .fi-modal-window,
+.fi-body .fi-dropdown-panel {
+    box-shadow: var(--nidlo-shadow-raised);
+}
+
+/* Active menu item: filled ink in light, filled bone in dark */
+.fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-button {
+    background-color: rgb(var(--gray-900));
+}
+
+.fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-label,
+.fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-icon {
+    color: rgb(var(--gray-50));
+}
+
+.dark .fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-button {
+    background-color: rgb(var(--gray-50));
+}
+
+.dark .fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-label,
+.dark .fi-body .fi-sidebar-item.fi-active .fi-sidebar-item-icon {
+    color: rgb(var(--gray-900));
+}
+
+/* Brand mark */
+.nidlo-logo {
+    height: 100%;
+    width: auto;
+    color: rgb(var(--gray-900));
+}
+
+.dark .nidlo-logo {
+    color: rgb(var(--gray-50));
+}
+
+.nidlo-logo-accent {
+    stroke: var(--nidlo-copper);
+}

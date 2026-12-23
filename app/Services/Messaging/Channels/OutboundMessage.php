@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Messaging\Channels;
 
 use App\Enums\NotificationType;
+use App\Enums\OrderStatus;
 use App\Models\Notification;
 use App\Services\Messaging\DeepLink;
 use App\Services\Notification\NotificationService;
@@ -38,6 +39,24 @@ final readonly class OutboundMessage
         }
 
         return DeepLink::for($this->notificationId, $channel);
+    }
+
+    /**
+     * The WhatsApp template (a key of `messaging.whatsapp.templates`) that
+     * carries this message outside the 24-hour window, or null when no
+     * approved template fits it.
+     */
+    public function templateHint(): ?string
+    {
+        return match ($this->type) {
+            NotificationType::OrderStatusChanged => match (OrderStatus::tryFrom((string) ($this->data['status'] ?? ''))) {
+                OrderStatus::Confirmed => 'order_accepted',
+                OrderStatus::Ready => 'order_ready',
+                default => 'order_stage_changed',
+            },
+            NotificationType::PaymentReceived, NotificationType::PaymentConfirmed => 'payment_received',
+            default => null,
+        };
     }
 
     public static function fromNotification(Notification $notification): self

@@ -29,7 +29,12 @@ final class SmsChannel implements MessagingChannel
         try {
             $ok = $this->sms->send(
                 (string) $user->phone,
-                NotificationService::composeSmsMessage($message->title, $message->body, $message->linkFor($this->key())),
+                NotificationService::composeSmsMessage(
+                    $message->title,
+                    $message->body,
+                    $message->linkFor($this->key()),
+                    route('notifications.preferences-link'),
+                ),
                 $message->type->value,
                 $user->id,
             );
