@@ -168,3 +168,12 @@ it('grants role view to all privileged roles', function (): void {
     expect($this->finance->can('viewAny', Role::class))->toBeTrue();
     expect($this->moderator->can('viewAny', Role::class))->toBeTrue();
 });
+
+it('flags the role name as required on create', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(CreateRole::class)
+        ->fillForm(['name' => null, 'guard_name' => 'web'])
+        ->call('create')
+        ->assertHasFormErrors(['name' => 'required']);
+});

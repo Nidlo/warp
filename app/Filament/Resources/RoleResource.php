@@ -20,7 +20,7 @@ use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 /**
- * AD-NIDLO-ADMIN-16 - Spatie Role admin surface. Full CRUD for super-admin;
+ * Spatie Role admin surface. Full CRUD for super-admin;
  * list/view for any privileged role. Permissions render as a CheckboxList
  * grouped by dot-prefix (user.*, payment.*, etc.). The "super-admin" role
  * is locked from rename + delete in the page-level guards (rename would
@@ -44,6 +44,7 @@ class RoleResource extends Resource
     {
         return $form->schema([
             FormSection::make('Identity')
+                ->icon('heroicon-o-identification')
                 ->schema([
                     TextInput::make('name')
                         ->required()
@@ -57,6 +58,7 @@ class RoleResource extends Resource
                 ])->columns(2),
 
             FormSection::make('Permissions')
+                ->icon('heroicon-o-key')
                 ->description('Pick which abilities this role grants. Permissions group by dot-prefix in the seeder; this list reflects whatever has been seeded.')
                 ->schema([
                     CheckboxList::make('permissions')
@@ -78,8 +80,8 @@ class RoleResource extends Resource
             ->columns([
                 TextColumn::make('name')->searchable()->sortable(),
                 TextColumn::make('guard_name')->badge()->toggleable(),
-                TextColumn::make('permissions_count')->label('Permissions')->sortable(),
-                TextColumn::make('users_count')->label('Users')->sortable(),
+                TextColumn::make('permissions_count')->label('Permissions')->badge()->color('gray')->sortable(),
+                TextColumn::make('users_count')->label('Users')->badge()->color('gray')->sortable(),
                 TextColumn::make('created_at')->since()->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
@@ -97,6 +99,7 @@ class RoleResource extends Resource
     {
         return $infolist->schema([
             Section::make('Role')
+                ->icon('heroicon-o-user-group')
                 ->schema([
                     TextEntry::make('name')->copyable(),
                     TextEntry::make('guard_name')->badge(),
@@ -109,6 +112,7 @@ class RoleResource extends Resource
                 ])->columns(2),
 
             Section::make('Assigned permissions')
+                ->icon('heroicon-o-key')
                 ->schema([
                     TextEntry::make('permissions.name')
                         ->label('')
