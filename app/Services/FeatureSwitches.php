@@ -29,6 +29,20 @@ class FeatureSwitches
     }
 
     /**
+     * Keys of every feature that is on for the user, or for the atelier
+     * when one is given.
+     *
+     * @return list<string>
+     */
+    public function enabledFor(?User $user, ?Organization $organization = null): array
+    {
+        return array_values(array_map(
+            fn (FeatureKey $feature): string => $feature->value,
+            array_filter(FeatureKey::cases(), fn (FeatureKey $feature): bool => $this->isOn($feature, $user, $organization)),
+        ));
+    }
+
+    /**
      * @return array{everyone: bool, users: list<string>, organizations: list<string>}
      */
     public function state(FeatureKey $feature): array
