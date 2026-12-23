@@ -86,6 +86,21 @@ it('preserves the URL when title+body would otherwise exceed 160 chars', functio
         ->and($sms)->toContain('...');  // truncation marker present
 });
 
+it('ends with the settings stop link and stays within one SMS', function () {
+    $url = 'https://nidlo.test/n/0190abcd-3f4e-7000-a000-1234567890ab?c=sms&s=0123456789abcdef';
+
+    $sms = NotificationService::composeSmsMessage('Order update', str_repeat('Your order moved on. ', 10), $url, 'https://api.nidlo.test/p');
+
+    expect(mb_strlen($sms))->toBeLessThanOrEqual(160)
+        ->and($sms)->toEndWith(" View: {$url} Stop: https://api.nidlo.test/p");
+});
+
+it('sends the sms stop link to the notification settings', function () {
+    config(['app.frontend_url' => 'https://app.nidlo.test']);
+
+    $this->get('/p')->assertRedirect('https://app.nidlo.test/notifications/preferences');
+});
+
 it('absolutizes the email href so mail clients can resolve it', function () {
     Event::fake();
 

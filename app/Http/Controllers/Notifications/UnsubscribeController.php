@@ -15,24 +15,28 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 
 /**
- * QA-BE-NOTIF-009 / BE-NIDLO-NOTIF-08 - One-click unsubscribe handler.
+ * Email unsubscribe from the signed link in every notification email.
  *
- * The link is a Laravel signed URL stamped at email-render time, so
- * the route doesn't require auth - clicking from an email client
- * (where the user isn't logged in) still works. The HMAC-pinned
- * signature ensures only the intended recipient's record can be
- * modified by their token.
- *
- * Master toggle only - flips EVERY type's `email` channel off.
- * Per-type granularity lives in the in-app preferences page; this
- * route is the legal "one-click unsubscribe from everything" path
- * (CAN-SPAM, GDPR, RFC 8058).
+ * GET only asks for confirmation, because mail scanners and link previews
+ * open links on their own. POST turns email off for every category and
+ * records the opt-out; mail providers' RFC 8058 one-click POST lands here
+ * too. Per-category choices live in the in-app preferences page.
  */
 final class UnsubscribeController extends Controller
 {
     public function __construct(private readonly ConsentRecorder $consents) {}
 
-    public function __invoke(Request $request, User $user): Response
+    public function show(Request $request, User $user): Response
+    {
+        $html = view('emails.unsubscribe-confirm', [
+            'action' => $request->fullUrl(),
+            'frontendUrl' => (string) config('app.frontend_url', config('app.url')),
+        ])->render();
+
+        return response($html, 200);
+    }
+
+    public function store(Request $request, User $user): Response
     {
         $prefs = is_array($user->notification_preferences) ? $user->notification_preferences : [];
 

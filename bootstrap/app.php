@@ -26,7 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ['middleware' => [\App\Http\Middleware\StatefulFrontendRequests::class, 'auth:sanctum']],
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Exclude GraphQL and broadcasting from CSRF verification.
+        // Exclude GraphQL, broadcasting and the signed unsubscribe POST from CSRF verification.
         // GraphQL is protected by CORS + SameSite cookies + @guard directive.
         // Broadcasting auth uses session cookies directly.
         $middleware->validateCsrfTokens(except: [
@@ -34,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'graphql/*',
             'broadcasting/auth',
             '__testing/*',
+            'notifications/unsubscribe/*',
         ]);
 
         $middleware->prependToGroup('web', \App\Http\Middleware\UseAdminSessionCookie::class);

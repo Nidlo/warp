@@ -30,13 +30,24 @@ Status: not started · in progress · done.
 
 ## Phase 2: contact channels and phone verification
 
-- **Status:** in progress. The `contact_channels` table and its API (list, disconnect, make primary) are done, and a phone can be verified by sharing it with the Telegram bot (Phase 4) or by sending one WhatsApp message (Phase 5). The paid code fallback comes next; the app screens come with the settings work.
-- **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`
-- **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`
+- **Status:** done.
+- **What changed:**
+  - The `contact_channels` table and its API (list, disconnect, make primary).
+  - A phone can be verified for free by sharing it with the Telegram bot (Phase 4) or by sending one WhatsApp message (Phase 5).
+  - "Get a code instead" sends the code through the first sender in `MESSAGING_VERIFICATION_DRIVERS` that is configured and succeeds: the WhatsApp `verification_code` template, the Telegram Gateway, then SMS. If they all fail, the user sees "We couldn't send a code right now. Try again in a few minutes." Phone sign-in under the legacy flag still uses SMS only.
+  - weft: Settings > "Phone & messaging apps" shows the verified phone and the connected chat apps, and offers "Connect Telegram", "Verify on WhatsApp" and "Get a code instead". While it waits for the bot or WhatsApp it polls every 3 seconds, for up to 10 minutes, and only while the screen is open. It opens only `https://t.me/` and `https://wa.me/` links from the server.
+  - Client and designer onboarding have an optional "Phone" step with "Skip for now". The client's first step no longer asks for a phone.
+- **Files (warp):** `database/migrations/2026_12_12_120000_create_contact_channels_table.php`, `app/Models/ContactChannel.php`, `app/Enums/ContactChannelType.php`, `graphql/{types,queries,mutations}/messaging.graphql`, `app/GraphQL/{Queries/ContactChannels,Mutations/DisconnectContactChannel,Mutations/MakePrimaryContactChannel,Types/MessagingChannelField}.php`, `app/Services/Messaging/PhoneVerification/*`, `app/Services/Auth/OtpService.php`, `app/GraphQL/Mutations/RequestContactChange.php`
+- **Files (weft):** `src/components/messaging/{phone-verify-options,phone-step}.tsx`, `src/app/(private)/settings/messaging/page.tsx`, `src/app/(private)/settings/page.tsx`, `src/app/(private)/onboarding/{page,client/page,client/step-basic-info}.tsx`, `src/components/shared/onboarding-shell.tsx`, `src/lib/graphql/{queries,mutations}/messaging.ts`
+- **Tests added:** `tests/Feature/Messaging/ContactChannelsTest.php`, `tests/Feature/Auth/PhoneCodeFallbackTest.php`; weft `src/components/messaging/phone-verify-options.test.tsx`, `src/app/(private)/settings/messaging/page.test.tsx`
+- **Env keys used:** `MESSAGING_VERIFICATION_DRIVERS`, `TELEGRAM_GATEWAY_TOKEN` (already in `.env.example`)
+- **Manual steps for Snad:**
+  1. To use the Telegram Gateway, open an account at gateway.telegram.org, add funds and set `TELEGRAM_GATEWAY_TOKEN`. Leave it empty to skip that sender.
+  2. The WhatsApp sender needs the approved `verification_code` authentication template (Phase 5).
 
 ## Phase 3: notification layer
 
-- **Status:** backend done; the preferences grid and its API come later with the settings screens.
+- **Status:** done.
 - **What changed:**
   - Preferences are stored per category (orders, payments, messages, reminders, marketing) and channel; existing choices were carried over.
   - Every opt-in and opt-out is kept in `notification_consents`, shown read-only on the admin user page.
@@ -44,13 +55,19 @@ Status: not started · in progress · done.
   - Delivery runs in `DeliverNotification` on the `messaging` queue after the transaction commits: one row per channel in `delivery_logs`, with no text and no recipient. If every chosen channel fails for an order or payment message, it falls back through `MESSAGING_FALLBACK_ORDER`.
   - Push and SMS carry a signed `/n/<id>` link that marks the item read.
   - Order messages name the order (`NID-XXXXXXXX`). Linked clients hear through their own choices; walk-in clients keep the direct SMS.
+  - `notificationMatrix` returns categories by channels with whether each is on and can reach the user. `setNotificationPreference` saves one cell (in-app stays on; a channel must be connected first) and records consent. `sendTestMessage` sends a test on one channel, three an hour, logged in `delivery_logs` as category `test`. The per-type `myNotificationPreferences` / `updateNotificationPreferences` API is gone.
+  - The email unsubscribe link now shows a confirm page; only the POST (the page's button or a mail provider's one-click) turns email off. That POST is CSRF-exempt and still needs the signature.
+  - Notification SMS end with ` Stop: <API host>/p`, a short link to the notification settings.
+  - weft: Settings > Notifications is a grid of categories by In-app, Push, Email, SMS, Telegram and WhatsApp. Each switch saves on its own. Channels that aren't connected are disabled with "Connect". Below it are the connected apps (test, make primary, disconnect) and the saved quiet hours.
 - **Files (warp):** `app/Enums/{NotificationCategory,ConsentSource,DeliveryStatus}.php`, `app/Models/{NotificationConsent,DeliveryLog}.php`, `app/Services/Messaging/{ConsentRecorder,DeepLink}.php`, `app/Services/Messaging/Channels/*`, `app/Services/Notification/NotificationService.php`, `app/Jobs/DeliverNotification.php`, `app/Http/Controllers/Notifications/DeepLinkController.php`, `app/Filament/Resources/DeliveryLogResource.php`, `app/Filament/Resources/UserResource/RelationManagers/NotificationConsentsRelationManager.php`, `app/Services/Order/OrderNotificationService.php`, three migrations dated 2026-12-12
-- **Tests added:** `tests/Feature/Notifications/{NotificationMatrixTest,NotificationDispatchTest,SignedDeepLinkTest}.php`, `tests/Feature/Messaging/{ConsentRecordsTest,ChannelDriversTest,DeliveryLogTest}.php`, order edit and reference cases in `tests/Feature/Order/StatusNotificationTest.php`
+- **Files (weft):** `src/components/notifications/{preference-grid,connected-channels}.tsx`, `src/app/(private)/notifications/preferences/page.tsx`, `src/providers/realtime-provider.tsx`, `src/lib/hooks/use-push-notifications.ts`
+- **Tests added:** `tests/Feature/Notifications/{NotificationMatrixTest,NotificationMatrixApiTest,NotificationDispatchTest,SignedDeepLinkTest}.php`, weft `src/components/notifications/preference-grid.test.tsx`, `src/app/(private)/notifications/preferences/page.test.tsx`, `tests/Feature/Messaging/{ConsentRecordsTest,ChannelDriversTest,DeliveryLogTest}.php`, order edit and reference cases in `tests/Feature/Order/StatusNotificationTest.php`
 - **Env keys used:** `MESSAGING_FALLBACK_ORDER`, `MESSAGING_DEEP_LINK_TTL_DAYS` (already in `.env.example`)
 - **Manual steps for Snad:**
   1. Horizon must be running with the `messaging` supervisor before this deploys: push, email and SMS for notifications now go only through the queue. Run `sudo make deploy-configs` on each server first (Phase 1, step 4).
   2. Let the queue drain before deploying. Push jobs queued by the old code use a class that no longer exists and would fail.
-  3. `APP_URL` must be the public API host, because the `/n/` links in push and SMS point at it.
+  3. `APP_URL` must be the public API host, because the `/n/` and `/p` links in push and SMS point at it.
+  4. Deploy warp and weft together: the old preferences API is removed, so an older weft build would show an empty settings page.
 
 ## Phase 4: Telegram bot
 

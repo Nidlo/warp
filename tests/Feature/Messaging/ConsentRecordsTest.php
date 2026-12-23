@@ -62,12 +62,14 @@ it('records a withdrawn consent when a chat app is disconnected', function (): v
 });
 
 it('records only the switches a settings save actually changed', function (): void {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['phone' => '+233241234567']);
 
-    $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'query' => 'mutation ($input: NotificationPreferencesInput!) { updateNotificationPreferences(input: $input) { orderCreated { push sms } } }',
-        'variables' => ['input' => ['orderCreated' => ['push' => true, 'sms' => true]]],
-    ])->assertJsonMissingPath('errors');
+    foreach ([['SMS', true], ['SMS', true]] as [$channel, $enabled]) {
+        $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+            'query' => 'mutation ($ch: NotificationChannelKey!, $e: Boolean!) { setNotificationPreference(category: ORDERS, channel: $ch, enabled: $e) { category } }',
+            'variables' => ['ch' => $channel, 'e' => $enabled],
+        ])->assertJsonMissingPath('errors');
+    }
 
     $consent = NotificationConsent::query()->sole();
     expect($consent)
@@ -80,7 +82,7 @@ it('records only the switches a settings save actually changed', function (): vo
 it('records an email opt-out for each category the unsubscribe link turned off', function (): void {
     $user = User::factory()->create(['notification_preferences' => []]);
 
-    $this->get(URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]))->assertSuccessful();
+    $this->post(URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]))->assertSuccessful();
 
     $categories = NotificationConsent::query()->pluck('category')->map->value->sort()->values()->all();
     expect($categories)->toBe(['orders', 'payments', 'reminders'])

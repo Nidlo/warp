@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\NotificationCategory;
 use App\Enums\NotificationType;
 use App\Models\AuditLog;
+use App\Models\NotificationConsent;
 use App\Models\User;
 use App\Services\Notification\NotificationEmailComposer;
 use App\Services\Notification\NotificationService;
@@ -166,7 +167,7 @@ it('turns email off for every category when the signed unsubscribe URL is hit', 
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
 
-    $this->get($url)->assertSuccessful();
+    $this->post($url)->assertSuccessful();
 
     $fresh = $user->fresh();
     foreach (NotificationCategory::cases() as $category) {
@@ -185,7 +186,7 @@ it('audit-logs notification.unsubscribed_via_email with the count of channels tu
     ]);
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
-    $this->get($url);
+    $this->post($url);
 
     $log = AuditLog::query()->where('action', 'notification.unsubscribed_via_email')->first();
     expect($log)->not->toBeNull();
@@ -202,6 +203,7 @@ it('rejects an unsubscribe URL with a tampered signature with 403', function ():
     $tampered = preg_replace('/(\?|&)signature=[^&]+/', '', $url);
 
     $this->get($tampered)->assertForbidden();
+    $this->post($tampered)->assertForbidden();
 });
 
 it('also accepts POST for RFC 8058 List-Unsubscribe-Post=One-Click', function (): void {
@@ -213,9 +215,30 @@ it('also accepts POST for RFC 8058 List-Unsubscribe-Post=One-Click', function ()
     ]);
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
-    $this->post($url)->assertSuccessful();
+    $this->call('POST', $url, ['List-Unsubscribe' => 'One-Click'])->assertSuccessful();
 
     expect($user->fresh()->notification_preferences[NotificationCategory::Orders->value]['email'])->toBeFalse();
+});
+
+it('only asks for confirmation when the link is opened', function (): void {
+    $user = User::factory()->create([
+        'email' => 'scanner@example.com',
+        'notification_preferences' => [
+            NotificationCategory::Orders->value => ['email' => true],
+        ],
+    ]);
+
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+
+    $this->get($url)
+        ->assertSuccessful()
+        ->assertSee('Stop Nidlo emails?')
+        ->assertSee('method="POST"', false)
+        ->assertSee('action="'.e($url).'"', false);
+
+    expect($user->fresh()->notification_preferences[NotificationCategory::Orders->value]['email'])->toBeTrue()
+        ->and(NotificationConsent::query()->count())->toBe(0)
+        ->and(AuditLog::query()->where('action', 'notification.unsubscribed_via_email')->exists())->toBeFalse();
 });
 
 // ── NotificationEmailComposer ──────────────────────────────────────

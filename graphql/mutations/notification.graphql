@@ -14,13 +14,20 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\MarkAllNotificationsRead")
 
-    "Update per-category notification channel preferences."
-    updateNotificationPreferences(input: NotificationPreferencesInput!): NotificationCategoryPreferences!
-        @guard
-        @field(resolver: "App\\GraphQL\\Mutations\\UpdateNotificationPreferences")
-
     "Set or clear quiet hours (pass null to disable)."
     updateQuietHours(start: String, end: String): Boolean!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\UpdateQuietHours")
+
+    "Turn one category on or off for one channel. In-app stays on; a channel must be connected before it can be turned on."
+    setNotificationPreference(category: NotificationCategoryKey!, channel: NotificationChannelKey!, enabled: Boolean!): NotificationRow!
+        @guard
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\SetNotificationPreference")
+
+    "Send the signed-in user a test message on one channel. Three an hour."
+    sendTestMessage(channel: NotificationChannelKey!): Boolean!
+        @guard
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\SendTestMessage")
 }
