@@ -77,3 +77,12 @@ it('allows finance role to access the defaults page', function (): void {
 
     expect(PaymentSurchargeDefaultsPage::canAccess())->toBeTrue();
 });
+
+it('flags the margin as required when it is cleared before saving', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(PaymentSurchargeDefaultsPage::class)
+        ->fillForm(['nidlo_margin_bps' => null])
+        ->call('save')
+        ->assertHasFormErrors(['nidlo_margin_bps' => 'required']);
+});
