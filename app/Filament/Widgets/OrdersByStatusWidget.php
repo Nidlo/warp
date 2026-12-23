@@ -6,11 +6,12 @@ namespace App\Filament\Widgets;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use Filament\Support\Facades\FilamentColor;
 use Filament\Widgets\ChartWidget;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-02: Donut chart of orders by status. Every OrderStatus
+ * Donut chart of orders by status. Every OrderStatus
  * case appears with its current count so empty states are visible (zero-buckets
  * still render with grey tint), not silently missing.
  */
@@ -76,18 +77,26 @@ class OrdersByStatusWidget extends ChartWidget
 
     private function colorFor(OrderStatus $status): string
     {
+        return 'rgb('.FilamentColor::getColors()[self::colorNameFor($status)][500].')';
+    }
+
+    /**
+     * Panel colour name for each status, per the design-system order status mapping.
+     */
+    public static function colorNameFor(OrderStatus $status): string
+    {
         return match ($status) {
-            OrderStatus::Pending => '#94a3b8',
-            OrderStatus::Confirmed => '#3b82f6',
-            OrderStatus::FabricReady => '#8b5cf6',
-            OrderStatus::Cutting => '#a855f7',
-            OrderStatus::Sewing => '#d946ef',
-            OrderStatus::Finishing => '#ec4899',
-            OrderStatus::Ready => '#f59e0b',
-            OrderStatus::Delivered => '#22c55e',
-            OrderStatus::Cancelled => '#ef4444',
-            OrderStatus::Declined => '#dc2626',
-            OrderStatus::Paused => '#64748b',
+            OrderStatus::Pending => 'gray',
+            OrderStatus::Confirmed,
+            OrderStatus::FabricReady,
+            OrderStatus::Cutting,
+            OrderStatus::Sewing,
+            OrderStatus::Finishing => 'info',
+            OrderStatus::Ready,
+            OrderStatus::Delivered => 'success',
+            OrderStatus::Cancelled,
+            OrderStatus::Declined => 'danger',
+            OrderStatus::Paused => 'warning',
         };
     }
 }

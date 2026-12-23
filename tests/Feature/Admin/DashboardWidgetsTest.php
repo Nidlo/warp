@@ -332,3 +332,23 @@ it('colours failed payouts danger and wallet-pending payouts info', function ():
     expect($stats['Failed'])->toBe('danger')
         ->and($stats['Wallet pending'])->toBe('info');
 });
+
+it('colours every order status from the status mapping', function (): void {
+    $expected = [
+        'pending' => 'gray',
+        'confirmed' => 'info',
+        'fabric_ready' => 'info',
+        'cutting' => 'info',
+        'sewing' => 'info',
+        'finishing' => 'info',
+        'ready' => 'success',
+        'delivered' => 'success',
+        'cancelled' => 'danger',
+        'declined' => 'danger',
+        'paused' => 'warning',
+    ];
+
+    foreach (OrderStatus::cases() as $status) {
+        expect(OrdersByStatusWidget::colorNameFor($status))->toBe($expected[$status->value]);
+    }
+});
