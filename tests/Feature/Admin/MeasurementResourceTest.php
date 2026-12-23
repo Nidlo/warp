@@ -3,9 +3,12 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\MeasurementResource;
+use App\Filament\Resources\MeasurementResource\Pages\EditMeasurement;
+use App\Filament\Resources\MeasurementResource\Pages\ListMeasurements;
 use App\Models\Measurement;
 use App\Models\User;
 use App\Services\Measurement\MeasurementService;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
@@ -123,4 +126,33 @@ it('MeasurementPolicy: support can view but cannot update or delete', function (
     expect($policy->view($supportAgent, $measurement))->toBeTrue();
     expect($policy->update($supportAgent, $measurement))->toBeFalse();
     expect($policy->delete($supportAgent, $measurement))->toBeFalse();
+});
+
+it('lists a pending walk-in measurement and requires a label on edit', function () {
+    $admin = User::factory()->create();
+    $admin->assignRole('super-admin');
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+    $orphan = app(MeasurementService::class)->createForPendingClient(
+        pendingClientPhone: '+233241234567',
+        label: 'Walk-in',
+        unit: 'cm',
+        data: [
+            'upper_body' => ['bust' => 91.4],
+            'lower_body' => [],
+            'vertical' => [],
+        ],
+    );
+
+    $this->actingAs($admin);
+
+    Livewire\Livewire::test(ListMeasurements::class)
+        ->assertCanSeeTableRecords([$orphan])
+        ->assertSee('+233241234567')
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(EditMeasurement::class, ['record' => $orphan->getKey()])
+        ->fillForm(['label' => null])
+        ->call('save')
+        ->assertHasFormErrors(['label' => 'required']);
 });

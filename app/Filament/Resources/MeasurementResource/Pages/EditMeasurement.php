@@ -31,7 +31,7 @@ class EditMeasurement extends EditRecord
                 ->using(function (Measurement $record): bool {
                     // Route deletion through MeasurementService so the
                     // PII-wipe + default-reassignment + photo-cleanup
-                    // path stays in one place. (Q-11)
+                    // path stays in one place.
                     return app(MeasurementService::class)->delete($record);
                 }),
         ];

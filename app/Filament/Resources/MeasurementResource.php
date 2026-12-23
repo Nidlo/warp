@@ -11,12 +11,12 @@ use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementService;
 use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables\Actions\BulkAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -55,42 +55,46 @@ class MeasurementResource extends Resource
     public static function form(Form $form): Form
     {
         return $form->schema([
-            TextInput::make('label')
-                ->required()
-                ->maxLength(120),
-            TextInput::make('pending_client_phone')
-                ->label('Pending client phone')
-                ->helperText('Walk-in phone this measurement is parked against. Leave empty for owned rows. Normalised to E.164 on save.')
-                ->maxLength(20)
-                ->dehydrateStateUsing(fn (?string $state): ?string => $state === null || $state === ''
-                    ? null
-                    : PhoneValidationService::normalize($state)
-                ),
-            Placeholder::make('owner')
-                ->label('Owner')
-                ->content(function (?Measurement $record): string {
-                    if ($record === null) {
-                        return '-';
-                    }
-                    if ($record->user_id === null) {
-                        return 'Pending (no user yet)';
-                    }
-                    $user = User::find($record->user_id);
+            Section::make('Measurement')
+                ->icon('heroicon-o-scale')
+                ->schema([
+                    TextInput::make('label')
+                        ->required()
+                        ->maxLength(120),
+                    TextInput::make('pending_client_phone')
+                        ->label('Pending client phone')
+                        ->helperText('Walk-in phone this measurement is parked against. Leave empty for owned rows. Normalised to E.164 on save.')
+                        ->maxLength(20)
+                        ->dehydrateStateUsing(fn (?string $state): ?string => $state === null || $state === ''
+                            ? null
+                            : PhoneValidationService::normalize($state)
+                        ),
+                    Placeholder::make('owner')
+                        ->label('Owner')
+                        ->content(function (?Measurement $record): string {
+                            if ($record === null) {
+                                return '-';
+                            }
+                            if ($record->user_id === null) {
+                                return 'Pending (no user yet)';
+                            }
+                            $user = User::find($record->user_id);
 
-                    return $user ? "{$user->getFilamentName()} ({$user->id})" : "User {$record->user_id} (deleted)";
-                }),
-            Placeholder::make('source')
-                ->content(fn (?Measurement $record): string => $record?->source ?? '-'),
-            Placeholder::make('data_mm_summary')
-                ->label('Body data (mm)')
-                ->content(fn (?Measurement $record): string => self::summariseDataMm($record?->data_mm)),
+                            return $user ? "{$user->getFilamentName()} ({$user->id})" : "User {$record->user_id} (deleted)";
+                        }),
+                    Placeholder::make('source')
+                        ->content(fn (?Measurement $record): string => $record?->source ?? '-'),
+                    Placeholder::make('data_mm_summary')
+                        ->label('Body data (mm)')
+                        ->content(fn (?Measurement $record): string => self::summariseDataMm($record?->data_mm)),
+                ]),
         ]);
     }
 
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $q) => $q->with('user'))
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('user'))
             ->defaultSort('created_at', 'desc')
             ->columns([
                 TextColumn::make('label')
@@ -107,17 +111,24 @@ class MeasurementResource extends Resource
                     ->copyable(),
                 TextColumn::make('source')
                     ->badge()
+                    ->color('gray')
                     ->toggleable(),
-                IconColumn::make('is_default')
-                    ->boolean()
+                TextColumn::make('is_default')
                     ->label('Default')
+                    ->state(fn (Measurement $record): ?string => $record->is_default ? 'Default' : null)
+                    ->badge()
+                    ->color('gray')
+                    ->placeholder('-')
                     ->toggleable(),
                 TextColumn::make('days_unclaimed')
                     ->label('Unclaimed for')
-                    ->state(fn (Measurement $record): string => $record->user_id === null && $record->created_at !== null
+                    ->state(fn (Measurement $record): ?string => $record->user_id === null && $record->created_at !== null
                         ? $record->created_at->diffForHumans(null, true)
-                        : '-'
-                    ),
+                        : null
+                    )
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder('-'),
                 TextColumn::make('created_at')
                     ->since()
                     ->sortable()
