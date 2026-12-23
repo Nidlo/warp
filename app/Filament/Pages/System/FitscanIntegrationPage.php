@@ -20,7 +20,7 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * AD-NIDLO-OPS-12 - Admin-managed Fitscan integration credentials.
+ * Admin-managed Fitscan integration credentials.
  * Stores base URL + admin API key in `system_settings` so an admin
  * can rotate the key from the UI without redeploying or touching
  * `.env`. The .env values stay as a legacy fallback until a row
@@ -74,7 +74,9 @@ class FitscanIntegrationPage extends Page implements HasForms
                 TextInput::make('base_url')
                     ->label('Fitscan base URL')
                     ->placeholder('http://localhost:8008')
-                    ->helperText('Reach the FastAPI service at this URL (no trailing slash needed).')
+                    ->helperText(fn (): string => 'No trailing slash needed. Allowed hosts: '
+                        .implode(', ', (array) config('services.fitscan.allowed_hosts', []))
+                        .' (set with FITSCAN_ALLOWED_HOSTS).')
                     ->required()
                     ->maxLength(255),
                 TextInput::make('admin_api_key')
@@ -180,8 +182,10 @@ class FitscanIntegrationPage extends Page implements HasForms
         } catch (Throwable $e) {
             Log::error('Fitscan test connection failed', ['exception' => $e->getMessage()]);
             Notification::make()
-                ->title('Test connection threw an exception')
-                ->body($e->getMessage())
+                ->title('Couldn\'t reach Fitscan')
+                ->body(app()->environment(['local', 'development', 'testing', 'staging'])
+                    ? $e->getMessage()
+                    : 'Check the URL and key, then try again.')
                 ->danger()
                 ->send();
         }

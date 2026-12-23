@@ -2,13 +2,13 @@
     <x-filament::section>
         <x-slot name="heading">Fitscan integration</x-slot>
         <x-slot name="description">
-            URL + admin API key for talking to the Fitscan FastAPI service. Stored in <code>system_settings</code> so you can rotate without a redeploy. The corresponding <code>FITSCAN_URL</code> / <code>FITSCAN_ADMIN_API_KEY</code> env vars on the backend remain a fallback if no DB row is set.
+            URL and admin API key for talking to the Fitscan FastAPI service. Stored in <code>system_settings</code> so you can rotate without a redeploy. The corresponding <code>FITSCAN_URL</code> / <code>FITSCAN_ADMIN_API_KEY</code> env vars on the backend remain a fallback if no DB row is set.
         </x-slot>
 
         <form wire:submit.prevent="save">
             {{ $this->form }}
 
-            <div class="mt-4">
+            <div class="mt-6">
                 <x-filament::button type="submit" color="primary">
                     Save settings
                 </x-filament::button>
@@ -17,18 +17,24 @@
     </x-filament::section>
 
     @if ($freshlyGeneratedKey)
-        <x-filament::section>
+        <x-filament::section icon="heroicon-o-key" icon-color="warning">
             <x-slot name="heading">New key - copy now</x-slot>
             <x-slot name="description">
                 This is shown once. Future page loads will keep it in the password-style input above but won't surface a "copy" prompt.
             </x-slot>
-            <div class="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 font-mono text-sm text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-100">
-                {{ $freshlyGeneratedKey }}
-            </div>
-            <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+            <x-filament::input.wrapper>
+                <x-filament::input
+                    type="text"
+                    readonly
+                    :value="$freshlyGeneratedKey"
+                    class="font-mono"
+                    aria-label="New Fitscan admin API key"
+                />
+            </x-filament::input.wrapper>
+            <p class="mt-3 text-sm">
                 Next step on the Fitscan host (whichever option suits your setup):
             </p>
-            <ul class="mt-2 list-disc pl-5 text-sm text-gray-600 dark:text-gray-300">
+            <ul class="mt-2 list-inside list-disc space-y-2 text-sm">
                 <li>
                     Run <code>python -m fitscan.cli set-admin-key &lt;the-key&gt;</code> in the fitscan repo, then restart the Fitscan process.
                 </li>
@@ -44,11 +50,23 @@
 
     <x-filament::section>
         <x-slot name="heading">Procedure summary</x-slot>
-        <ol class="ml-5 list-decimal space-y-2 text-sm text-gray-700 dark:text-gray-200">
-            <li>Generate or paste a 64-hex key into the field above.</li>
-            <li>Save settings - the key is now live on the backend.</li>
-            <li>Propagate the same key to the Fitscan host (CLI or .env). Restart Fitscan.</li>
-            <li>Click <strong>Test connection</strong> - green = round-trip works.</li>
+        <ol class="flex flex-col gap-y-3 text-sm">
+            <li class="flex items-start gap-x-3">
+                <x-filament::badge color="gray">1</x-filament::badge>
+                <span>Generate or paste a 64-hex key into the field above.</span>
+            </li>
+            <li class="flex items-start gap-x-3">
+                <x-filament::badge color="gray">2</x-filament::badge>
+                <span>Save settings - the key is now live on the backend.</span>
+            </li>
+            <li class="flex items-start gap-x-3">
+                <x-filament::badge color="gray">3</x-filament::badge>
+                <span>Propagate the same key to the Fitscan host (CLI or .env). Restart Fitscan.</span>
+            </li>
+            <li class="flex items-start gap-x-3">
+                <x-filament::badge color="gray">4</x-filament::badge>
+                <span>Click <strong>Test connection</strong> - green = round-trip works.</span>
+            </li>
         </ol>
     </x-filament::section>
 </x-filament-panels::page>
