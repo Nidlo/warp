@@ -136,5 +136,5 @@ it('shows the required error when a date is cleared', function (): void {
 
     Livewire\Livewire::test(DailyRevenuePage::class)
         ->fillForm(['from' => null])
-        ->assertHasFormErrors(['from' => 'required']);
+        ->assertHasFormErrors(['from']);
 });

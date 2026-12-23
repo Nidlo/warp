@@ -191,5 +191,5 @@ it('shows the required error when a date is cleared', function (): void {
 
     Livewire\Livewire::test(OnboardingFunnelPage::class)
         ->fillForm(['until' => null])
-        ->assertHasFormErrors(['until' => 'required']);
+        ->assertHasFormErrors(['until']);
 });

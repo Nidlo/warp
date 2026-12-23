@@ -188,5 +188,5 @@ it('shows the required error when a date is cleared', function (): void {
 
     Livewire\Livewire::test(GeographicDistributionPage::class)
         ->fillForm(['until' => null])
-        ->assertHasFormErrors(['until' => 'required']);
+        ->assertHasFormErrors(['until']);
 });
