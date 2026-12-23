@@ -5,7 +5,7 @@
             Everything that controls what the customer pays and what the designer receives. Open a card below, or use the sidebar group.
         </x-slot>
 
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-3 md:grid-cols-2">
             <a
                 href="{{ \App\Filament\Pages\System\PaymentSurchargeDefaultsPage::getUrl() }}"
                 class="block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary-600"
