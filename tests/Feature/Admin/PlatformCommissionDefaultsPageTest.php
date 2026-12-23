@@ -127,3 +127,12 @@ it('allows finance role to access the defaults page', function (): void {
     $this->actingAs($this->finance);
     expect(PlatformCommissionDefaultsPage::canAccess())->toBeTrue();
 });
+
+it('flags the commission rate as required when it is cleared before saving', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(PlatformCommissionDefaultsPage::class)
+        ->fillForm(['rate_percent' => null])
+        ->call('save')
+        ->assertHasFormErrors(['rate_percent' => 'required']);
+});

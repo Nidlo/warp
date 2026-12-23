@@ -16,7 +16,7 @@ use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-PAYOUT-10 - Admin-managed default platform commission
+ * Admin-managed default platform commission
  * deducted from each designer payout. Cascade:
  *
  *   per-designer override (Fee overrides resource)
