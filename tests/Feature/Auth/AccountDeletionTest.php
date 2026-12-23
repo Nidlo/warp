@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Jobs\PurgeUserCascadeJob;
 use App\Models\Country;
 use App\Models\User;
 use App\Services\Auth\AuthService;
@@ -10,12 +9,12 @@ use App\Services\Auth\OtpService;
 use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
 
@@ -76,8 +75,7 @@ it('soft-deletes the current user, revokes sessions, and keeps the row recoverab
     expect(User::onlyTrashed()->find($user->id))->not->toBeNull(); // but recoverable
 });
 
-it('immediate deletion hard-deletes the row and dispatches the cascade job', function () {
-    Queue::fake();
+it('immediate deletion anonymises the account straight away', function () {
 
     $user = User::create([
         'phone' => '+233241234567',
@@ -96,10 +94,10 @@ it('immediate deletion hard-deletes the row and dispatches the cascade job', fun
     expect($response->json('data.deleteMyAccount.deletedAt'))->toBeNull();
     expect($response->json('data.deleteMyAccount.recoverableUntil'))->toBeNull();
 
-    expect(User::onlyTrashed()->find($user->id))->toBeNull();
     expect(User::find($user->id))->toBeNull();
-
-    Queue::assertPushed(PurgeUserCascadeJob::class, fn (PurgeUserCascadeJob $job) => $job->userId === $user->id);
+    $tombstone = User::onlyTrashed()->find($user->id);
+    expect($tombstone->anonymized_at)->not->toBeNull()
+        ->and($tombstone->phone)->toBeNull();
 });
 
 it('verifyOtp flags a pending restore for a soft-deleted phone inside the window', function () {
@@ -116,7 +114,7 @@ it('verifyOtp flags a pending restore for a soft-deleted phone inside the window
     $response = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
             verifyOtp(phone: $phone, code: $code) {
-                token isNew
+                isNew
                 user { id phone }
                 pendingRestore { deletedAt expiresAt daysRemaining }
             }
@@ -128,7 +126,6 @@ it('verifyOtp flags a pending restore for a soft-deleted phone inside the window
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
 
-    expect($data['token'])->toBeNull();
     expect($data['user']['id'])->toBe($user->id);
     expect($data['pendingRestore'])->not->toBeNull();
     expect($data['pendingRestore']['daysRemaining'])->toBeGreaterThanOrEqual(0);
@@ -156,14 +153,14 @@ it('restoreAccount revives the soft-deleted user and signs them in', function ()
     ])->assertOk();
 
     $response = $this->postJson('/graphql', [
-        'query' => 'mutation { restoreAccount { token user { id phone } pendingRestore { daysRemaining } } }',
+        'query' => 'mutation { restoreAccount { user { id phone } pendingRestore { daysRemaining } } }',
     ]);
 
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.restoreAccount');
 
-    expect($data['token'])->not->toBeEmpty();
+    expect(auth('web')->id())->toBe($user->id);
     expect($data['user']['id'])->toBe($user->id);
     expect($data['pendingRestore'])->toBeNull();
 
@@ -177,7 +174,7 @@ it('restoreAccount revives the soft-deleted user and signs them in', function ()
 
 it('restoreAccount errors when no pending-restore marker exists on the session', function () {
     $response = $this->postJson('/graphql', [
-        'query' => 'mutation { restoreAccount { token user { id } } }',
+        'query' => 'mutation { restoreAccount { user { id } } }',
     ]);
 
     expect($response->json('errors.0.message'))->toContain('No pending restore');

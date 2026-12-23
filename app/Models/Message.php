@@ -56,6 +56,15 @@ class Message extends Model
 
     // ── Scopes ─────────────────────────────────────────────────
 
+    /**
+     * Messages a moderator has not hidden. Hidden messages stay on record
+     * for the admin panel but are never shown or counted for participants.
+     */
+    public function scopeVisible(Builder $query): Builder
+    {
+        return $query->where('is_hidden', false);
+    }
+
     public function scopeUnread(Builder $query): Builder
     {
         return $query->whereNull('read_at');

@@ -10,7 +10,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Support\Htmlable;
 
 /**
- * AD-NIDLO-DASHBOARD-08 - Surfaces every artisan schedule task. The
+ * Surfaces every artisan schedule task. The
  * `payouts:refund-unclaimed` job is the highest-stakes one (refunds clients
  * when designers don't claim payouts within 24h) - if it stops firing, the
  * red badge here is the first warning.

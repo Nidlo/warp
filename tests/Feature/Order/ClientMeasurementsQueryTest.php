@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Models\Country;
 use App\Models\DesignerProfile;
 use App\Models\Measurement;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
 
@@ -109,4 +111,86 @@ it('returns measurements with default profile first', function () use ($clientMe
     $data = $response->json('data.clientMeasurements');
     expect($data[0]['label'])->toBe('My Default')
         ->and($data[0]['isDefault'])->toBeTrue();
+});
+
+it('denies a designer whose only link to the client is their own internal order', function () use ($clientMeasurementsQuery) {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $victim = User::factory()->client()->create();
+    Measurement::factory()->create(['user_id' => $victim->id]);
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $victim->id,
+        'is_internal' => true,
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => $clientMeasurementsQuery,
+        'variables' => ['clientId' => $victim->id],
+    ]);
+
+    expect($response->json('data.clientMeasurements'))->toBeNull()
+        ->and($response->json('errors'))->not->toBeNull();
+});
+
+it('refuses to link a stranger to an internal order by user id, leaking nothing', function () {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $stranger = User::factory()->client()->create([
+        'phone' => '+233241112233',
+        'email' => 'stranger@example.com',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($input: CreateInternalOrderInput!) {
+            createInternalOrder(input: $input) { id clientPhone }
+        }',
+        'variables' => ['input' => [
+            'clientId' => $stranger->id,
+            'garmentType' => 'kaba_and_slit',
+            'budgetMin' => 10000,
+            'budgetMax' => 20000,
+            'deadline' => now()->addDays(30)->toIso8601String(),
+        ]],
+    ]);
+
+    expect($response->json('errors.0.extensions.validation.clientId'))->not->toBeNull();
+    expect(Order::query()->where('designer_id', $designer->id)->count())->toBe(0);
+});
+
+it('links an account matched by phone without copying its email onto the order', function () {
+    Cache::forget('active_countries');
+    Country::create([
+        'name' => 'Ghana',
+        'iso2' => 'GH',
+        'iso3' => 'GHA',
+        'phone_code' => '233',
+        'is_active' => true,
+        'phone_digits' => 10,
+        'phone_starts_with_zero' => true,
+    ]);
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create(['user_id' => $designer->id]);
+    $client = User::factory()->client()->create([
+        'phone' => '+233241234567',
+        'email' => 'private@example.com',
+    ]);
+
+    $response = $this->actingAs($designer, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation ($input: CreateInternalOrderInput!) {
+            createInternalOrder(input: $input) { id clientId }
+        }',
+        'variables' => ['input' => [
+            'clientPhone' => '+233241234567',
+            'garmentType' => 'kaba_and_slit',
+            'budgetMin' => 10000,
+            'budgetMax' => 20000,
+            'deadline' => now()->addDays(30)->toIso8601String(),
+        ]],
+    ]);
+
+    $response->assertOk()->assertJsonMissingPath('errors');
+    $order = Order::query()->findOrFail($response->json('data.createInternalOrder.id'));
+    expect($order->client_id)->toBe($client->id)
+        ->and($order->client_email)->toBeNull();
 });

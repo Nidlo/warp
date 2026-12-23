@@ -1,11 +1,14 @@
 <x-filament-panels::page>
-    <x-filament::section>
+    <x-filament::section
+        heading="Date range"
+        description="Totals use successful payments and payouts. Amounts in GHS."
+    >
         <form wire:submit.prevent>
             {{ $this->form }}
         </form>
     </x-filament::section>
 
-    <x-filament::section>
+    <x-filament::section heading="Daily totals">
         <x-filament-tables::container>
             <x-filament-tables::table>
                 <x-slot name="header">
@@ -28,8 +31,11 @@
                     </x-filament-tables::row>
                 @empty
                     <x-filament-tables::row>
-                        <x-filament-tables::cell colspan="6" class="px-6 py-8 text-center text-gray-500">
-                            No revenue in the selected range.
+                        <x-filament-tables::cell colspan="6">
+                            <x-filament-tables::empty-state
+                                icon="heroicon-o-banknotes"
+                                heading="No revenue in the selected range"
+                            />
                         </x-filament-tables::cell>
                     </x-filament-tables::row>
                 @endforelse

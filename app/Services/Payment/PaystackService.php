@@ -125,6 +125,15 @@ class PaystackService implements PaymentGateway
 
             $transferBody = $transferResponse->json();
 
+            // A server error may come after Paystack accepted the transfer.
+            if ($transferResponse->serverError()) {
+                return GatewayResponse::unknown(
+                    PaymentProvider::Paystack,
+                    'Transfer status unknown.',
+                    is_array($transferBody) ? $transferBody : [],
+                );
+            }
+
             if (! $transferResponse->successful() || ! ($transferBody['status'] ?? false)) {
                 Log::warning('Paystack initiateTransfer failed', [
                     'reference' => $reference,
@@ -154,9 +163,11 @@ class PaystackService implements PaymentGateway
                 'error' => $e->getMessage(),
             ]);
 
-            return GatewayResponse::failed(
+            // Timeout or dropped connection: the transfer request may have
+            // been received. Reconcile instead of resending.
+            return GatewayResponse::unknown(
                 PaymentProvider::Paystack,
-                'Transfer service unavailable. Please try again.',
+                'Transfer status unknown.',
             );
         }
     }

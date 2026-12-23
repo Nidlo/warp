@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Queries;
 
-use App\Models\Order;
 use App\Models\User;
+use App\Services\Measurement\MeasurementAccessGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\UnauthorizedException;
 
 final readonly class ClientMeasurements
 {
+    public function __construct(private MeasurementAccessGuard $guard) {}
+
     /**
      * @param  array{clientId: string}  $args
      * @return \Illuminate\Database\Eloquent\Collection<int, \App\Models\Measurement>
@@ -26,13 +28,11 @@ final readonly class ClientMeasurements
 
         $clientId = $args['clientId'];
 
-        // Auth: designer must have at least one order with this client
-        $hasRelationship = Order::where('designer_id', $designer->id)
-            ->where('client_id', $clientId)
-            ->exists();
-
-        if (! $hasRelationship) {
-            throw new UnauthorizedException('You do not have an order relationship with this client.');
+        // Only clients who started an order with this designer have shared
+        // their measurement profiles; an internal order the designer created
+        // on their own does not count.
+        if (! $this->guard->clientSharesMeasurementsWith($designer, $clientId)) {
+            throw new UnauthorizedException('This client has not shared their measurements with you.');
         }
 
         return User::findOrFail($clientId)

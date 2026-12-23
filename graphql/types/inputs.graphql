@@ -12,11 +12,18 @@ input SearchDesignersInput {
     lng: Float
 }
 
+"Which contact a user is changing."
+enum ContactChannel {
+    PHONE
+    EMAIL
+}
+
 "Input for updating basic user info (any authenticated user)."
 input UpdateMyInfoInput {
     firstName: String
     lastName: String
     otherNames: String
+    "Ignored: change email with requestContactChange / confirmContactChange so it is verified. Kept so older clients don't fail validation."
     email: String
     city: String
     addressLine: String
@@ -33,8 +40,9 @@ input UpdateMyInfoInput {
 input CompleteClientOnboardingInput {
     firstName: String!
     lastName: String!
+    "Ignored: add an email with requestContactChange / confirmContactChange so it is verified. Kept so older clients don't fail validation."
     email: String
-    "Optional phone for email-signup users who want to add one. Goes through PhoneValidationService::normalize; must belong to an active country."
+    "Ignored: add a phone with requestContactChange / confirmContactChange so it is verified. Kept so older clients don't fail validation."
     phone: String
     city: String
     addressLine: String

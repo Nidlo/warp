@@ -16,6 +16,9 @@ class ImageKitService
         'image/jpeg',
         'image/png',
         'image/webp',
+        // Converted to JPEG before upload.
+        'image/heic',
+        'image/heif',
     ];
 
     public function __construct(
@@ -39,17 +42,15 @@ class ImageKitService
 
         $this->validate($file);
 
-        // 16 random bytes -> 32 hex chars. Replaces the previous
-        // pathinfo + uniqid() scheme, which leaked the user-supplied
-        // filename and was guessable (uniqid is a microsecond timestamp).
-        // The result is an unguessable, non-PII URL segment.
-        $fileName = bin2hex(random_bytes(16))
-            .'.'.$file->getClientOriginalExtension();
-
         // Strip EXIF (incl. GPS, timestamp, camera serial) server-side
         // BEFORE upload so the original asset on ImageKit is metadata-free.
-        // Pre-launch privacy gate (BE-M7).
-        $bytes = $this->stripExif($file);
+        // HEIC photos come back as JPEG.
+        $cleaned = ImageMetadataStripper::clean($file);
+        $bytes = $cleaned['bytes'];
+
+        // 16 random bytes -> 32 hex chars: an unguessable, non-PII URL
+        // segment that never carries the user's filename.
+        $fileName = bin2hex(random_bytes(16)).'.'.$cleaned['extension'];
 
         $result = $this->imageKit->uploadFile([
             'file' => base64_encode($bytes),
@@ -112,38 +113,6 @@ class ImageKitService
     }
 
     /**
-     * Re-encode JPEGs to drop EXIF / IPTC / XMP metadata. PNG and WebP in
-     * the ImageKit-allowed set don't carry meaningful EXIF in our
-     * pipeline (PHP's GD WebP encoder doesn't preserve EXIF either), so
-     * we no-op and return the raw bytes for those types. (BE-M7)
-     */
-    private function stripExif(UploadedFile $file): string
-    {
-        $contents = file_get_contents($file->getRealPath());
-        if ($contents === false) {
-            return '';
-        }
-
-        if ($file->getMimeType() !== 'image/jpeg') {
-            return $contents;
-        }
-
-        $image = @imagecreatefromstring($contents);
-        if ($image === false) {
-            // Should be unreachable after MediaValidator's mime-sniff, but
-            // fail soft -- uploading the original is still safer than 500ing.
-            return $contents;
-        }
-
-        ob_start();
-        imagejpeg($image, null, 90);
-        $stripped = ob_get_clean();
-        imagedestroy($image);
-
-        return $stripped !== false && $stripped !== '' ? $stripped : $contents;
-    }
-
-    /**
      * Validate the uploaded file meets requirements.
      *
      * @throws ValidationException
@@ -158,7 +127,7 @@ class ImageKitService
 
         if (! in_array($file->getMimeType(), self::ALLOWED_MIMES, true)) {
             throw ValidationException::withMessages([
-                'file' => ['File must be a JPEG, PNG, or WebP image.'],
+                'file' => ['File must be a JPEG, PNG, WebP or HEIC image.'],
             ]);
         }
     }

@@ -65,6 +65,17 @@ class UserFactory extends Factory
         ]);
     }
 
+    /**
+     * An account from before email sign-in: a verified phone and no email.
+     */
+    public function phoneOnly(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'email' => null,
+            'email_verified_at' => null,
+        ]);
+    }
+
     public function withLocation(): static
     {
         return $this->state(fn (array $attributes) => [

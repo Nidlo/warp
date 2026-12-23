@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Fitscan;
 
 use App\Models\SystemSetting;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Resolves the Fitscan integration credentials (base URL + admin API
@@ -32,7 +33,10 @@ class FitscanIntegrationSettings
     public function baseUrl(): string
     {
         $stored = SystemSetting::get(self::SETTING_BASE_URL);
-        if (is_string($stored) && $stored !== '') {
+        // A stored URL on a host that is no longer allowed is ignored, so
+        // a value saved before the allowlist existed can't keep photos
+        // flowing to it.
+        if (is_string($stored) && $stored !== '' && $this->isAllowedUrl($stored)) {
             return rtrim($stored, '/');
         }
 
@@ -78,7 +82,31 @@ class FitscanIntegrationSettings
     public function setBaseUrl(string $url): void
     {
         $url = rtrim(trim($url), '/');
+        if (! $this->isAllowedUrl($url)) {
+            throw ValidationException::withMessages([
+                'url' => ['Fitscan can only run on an allowed host ('.implode(', ', $this->allowedHosts()).').'],
+            ]);
+        }
         SystemSetting::put(self::SETTING_BASE_URL, $url);
+    }
+
+    public function isAllowedUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+        if (! is_array($parts) || ! isset($parts['scheme'], $parts['host'])
+            || ! in_array($parts['scheme'], ['http', 'https'], true)) {
+            return false;
+        }
+
+        return in_array(strtolower($parts['host']), $this->allowedHosts(), true);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function allowedHosts(): array
+    {
+        return array_values(array_map('strtolower', (array) config('services.fitscan.allowed_hosts', [])));
     }
 
     public function setAdminApiKey(string $key): void

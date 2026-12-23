@@ -16,7 +16,7 @@ final readonly class RestoreAccount
 
     /**
      * @param  array{}  $args
-     * @return array{token: ?string, user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: null}
+     * @return array{user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: null}
      */
     public function __invoke(mixed $root, array $args): array
     {
@@ -30,10 +30,9 @@ final readonly class RestoreAccount
 
         Session::forget(AuthService::PENDING_RESTORE_SESSION_KEY);
 
-        $token = $this->authService->loginSession($authResult['user']);
+        $this->authService->loginSession($authResult['user']);
 
         return [
-            'token' => $token,
             'user' => $authResult['user'],
             'isNew' => false,
             'claimedOrdersCount' => $authResult['claimed']['orders'],

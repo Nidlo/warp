@@ -7,9 +7,14 @@ namespace App\Providers;
 use App\Console\Commands\MakeFilamentUserCommand;
 use App\Models\User;
 use App\Policies\RolePolicy;
+use App\Services\Auth\EmailOtpSender;
 use App\Services\Auth\PhoneValidationService;
+use App\Services\Mail\BrevoMailer;
+use App\Services\Mail\MailChannel;
 use App\Services\Media\ImageKitService;
+use App\Services\Messaging\Channels\EmailChannel;
 use App\Services\Notification\FcmService;
+use App\Services\Notification\ResendMailer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -27,6 +32,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->when(EmailOtpSender::class)
+            ->needs(MailChannel::class)
+            ->give(fn (): MailChannel => config('mail.otp_driver') === 'brevo'
+                ? $this->app->make(BrevoMailer::class)
+                : $this->app->make(ResendMailer::class));
+
+        $this->app->when(EmailChannel::class)
+            ->needs(MailChannel::class)
+            ->give(fn (): MailChannel => $this->app->make(ResendMailer::class));
+
         $this->app->singleton(FcmService::class, function (): FcmService {
             try {
                 $messaging = app(Messaging::class);

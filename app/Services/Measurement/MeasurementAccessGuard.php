@@ -17,7 +17,11 @@ use Illuminate\Validation\ValidationException;
  * Three legitimate paths:
  *   1. The measurement belongs to the designer themselves (designer's own
  *      body vault - they're making something for their own body).
- *   2. The measurement belongs to the order's linked client (`client_id`).
+ *   2. The measurement belongs to the order's linked client (`client_id`)
+ *      AND that client has shared their measurements with this designer
+ *      by starting an order with them (see `clientSharesMeasurementsWith`).
+ *      A designer linking an account to their own internal order does not
+ *      unlock that person's measurement profiles.
  *   3. The measurement is parked against the order's `client_phone` as a
  *      pending (walk-in) row that will rebind to a future user at signup.
  *
@@ -57,7 +61,7 @@ final readonly class MeasurementAccessGuard
             return;
         }
 
-        if ($this->belongsToLinkedClient($measurement, $orderContext)) {
+        if ($this->belongsToLinkedClient($measurement, $orderContext, $designer)) {
             return;
         }
 
@@ -72,6 +76,21 @@ final readonly class MeasurementAccessGuard
         ]);
     }
 
+    /**
+     * True when the client has shared their measurement profiles with the
+     * designer: the client started at least one (non-internal) order with
+     * them. Internal orders are created by the designer alone, so they
+     * never count as the client's consent.
+     */
+    public function clientSharesMeasurementsWith(User $designer, string $clientId): bool
+    {
+        return Order::query()
+            ->where('designer_id', $designer->id)
+            ->where('client_id', $clientId)
+            ->where('is_internal', false)
+            ->exists();
+    }
+
     private function belongsToDesigner(Measurement $measurement, User $designer): bool
     {
         return $measurement->user_id === $designer->id;
@@ -80,13 +99,15 @@ final readonly class MeasurementAccessGuard
     /**
      * @param  Order|array{client_id?: string|null}  $orderContext
      */
-    private function belongsToLinkedClient(Measurement $measurement, Order|array $orderContext): bool
+    private function belongsToLinkedClient(Measurement $measurement, Order|array $orderContext, User $designer): bool
     {
         $clientId = $orderContext instanceof Order
             ? $orderContext->client_id
             : ($orderContext['client_id'] ?? null);
 
-        return $clientId !== null && $measurement->user_id === $clientId;
+        return $clientId !== null
+            && $measurement->user_id === $clientId
+            && $this->clientSharesMeasurementsWith($designer, $clientId);
     }
 
     /**

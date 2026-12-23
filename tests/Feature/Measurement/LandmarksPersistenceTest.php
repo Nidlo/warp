@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\MeasurementScanJob;
 use App\Models\User;
 use App\Services\Measurement\MeasurementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -65,6 +66,7 @@ it('leaves landmarks_normalized null when caller omits the parameter', function 
 
 it('exposes landmarksNormalized via the createMeasurement mutation', function () {
     $user = User::factory()->client()->create();
+    $scan = MeasurementScanJob::factory()->completed([])->create(['user_id' => $user->id]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -80,7 +82,7 @@ it('exposes landmarksNormalized via the createMeasurement mutation', function ()
             'input' => [
                 'label' => 'AI with overlay',
                 'data' => ['upper_body' => ['bust' => 91.4]],
-                'source' => 'ai_photo',
+                'scanJobId' => $scan->id,
                 'landmarks' => [
                     'left_shoulder' => ['x' => 0.35, 'y' => 0.21, 'visibility' => 0.9],
                 ],
@@ -145,6 +147,11 @@ it('persists photo metadata on AI create (imagekit disk)', function () {
 
 it('photoUrl resolver returns the cached CDN URL on imagekit disk', function () {
     $user = User::factory()->client()->create();
+    $scan = MeasurementScanJob::factory()->completed([
+        'photoUrl' => 'https://ik.imagekit.io/snad/x.jpg',
+        'photoPublicId' => 'fileId_x',
+        'photoDisk' => 'imagekit',
+    ])->create(['user_id' => $user->id]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -160,10 +167,7 @@ it('photoUrl resolver returns the cached CDN URL on imagekit disk', function () 
             'input' => [
                 'label' => 'AI with overlay photo',
                 'data' => ['upper_body' => ['bust' => 91.4]],
-                'source' => 'ai_photo',
-                'photoUrl' => 'https://ik.imagekit.io/snad/x.jpg',
-                'photoPublicId' => 'fileId_x',
-                'photoDisk' => 'imagekit',
+                'scanJobId' => $scan->id,
             ],
         ],
     ]);

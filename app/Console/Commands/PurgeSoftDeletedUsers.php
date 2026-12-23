@@ -10,17 +10,13 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Hard-deletes users whose RTBF soft-delete is older than the recovery
- * window. Runs daily; the matching `Schedule::command()` lives in
- * `routes/console.php`. The cascade job (Fitscan + ImageKit cleanup)
- * is dispatched per user before the row is force-deleted so the audit
- * trail captures the intent even after the row is gone.
+ * Anonymises users whose account deletion is older than the recovery
+ * window. Runs daily; the schedule lives in `routes/console.php`.
  *
- * Why a separate command rather than `User::forceDelete()` inline:
- * - GDPR contract: the recovery window is meaningful only if there's a
- *   real boundary at the end. The cron is that boundary.
- * - Frees up `users.phone` + `users.email` unique slots so a re-registering
- *   user (post-window) can create a fresh account.
+ * The cron is the boundary that makes the recovery window real. After it,
+ * nothing identifies the person, and their phone and email are free for
+ * a fresh account; their orders, payments and reviews remain for the
+ * other party with a tombstone name.
  */
 class PurgeSoftDeletedUsers extends Command
 {
@@ -28,7 +24,7 @@ class PurgeSoftDeletedUsers extends Command
                             {--days=30 : Soft-delete age in days at which users are hard-deleted}
                             {--dry-run : Show which users would be purged without deleting}';
 
-    protected $description = 'Hard-delete users whose RTBF soft-delete is older than the recovery window';
+    protected $description = 'Anonymise users whose account deletion is older than the recovery window';
 
     public function handle(): int
     {
@@ -37,6 +33,7 @@ class PurgeSoftDeletedUsers extends Command
         $threshold = now()->subDays($days);
 
         $candidates = User::onlyTrashed()
+            ->whereNull('anonymized_at')
             ->where('deleted_at', '<', $threshold)
             ->get();
 
@@ -50,7 +47,7 @@ class PurgeSoftDeletedUsers extends Command
 
         if ($dryRun) {
             foreach ($candidates as $user) {
-                $this->line("  would purge: {$user->id} (deleted {$user->deleted_at?->diffForHumans()})");
+                $this->line("  would anonymise: {$user->id} (deleted {$user->deleted_at?->diffForHumans()})");
             }
 
             return self::SUCCESS;
@@ -61,11 +58,10 @@ class PurgeSoftDeletedUsers extends Command
 
         foreach ($candidates as $user) {
             try {
-                // Dispatch the cascade BEFORE force-delete so the job has
-                // a row to introspect. ShouldBeUnique on user_id keeps it
-                // idempotent if the cron runs twice on the same user.
-                PurgeUserCascadeJob::dispatch($user->id);
-                $user->forceDelete();
+                // Anonymise, never hard-delete: the other party's orders and
+                // the money records must survive. Synchronous so the count
+                // below is true.
+                PurgeUserCascadeJob::dispatchSync($user->id);
                 $purged++;
             } catch (\Throwable $e) {
                 $failed++;
@@ -76,7 +72,7 @@ class PurgeSoftDeletedUsers extends Command
             }
         }
 
-        $this->info("Purged {$purged} user(s).");
+        $this->info("Anonymised {$purged} user(s).");
 
         if ($failed > 0) {
             $this->warn("Failed: {$failed}. See storage/logs/laravel.log.");

@@ -86,19 +86,24 @@ beforeEach(function () {
 it('auto-refunds a late success on a locally-expired Moolre payment', function () {
     $payment = makeExpiredPayment(PaymentProvider::Moolre);
 
-    $this->moolreMock->shouldReceive('initiateRefund')
+    // Moolre has no refund API: the money goes back to the paying number.
+    $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
+        ->withArgs(fn (string $reference, int $amount, string $phone) => str_starts_with($reference, 'REFUND-')
+            && $amount === $payment->refundableAmount()
+            && $phone === '233241234567')
         ->andReturn(new GatewayResponse(
             success: true,
-            message: 'Refund initiated',
+            message: 'Transfer initiated',
             provider: PaymentProvider::Moolre,
-            data: ['refund_id' => 'mr_abc123'],
+            providerStatus: 'success',
         ));
 
     $service = app(PaymentService::class);
     $result = $service->handlePaymentSuccess($payment->reference, [
         'transactionid' => 'late-tx-9999',
         'txstatus' => 1,
+        'payer' => '233241234567',
     ]);
 
     expect($result)->not->toBeNull();
@@ -119,18 +124,15 @@ it('auto-refunds a late success on a locally-expired Moolre payment', function (
 it('logs and tags metadata when the auto-refund itself fails', function () {
     $payment = makeExpiredPayment(PaymentProvider::Moolre);
 
-    $this->moolreMock->shouldReceive('initiateRefund')
+    $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
-        ->andReturn(new GatewayResponse(
-            success: false,
-            message: 'Moolre refunds must be processed manually.',
-            provider: PaymentProvider::Moolre,
-        ));
+        ->andReturn(GatewayResponse::failed(PaymentProvider::Moolre, 'Transfer rejected manually by the gateway.'));
 
     $service = app(PaymentService::class);
     $service->handlePaymentSuccess($payment->reference, [
         'transactionid' => 'late-tx-fail',
         'txstatus' => 1,
+        'payer' => '233241234567',
     ]);
 
     $payment->refresh();
@@ -147,7 +149,7 @@ it('does NOT auto-refund a real-failure payment (provider reported failure, not 
     $payment = makeExpiredPayment(PaymentProvider::Moolre);
     $payment->update(['provider_status' => 'declined']);
 
-    $this->moolreMock->shouldNotReceive('initiateRefund');
+    $this->moolreMock->shouldNotReceive('initiateTransfer');
 
     $service = app(PaymentService::class);
     $result = $service->handlePaymentSuccess($payment->reference, [
@@ -167,7 +169,7 @@ it('does NOT auto-refund a real-failure payment (provider reported failure, not 
 it('routes Paystack auto-refund through the Paystack gateway, not Moolre', function () {
     $payment = makeExpiredPayment(PaymentProvider::Paystack);
 
-    $this->moolreMock->shouldNotReceive('initiateRefund');
+    $this->moolreMock->shouldNotReceive('initiateTransfer');
     $this->paystackMock->shouldReceive('initiateRefund')
         ->once()
         ->with($payment->reference, null)
@@ -192,16 +194,17 @@ it('routes Paystack auto-refund through the Paystack gateway, not Moolre', funct
 it('does not auto-refund twice when the same late success replays', function () {
     $payment = makeExpiredPayment(PaymentProvider::Moolre);
 
-    $this->moolreMock->shouldReceive('initiateRefund')
+    $this->moolreMock->shouldReceive('initiateTransfer')
         ->once()
         ->andReturn(new GatewayResponse(
             success: true,
-            message: 'Refund initiated',
+            message: 'Transfer initiated',
             provider: PaymentProvider::Moolre,
+            providerStatus: 'success',
         ));
 
     $service = app(PaymentService::class);
-    $payload = ['transactionid' => 'replay-tx', 'txstatus' => 1];
+    $payload = ['transactionid' => 'replay-tx', 'txstatus' => 1, 'payer' => '233241234567'];
 
     $service->handlePaymentSuccess($payment->reference, $payload);
     $service->handlePaymentSuccess($payment->reference, $payload);

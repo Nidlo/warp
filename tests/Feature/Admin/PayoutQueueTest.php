@@ -2,13 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Enums\MomoNetwork;
 use App\Enums\NotificationType;
 use App\Enums\PayoutStatus;
 use App\Filament\Resources\PayoutResource;
+use App\Filament\Resources\PayoutResource\Pages\ListPayouts;
 use App\Filament\Resources\PayoutResource\Pages\ViewPayout;
 use App\Filament\Resources\PlatformFeeOverrideResource;
 use App\Filament\Resources\PlatformFeeOverrideResource\Pages\CreatePlatformFeeOverride;
+use App\Filament\Resources\PlatformFeeOverrideResource\Pages\ListPlatformFeeOverrides;
 use App\Filament\Resources\WalletAccountResource;
+use App\Filament\Resources\WalletAccountResource\Pages\ListWalletAccounts;
 use App\Filament\Resources\WalletAccountResource\Pages\ViewWalletAccount;
 use App\Models\AuditLog;
 use App\Models\Notification;
@@ -67,11 +71,15 @@ beforeEach(function (): void {
 // ── PayoutResource list (QA-AD-PAYOUT-001) ────────────────────────
 
 it('eager-loads designer + payment + order on the payout query', function (): void {
+    // One payout per payment: each needs its own payment.
     Payout::factory()
         ->count(3)
         ->create([
             'order_id' => $this->order->id,
-            'payment_id' => $this->payment->id,
+            'payment_id' => fn () => Payment::factory()->paystack()->success()->create([
+                'order_id' => $this->order->id,
+                'payer_id' => $this->client->id,
+            ])->id,
             'designer_id' => $this->designer->id,
         ]);
 
@@ -364,7 +372,10 @@ it('renders the payout list page including filter options', function (): void {
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designerNullName->id]);
     Payout::factory()->create([
         'order_id' => $this->order->id,
-        'payment_id' => $this->payment->id,
+        'payment_id' => Payment::factory()->paystack()->success()->create([
+            'order_id' => $this->order->id,
+            'payer_id' => $this->client->id,
+        ])->id,
         'designer_id' => $designerNullName->id,
         'status' => PayoutStatus::Failed,
     ]);
@@ -393,4 +404,88 @@ it('exposes no bulk actions on PlatformFeeOverrideResource', function (): void {
     expect(PlatformFeeOverrideResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+// ── Payout status colours and reconciliation flag ─────────────────
+
+it('renders a refunded payout on the list and view with the warning badge', function (): void {
+    $payout = Payout::factory()->create([
+        'order_id' => $this->order->id,
+        'payment_id' => $this->payment->id,
+        'designer_id' => $this->designer->id,
+        'status' => PayoutStatus::Refunded,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPayouts::class)
+        ->assertCanSeeTableRecords([$payout])
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(ViewPayout::class, ['record' => $payout->getKey()])
+        ->assertSeeHtml('fi-color-warning');
+});
+
+it('flags a payout that needs reconciliation on the list and view', function (): void {
+    $payout = Payout::factory()->create([
+        'order_id' => $this->order->id,
+        'payment_id' => $this->payment->id,
+        'designer_id' => $this->designer->id,
+        'status' => PayoutStatus::Success,
+        'metadata' => ['needs_reconciliation' => true],
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPayouts::class)
+        ->assertCanSeeTableRecords([$payout])
+        ->assertSee('Needs reconciliation');
+
+    Livewire\Livewire::test(ViewPayout::class, ['record' => $payout->getKey()])
+        ->assertSee('Needs reconciliation');
+});
+
+// ── Wallet account badges ─────────────────────────────────────────
+
+it('shows the MoMo network name and verification badge on the wallet list', function (): void {
+    $wallet = WalletAccount::factory()->create([
+        'user_id' => $this->designer->id,
+        'network' => MomoNetwork::Mtn,
+        'is_verified' => false,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListWalletAccounts::class)
+        ->assertCanSeeTableRecords([$wallet])
+        ->assertSee('MTN Mobile Money')
+        ->assertSee('Unverified');
+});
+
+// ── Fee override rate display and validation ──────────────────────
+
+it('lists a fee override rate as a percentage', function (): void {
+    $override = PlatformFeeOverride::factory()->create([
+        'designer_id' => $this->designer->id,
+        'rate' => 5,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPlatformFeeOverrides::class)
+        ->assertCanSeeTableRecords([$override])
+        ->assertSee('5%');
+});
+
+it('requires a rate on a new fee override', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(CreatePlatformFeeOverride::class)
+        ->fillForm([
+            'designer_id' => $this->designer->id,
+            'rate' => null,
+            'reason' => 'Onboarding partnership: first 6 months at 5% promotional rate.',
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['rate' => 'required']);
 });

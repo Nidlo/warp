@@ -157,3 +157,36 @@ it('excludes orders from clients with empty/null city in city ranking', function
     expect(collect($rows)->pluck('city')->all())->toBe(['Accra']);
     expect($rows[0]['order_count'])->toBe(1);
 });
+
+it('refreshes both rankings as soon as the date range changes', function (): void {
+    $designer = User::factory()->designer()->create();
+    $client = User::factory()->client()->create(['country_code' => 'GH', 'city' => 'Tamale']);
+    Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'created_at' => now()->subDays(20),
+    ]);
+
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(GeographicDistributionPage::class)
+        ->fillForm([
+            'from' => now()->subDays(5)->toDateString(),
+            'until' => now()->toDateString(),
+        ])
+        ->assertHasNoFormErrors()
+        ->assertSee('No orders in the selected range')
+        ->assertSee('No cities with orders in the selected range')
+        ->assertDontSee('Tamale')
+        ->fillForm(['from' => now()->subDays(30)->toDateString()])
+        ->assertSee('Ghana')
+        ->assertSee('Tamale');
+});
+
+it('shows the required error when a date is cleared', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(GeographicDistributionPage::class)
+        ->fillForm(['until' => null])
+        ->assertHasFormErrors(['until']);
+});

@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Services\Notification\NotificationEmailComposer;
 use App\Services\Notification\NotificationService;
 use App\Services\Notification\ResendMailer;
-use App\Services\Sms\SmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 
@@ -87,6 +86,21 @@ it('preserves the URL when title+body would otherwise exceed 160 chars', functio
         ->and($sms)->toContain('...');  // truncation marker present
 });
 
+it('ends with the settings stop link and stays within one SMS', function () {
+    $url = 'https://nidlo.test/n/0190abcd-3f4e-7000-a000-1234567890ab?c=sms&s=0123456789abcdef';
+
+    $sms = NotificationService::composeSmsMessage('Order update', str_repeat('Your order moved on. ', 10), $url, 'https://api.nidlo.test/p');
+
+    expect(mb_strlen($sms))->toBeLessThanOrEqual(160)
+        ->and($sms)->toEndWith(" View: {$url} Stop: https://api.nidlo.test/p");
+});
+
+it('sends the sms stop link to the notification settings', function () {
+    config(['app.frontend_url' => 'https://app.nidlo.test']);
+
+    $this->get('/p')->assertRedirect('https://app.nidlo.test/notifications/preferences');
+});
+
 it('absolutizes the email href so mail clients can resolve it', function () {
     Event::fake();
 
@@ -94,6 +108,7 @@ it('absolutizes the email href so mail clients can resolve it', function () {
 
     $composer = app(NotificationEmailComposer::class);
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')
         ->once()
         ->withArgs(function (string $toAddress, string $subject, string $html, string $unsubscribeUrl): bool {
@@ -101,11 +116,7 @@ it('absolutizes the email href so mail clients can resolve it', function () {
                 && str_contains($html, 'href="https://nidlo.test/orders/abc-123"');
         });
 
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        $mailer,
-        $composer,
-    );
+    $service = notificationService(mailer: $mailer);
 
     $service->send(
         $user,
@@ -121,13 +132,7 @@ it('still stores the RELATIVE path on the notification row (in-app feed compat)'
     Event::fake();
 
     $user = User::factory()->client()->create();
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(),
-        app(NotificationEmailComposer::class),
-    );
-
-    $notification = $service->send(
+    $notification = notificationService()->send(
         $user,
         NotificationType::OrderCreated,
         'New order',
@@ -139,18 +144,13 @@ it('still stores the RELATIVE path on the notification row (in-app feed compat)'
     expect($notification->action_url)->toBe('/orders/abc-123');
 });
 
-it('routes the absolute URL into the FCM push click_action', function () {
+it('routes a signed deep link into the FCM push click_action', function () {
     Event::fake();
-    \Illuminate\Support\Facades\Queue::fake();
+    $sent = [];
 
     $user = User::factory()->client()->create(['fcm_token' => 'fcm-tok']);
-    $service = new NotificationService(
-        Mockery::mock(SmsService::class)->shouldIgnoreMissing(),
-        Mockery::mock(ResendMailer::class)->shouldIgnoreMissing(),
-        app(NotificationEmailComposer::class),
-    );
 
-    $service->send(
+    $notification = notificationService(fcm: recordingFcm($sent))->send(
         $user,
         NotificationType::OrderCreated,
         'New order',
@@ -159,8 +159,5 @@ it('routes the absolute URL into the FCM push click_action', function () {
         '/orders/abc-123',
     );
 
-    \Illuminate\Support\Facades\Queue::assertPushed(
-        \App\Jobs\SendPushNotification::class,
-        fn ($job): bool => ($job->data['click_action'] ?? null) === 'https://nidlo.test/orders/abc-123',
-    );
+    expect($sent[0]['data']['click_action'] ?? null)->toBe(\App\Services\Messaging\DeepLink::for($notification->id, 'push'));
 });

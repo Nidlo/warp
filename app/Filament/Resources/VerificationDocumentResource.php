@@ -23,7 +23,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-VERIFY-01..08 - KYC review queue. Designers upload documents
+ * KYC review queue. Designers upload documents
  * via the PWA; admins approve / reject here. Approve flips
  * `users.is_verified=true` so the verified badge appears on public profiles.
  * Bulk actions are deliberately disabled - every decision is per-document
@@ -68,6 +68,7 @@ class VerificationDocumentResource extends Resource
             ->defaultSort('created_at', 'asc') // oldest first → drains queue
             ->columns([
                 ImageColumn::make('document_url')
+                    ->getStateUsing(fn (VerificationDocument $record): string => $record->adminFileUrl())
                     ->label('Preview')
                     ->square()
                     ->size(60),
@@ -86,11 +87,7 @@ class VerificationDocumentResource extends Resource
                     }),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (DocumentStatus $state): string => match ($state) {
-                        DocumentStatus::Pending => 'warning',
-                        DocumentStatus::Approved => 'success',
-                        DocumentStatus::Rejected => 'danger',
-                    }),
+                    ->color(fn (DocumentStatus $state): string => $state->color()),
                 TextColumn::make('created_at')
                     ->label('Uploaded')
                     ->since()
@@ -166,24 +163,23 @@ class VerificationDocumentResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Document')
+                    ->icon('heroicon-o-document')
                     ->schema([
                         ImageEntry::make('document_url')
+                            ->getStateUsing(fn (VerificationDocument $record): string => $record->adminFileUrl())
                             ->label('Full preview')
                             ->size(640),
                         TextEntry::make('type')
                             ->label('Document type'),
                         TextEntry::make('status')
                             ->badge()
-                            ->color(fn (DocumentStatus $state): string => match ($state) {
-                                DocumentStatus::Pending => 'warning',
-                                DocumentStatus::Approved => 'success',
-                                DocumentStatus::Rejected => 'danger',
-                            }),
+                            ->color(fn (DocumentStatus $state): string => $state->color()),
                         TextEntry::make('rejection_reason')
                             ->visible(fn ($record): bool => $record?->rejection_reason !== null),
                     ])->columns(2),
 
                 Section::make('Designer')
+                    ->icon('heroicon-o-user-circle')
                     ->schema([
                         TextEntry::make('user.full_name')->label('Display name'),
                         TextEntry::make('user.email')->label('Email')->placeholder('-'),
@@ -196,6 +192,7 @@ class VerificationDocumentResource extends Resource
                     ])->columns(2),
 
                 Section::make('Review trail')
+                    ->icon('heroicon-o-clock')
                     ->schema([
                         TextEntry::make('created_at')->label('Uploaded')->dateTime(),
                         TextEntry::make('reviewer.full_name')->label('Reviewed by')->placeholder('-'),

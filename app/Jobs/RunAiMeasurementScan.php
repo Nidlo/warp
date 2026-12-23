@@ -70,12 +70,17 @@ class RunAiMeasurementScan implements ShouldQueue
                     ? (float) $job->reference_object_cm
                     : null,
                 useEstimatedHeight: (bool) $job->use_estimated_height,
-                subjectId: (string) $job->user_id,
+                // The consent id, not the user's id: Fitscan sends the photo
+                // to the AI measurer only when a subject is present, so a
+                // scan without consent stays on Nidlo's own measurer.
+                subjectId: $job->ai_photo_consent_id,
             );
 
             if (! ($result['success'] ?? false)) {
                 $job->markFailed(
-                    $this->categoriseError($result['error'] ?? 'Unknown error.'),
+                    ($result['retake'] ?? false)
+                        ? ScanJobErrorCategory::ImageQuality
+                        : $this->categoriseError($result['error'] ?? 'Unknown error.'),
                     (string) ($result['error'] ?? 'Unknown error.'),
                 );
             } else {

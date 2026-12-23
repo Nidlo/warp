@@ -20,7 +20,9 @@ use App\Filament\Widgets\VerificationQueueWidget;
 use App\Http\Middleware\AdminSecurityHeaders;
 use App\Http\Middleware\ForceAdminReauth;
 use App\Http\Middleware\GracefulPanelAuthenticate;
-use App\Http\Middleware\RedirectImpersonatedFromAdmin;
+use App\Http\Middleware\RestrictAdminIps;
+use App\Http\Middleware\UseAdminSessionCookie;
+use Filament\FontProviders\LocalFontProvider;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -28,9 +30,12 @@ use Filament\Navigation\MenuItem;
 use Filament\Pages;
 use Filament\Panel;
 use Filament\PanelProvider;
+use Filament\Support\Assets\Css;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\MaxWidth;
+use Filament\Support\Facades\FilamentAsset;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -40,6 +45,56 @@ use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
 {
+    public function boot(): void
+    {
+        FilamentAsset::register([
+            Css::make('nidlo-admin', resource_path('css/filament/nidlo-admin.css')),
+        ]);
+    }
+
+    /**
+     * Nidlo palette for the admin: copper as primary (its 600 shade is the
+     * readable deep copper, its 400 shade the brand copper used on dark
+     * surfaces), warm ink-to-bone neutrals as gray, and the shared status hues.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function nidloColors(): array
+    {
+        return [
+            'primary' => [
+                50 => '253, 246, 238',
+                100 => '250, 233, 214',
+                200 => '244, 212, 180',
+                300 => '236, 184, 140',
+                400 => '223, 153, 98',
+                500 => '151, 87, 28',
+                600 => '129, 66, 0',
+                700 => '107, 47, 0',
+                800 => '86, 27, 0',
+                900 => '57, 17, 0',
+                950 => '38, 11, 0',
+            ],
+            'gray' => [
+                50 => '251, 247, 240',
+                100 => '246, 241, 237',
+                200 => '236, 231, 227',
+                300 => '215, 207, 201',
+                400 => '158, 151, 145',
+                500 => '119, 112, 107',
+                600 => '96, 89, 84',
+                700 => '58, 52, 47',
+                800 => '36, 30, 26',
+                900 => '26, 22, 18',
+                950 => '17, 12, 8',
+            ],
+            'danger' => Color::hex('#d40924'),
+            'success' => Color::hex('#008a39'),
+            'warning' => Color::hex('#da9e3f'),
+            'info' => Color::hex('#007daa'),
+        ];
+    }
+
     public function panel(Panel $panel): Panel
     {
         return $panel
@@ -51,6 +106,7 @@ class AdminPanelProvider extends PanelProvider
             // standard Filament login (email + password + remember, no
             // magic-link variant) for admins without 2FA - so the AUTH-006
             // constraint still holds.
+            ->authGuard('admin')
             ->login(TwoFactorAwareLogin::class)
             // QA-AD-AUTH-009: Filament's stock RequestPasswordReset +
             // ResetPassword pages at /admin/password-reset/{request,reset}.
@@ -62,9 +118,10 @@ class AdminPanelProvider extends PanelProvider
             // QA-AD-PHASE0-006: list-heavy admin views (Users, Orders,
             // Payments, AuditLog) need the full viewport.
             ->maxContentWidth(MaxWidth::Full)
-            ->colors([
-                'primary' => Color::Indigo,
-            ])
+            ->brandLogo(fn (): View => view('filament.brand.logo'))
+            ->brandLogoHeight('2rem')
+            ->font('Open Sans', provider: LocalFontProvider::class)
+            ->colors(self::nidloColors())
             // QA-AD-AUTH-007: admin profile-menu action that revokes all
             // OTHER sessions / Sanctum tokens, leaving the current one intact.
             ->userMenuItems([
@@ -103,10 +160,13 @@ class AdminPanelProvider extends PanelProvider
                 FraudSignalsWidget::class,
             ])
             ->middleware([
+                RestrictAdminIps::class,
+                UseAdminSessionCookie::class,
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
                 AuthenticateSession::class,
+                \App\Http\Middleware\EnsureSessionIsValid::class,
                 ShareErrorsFromSession::class,
                 VerifyCsrfToken::class,
                 SubstituteBindings::class,
@@ -114,11 +174,6 @@ class AdminPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
                 // QA-AD-OPS-008: defense-in-depth security headers
                 AdminSecurityHeaders::class,
-                // QA-AD-USER-012: catch impersonated sessions on /admin/*
-                // BEFORE Filament's Authenticate fires its 403 (the target
-                // user has no admin role). Single-click recovery to the
-                // impersonation-stop endpoint instead of a dead 403 page.
-                RedirectImpersonatedFromAdmin::class,
                 // QA-AD-OPS-003: 60/min/IP throttle (rate limiter defined in
                 // AppServiceProvider boot; login throttle is separate and
                 // built-in via Filament's Login::authenticate -> rateLimit(5))

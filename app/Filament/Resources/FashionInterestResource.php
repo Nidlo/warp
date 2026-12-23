@@ -6,6 +6,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\FashionInterestResource\Pages;
 use App\Models\FashionInterest;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -18,7 +19,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 
 /**
- * AD-NIDLO-INTEREST-01 - Fashion-interest catalog (28 seeded across 4
+ * Fashion-interest catalog (28 seeded across 4
  * categories: style/occasion/culture/fabric). Slug auto-gen via Spatie
  * HasSlug trait on the model. No bulk actions per QA spec.
  */
@@ -52,11 +53,15 @@ class FashionInterestResource extends Resource
     public static function form(Form $form): Form
     {
         return $form->schema([
-            TextInput::make('name')->required()->maxLength(120),
-            Select::make('category')
-                ->options(self::categoryOptions())
-                ->required(),
-            Toggle::make('is_default'),
+            Section::make('Fashion interest')
+                ->icon('heroicon-o-sparkles')
+                ->schema([
+                    TextInput::make('name')->required()->maxLength(120),
+                    Select::make('category')
+                        ->options(self::categoryOptions())
+                        ->required(),
+                    Toggle::make('is_default'),
+                ]),
         ]);
     }
 

@@ -60,17 +60,7 @@ class OrderUpdatesRelationManager extends RelationManager
 
     private static function statusColor(?OrderStatus $state): string
     {
-        if ($state === null) {
-            return 'gray';
-        }
-
-        return match ($state) {
-            OrderStatus::Pending => 'warning',
-            OrderStatus::Confirmed => 'info',
-            OrderStatus::FabricReady, OrderStatus::Cutting, OrderStatus::Sewing, OrderStatus::Finishing => 'primary',
-            OrderStatus::Ready, OrderStatus::Delivered => 'success',
-            OrderStatus::Cancelled, OrderStatus::Declined => 'danger',
-        };
+        return $state?->color() ?? 'gray';
     }
 
     /**

@@ -114,7 +114,7 @@ it('does not push to a phantom client when the order is a walk-in (no client_id)
     )->toBe(1);
 });
 
-it('tells the client to confirm delivery (not just "your order is ready") when the order is Ready', function () {
+it('tells a walk-in client by SMS to confirm delivery when the order is Ready', function () {
     config(['app.frontend_url' => 'https://nidlo.test']);
 
     $captured = [];
@@ -127,22 +127,57 @@ it('tells the client to confirm delivery (not just "your order is ready") when t
         });
     app()->instance(SmsService::class, $sms);
 
-    $client = User::factory()->client()->create();
-    $order = makeOrder(clientId: $client->id);
+    $order = makeOrder(clientId: null, clientPhone: '+233241111111');
 
     app(OrderNotificationService::class)
         ->notifyStatusUpdate($order, OrderStatus::Ready, $order->designer);
 
-    // SMS prompts for confirmation, not just "ready for pickup".
     expect($captured[0])->toContain('confirm once you receive it');
+});
 
-    // In-app body also nudges toward confirmation.
-    $bell = \App\Models\Notification::query()
-        ->where('user_id', $client->id)
-        ->latest('id')
-        ->first();
-    expect($bell)->not->toBeNull();
-    expect($bell->body)->toContain('Tap to confirm');
+it('tells a linked client through their notification choices, naming the order', function () {
+    Illuminate\Support\Facades\Event::fake();
+    $captured = [];
+    $sms = Mockery::mock(SmsService::class);
+    $sms->allows('send')->andReturnUsing(function (string $phone, string $message) use (&$captured): bool {
+        $captured[] = $message;
+
+        return true;
+    });
+    $client = User::factory()->client()->create([
+        'phone' => '+233241111111',
+        'last_active_at' => now()->subHour(),
+        'notification_preferences' => ['orders' => ['sms' => false]],
+    ]);
+    $order = makeOrder(clientId: $client->id);
+    $order->update(['client_phone' => '+233241111111']);
+    notificationService($sms);
+
+    app(OrderNotificationService::class)
+        ->notifyStatusUpdate($order, OrderStatus::Ready, $order->designer);
+
+    $bell = \App\Models\Notification::query()->where('user_id', $client->id)->sole();
+    expect($captured)->toBeEmpty()
+        ->and($bell->body)->toBe("Your order {$order->displayReference()} is ready. Tap to confirm once you receive it.");
+});
+
+it('names the order in a status update', function () {
+    Illuminate\Support\Facades\Event::fake();
+    $client = User::factory()->client()->create();
+    $order = makeOrder(clientId: $client->id);
+    notificationService();
+
+    app(OrderNotificationService::class)
+        ->notifyStatusUpdate($order, OrderStatus::Sewing, $order->designer);
+
+    expect(\App\Models\Notification::query()->where('user_id', $client->id)->sole()->body)
+        ->toBe('Order NID-'.strtoupper(substr($order->id, -8)).' is now Sewing');
+});
+
+it('gives orders created in the same minute different references', function () {
+    $references = Order::factory()->count(20)->create()->map(fn (Order $order) => $order->displayReference());
+
+    expect($references->unique())->toHaveCount(20);
 });
 
 it('appends the order deep-link to client SMS so they can tap straight through', function () {
@@ -169,4 +204,40 @@ it('appends the order deep-link to client SMS so they can tap straight through',
     );
     // The substantive copy still leads, the link rides along at the end.
     expect($captured[0]['message'])->toContain('Your order has been delivered');
+});
+
+it('tells the other party about an edit in the app, not by direct SMS', function () {
+    Illuminate\Support\Facades\Event::fake();
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldNotReceive('send');
+    $noSms = ['orders' => ['sms' => false]];
+    $client = User::factory()->client()->create(['first_name' => 'Ama', 'notification_preferences' => $noSms]);
+    $order = makeOrder(clientId: $client->id);
+    $order->designer->update(['notification_preferences' => $noSms]);
+    notificationService($sms);
+
+    app(OrderNotificationService::class)->notifyOrderEdited($order, ['deadline'], $order->designer);
+    app(OrderNotificationService::class)->notifyOrderEdited($order, ['fabric'], $client);
+
+    $reference = $order->displayReference();
+    expect(\App\Models\Notification::query()->where('user_id', $client->id)->sole()->body)
+        ->toBe("Your designer updated order {$reference}. Changes: deadline.")
+        ->and(\App\Models\Notification::query()->where('user_id', $order->designer_id)->sole()->title)
+        ->toBe('Order updated');
+});
+
+it('still texts a walk-in client when the designer edits their order', function () {
+    $captured = [];
+    $sms = Mockery::mock(SmsService::class);
+    $sms->allows('send')->andReturnUsing(function (string $phone, string $message) use (&$captured): bool {
+        $captured[] = $phone;
+
+        return true;
+    });
+    app()->instance(SmsService::class, $sms);
+    $order = makeOrder(clientId: null, clientPhone: '+233241111111');
+
+    app(OrderNotificationService::class)->notifyOrderEdited($order, ['deadline'], $order->designer);
+
+    expect($captured)->toBe(['+233241111111']);
 });

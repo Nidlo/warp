@@ -1,4 +1,16 @@
 extend type Mutation {
+    "Send a one-time code to a new phone or email for the signed-in user. The account is unchanged until `confirmContactChange` succeeds."
+    requestContactChange(channel: ContactChannel!, value: String!): OtpResponse!
+        @guard
+        @throttle(maxAttempts: 5, decayMinutes: 10)
+        @field(resolver: "App\\GraphQL\\Mutations\\RequestContactChange")
+
+    "Confirm the code sent by `requestContactChange`; stores the new phone or email as verified."
+    confirmContactChange(channel: ContactChannel!, value: String!, code: String!): User!
+        @guard
+        @throttle(maxAttempts: 10, decayMinutes: 10)
+        @field(resolver: "App\\GraphQL\\Mutations\\ConfirmContactChange")
+
     "Update basic user info (name, city, address) for any authenticated user."
     updateMyInfo(input: UpdateMyInfoInput!): User!
         @guard

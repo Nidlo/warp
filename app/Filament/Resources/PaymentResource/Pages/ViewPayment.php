@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\Resources\PaymentResource\Pages;
 
 use App\Concerns\LogsAdminActions;
-use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
 use App\Filament\Resources\PaymentResource;
 use App\Models\Payment;
@@ -31,6 +30,8 @@ class ViewPayment extends ViewRecord
 
         return [
             $this->refundAction($payment),
+            $this->confirmRefundSentAction($payment),
+            $this->refundNotSentAction($payment),
             $this->openInProviderDashboardAction($payment),
             $this->investigateReplayAction($payment),
         ];
@@ -43,6 +44,7 @@ class ViewPayment extends ViewRecord
             ->icon('heroicon-o-arrow-uturn-left')
             ->color('warning')
             ->visible(fn (): bool => $payment->status === PaymentStatus::Success
+                && ! $payment->refundIsProcessing()
                 && Auth::user()?->can('refund', $payment) === true)
             ->form([
                 Textarea::make('reason')
@@ -89,40 +91,70 @@ class ViewPayment extends ViewRecord
             ->modalCancelActionLabel('Close');
     }
 
+    private function confirmRefundSentAction(Payment $payment): Action
+    {
+        return Action::make('confirm_refund_sent')
+            ->label('Refund reached the payer')
+            ->icon('heroicon-o-check-circle')
+            ->color('success')
+            ->visible(fn (): bool => $payment->refundIsProcessing()
+                && Auth::user()?->can('refund', $payment) === true)
+            ->requiresConfirmation()
+            ->modalDescription('Confirm in the gateway dashboard that the refund transfer completed. The payment is then marked refunded.')
+            ->action(function () use ($payment): void {
+                app(PaymentService::class)->confirmRefundSent($payment);
+                $this->logAdminAction('payment.refund_confirmed', $payment, [
+                    'reference' => $payment->refundAttempt()['reference'] ?? null,
+                ]);
+
+                FilamentNotification::make()->title('Payment marked refunded')->success()->send();
+            });
+    }
+
+    private function refundNotSentAction(Payment $payment): Action
+    {
+        return Action::make('refund_not_sent')
+            ->label('Refund did not go through')
+            ->icon('heroicon-o-x-circle')
+            ->color('danger')
+            ->visible(fn (): bool => $payment->refundIsProcessing()
+                && Auth::user()?->can('refund', $payment) === true)
+            ->requiresConfirmation()
+            ->modalDescription('Confirm in the gateway dashboard that no refund transfer was made. A new refund can then be issued.')
+            ->action(function () use ($payment): void {
+                app(PaymentService::class)->markRefundNotSent($payment);
+                $this->logAdminAction('payment.refund_not_sent', $payment, [
+                    'reference' => $payment->refundAttempt()['reference'] ?? null,
+                ]);
+
+                FilamentNotification::make()->title('Refund marked as not sent')->success()->send();
+            });
+    }
+
     private function doRefund(Payment $payment, string $reason): void
     {
-        // Moolre has no API refund endpoint. Surface clear admin guidance
-        // instead of letting the gateway-level "failed" silently no-op.
-        if ($payment->provider === PaymentProvider::Moolre) {
-            $payment->update(['refund_reason' => $reason]);
-
-            $this->logAdminAction('payment.refund_attempted_moolre', $payment, [
-                'reason' => $reason,
-                'note' => 'Moolre is dashboard-only; admin must process manually.',
-            ]);
-
-            FilamentNotification::make()
-                ->title('Moolre refund is dashboard-only')
-                ->body('Use the "Open in Moolre dashboard" action to issue the refund manually, then mark this payment as manually verified from the Refunds list.')
-                ->warning()
-                ->persistent()
-                ->send();
-
-            return;
-        }
-
         try {
             $before = $payment->status;
             $refunded = app(PaymentService::class)->initiateRefund($payment);
-            $payment->refresh();
 
-            // PaymentService::initiateRefund returns the same payment unchanged
-            // when the gateway rejects (Paystack 4xx, etc.); detect the no-op
-            // by comparing the status-machine state.
+            if ($refunded->refundIsProcessing()) {
+                $payment->update(['refund_reason' => $reason]);
+                $this->logAdminAction('payment.refund_processing', $payment, ['reason' => $reason]);
+
+                FilamentNotification::make()
+                    ->title('Refund sent, outcome not confirmed')
+                    ->body('Check the gateway dashboard, then use "Refund reached the payer" or "Refund did not go through".')
+                    ->warning()
+                    ->persistent()
+                    ->send();
+
+                return;
+            }
+
             if ($refunded->status !== PaymentStatus::Refunded) {
                 FilamentNotification::make()
                     ->title('Refund could not be issued')
-                    ->body('The gateway rejected the refund. Check storage/logs/laravel.log for details, then try again or refund via the provider dashboard.')
+                    ->body($refunded->refundAttempt()['message'] ?? 'The gateway rejected the refund. Try again or refund from the provider dashboard.')
                     ->danger()
                     ->send();
 

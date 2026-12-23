@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\User;
+use App\Services\Auth\AccountAnonymizer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -14,13 +15,11 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Right-to-be-forgotten cascade. Dispatched after the soft-delete from the
- * admin UI. Stub for now - actual cascade (Fitscan avatar DELETE, ImageKit
- * media purge, KYC document purge) lands when those clients exist as
- * Services. Until then, this job logs the intent so the audit trail
- * matches what's on disk + database.
+ * Right-to-be-forgotten: anonymises the account (see AccountAnonymizer).
+ * Dispatched by the daily purge once the recovery window has passed, or
+ * straight away when the user asks for immediate deletion.
  *
- * Idempotent via ShouldBeUnique on user_id.
+ * Idempotent: unique per user, and an anonymised account is skipped.
  */
 class PurgeUserCascadeJob implements ShouldBeUnique, ShouldQueue
 {
@@ -35,7 +34,7 @@ class PurgeUserCascadeJob implements ShouldBeUnique, ShouldQueue
         return $this->userId;
     }
 
-    public function handle(): void
+    public function handle(AccountAnonymizer $anonymizer): void
     {
         $user = User::withTrashed()->find($this->userId);
 
@@ -47,18 +46,6 @@ class PurgeUserCascadeJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        Log::info('PurgeUserCascadeJob: cascade pending', [
-            'user_id' => $user->id,
-            'has_avatar' => $user->avatar_public_id !== null,
-            'verification_docs' => $user->verificationDocuments()->count(),
-            'measurements' => $user->measurements()->count(),
-        ]);
-
-        // TODO(BE-NIDLO-USER-PURGE): When FitscanClient lands, call
-        //   $client->deleteAvatar($measurement->fitscan_avatar_id) per
-        //   measurement. When ImageKit cleanup is wired beyond the orphan
-        //   sweep, call $imagekit->delete($publicId) for avatar +
-        //   verification documents. Until then, the daily orphan-cleanup
-        //   cron picks up the trail.
+        $anonymizer->anonymize($user);
     }
 }

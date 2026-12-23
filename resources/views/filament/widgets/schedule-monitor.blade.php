@@ -1,20 +1,22 @@
 <x-filament-widgets::widget>
-    <x-filament::section>
+    <x-filament::section icon="heroicon-o-clock">
         <x-slot name="heading">Scheduled tasks</x-slot>
 
         @if (empty($events))
-            <p class="text-sm text-gray-500 dark:text-gray-400">
-                No scheduled tasks found. Verify <code>routes/console.php</code> and that the scheduler is running on the server.
-            </p>
+            <x-filament-tables::empty-state
+                icon="heroicon-o-clock"
+                heading="No scheduled tasks found"
+                description="Verify routes/console.php and that the scheduler is running on the server."
+            />
         @else
-            <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+            <ul class="flex flex-col gap-y-3">
                 @foreach ($events as $event)
-                    <li class="py-2">
-                        <p class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                    <li class="flex flex-col gap-y-1">
+                        <p class="truncate text-sm font-medium">
                             {{ $event['command'] }}
                         </p>
-                        <div class="mt-0.5 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                            <code class="rounded bg-gray-100 px-1.5 py-0.5 font-mono dark:bg-gray-800">{{ $event['expression'] }}</code>
+                        <div class="flex items-center gap-x-3 text-xs">
+                            <x-filament::badge color="gray" class="font-mono">{{ $event['expression'] }}</x-filament::badge>
                             @if ($event['description'])
                                 <span class="truncate">{{ $event['description'] }}</span>
                             @endif

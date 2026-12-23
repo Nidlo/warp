@@ -11,8 +11,7 @@ type MeasurementType {
     landmarksNormalized: JSON @rename(attribute: "landmarks_normalized")
     "Read-time URL for the AI-extracted source photo (S2.5c). Computed from `photoDisk` + `photoPublicId` so flipping the storage backend (local / ImageKit / Backblaze) changes nothing about persisted rows. Null when no photo was saved or its TTL would otherwise leak it."
     photoUrl: String @field(resolver: "App\\GraphQL\\Types\\MeasurementField@photoUrl")
-    "Which storage disk holds the photo: 'local' (default), 'imagekit', or 's3' (Backblaze B2). Surfaced so the FE can decide whether to render an `<img>` directly or hit the signed route. Null on rows without a photo."
-    photoDisk: String @rename(attribute: "photo_disk")
+    photoDisk: String @rename(attribute: "photo_disk") @deprecated(reason: "Storage detail; no client needs it. Removed in the next release.")
     "When the user (or designer) last confirmed the values."
     confirmedAt: DateTime @rename(attribute: "confirmed_at")
     source: String!
@@ -28,11 +27,13 @@ input CreateMeasurementInput {
     source: String
     "User-corrected landmark coordinates captured from the editable LandmarkOverlay (S2.5b). Optional. Persisted as-is."
     landmarks: JSON
-    "Cached URL of the photo when the configured disk returned one (ImageKit). Null for local + s3 disks where the URL is computed at read time. Pass through verbatim from the `extractAiMeasurements` result."
+    "Id of the caller's own completed AI scan (`extractAiMeasurements`). The server copies that scan's stored photo onto the saved measurement and marks it as AI-sourced; clients never send storage paths."
+    scanJobId: ID
+    "Ignored. Kept only so clients built before `scanJobId` don't fail validation; the photo is attached from `scanJobId`."
     photoUrl: String
-    "Disk-specific identifier the storage layer needs to delete the asset (path on local, fileId on ImageKit, S3 key on Backblaze)."
+    "Ignored. See `photoUrl`."
     photoPublicId: String
-    "Which storage disk wrote the asset - 'local', 'imagekit', or 's3'. Returned by `extractAiMeasurements`; pass through verbatim."
+    "Ignored. See `photoUrl`."
     photoDisk: String
     "Designer-only: when present, the measurement is parked against this phone (E.164) for a walk-in client who doesn't yet have an account. AuthService::claimMeasurementsByPhone() rebinds the row to a user_id when they sign up with the matching phone. Throws if the caller isn't a designer."
     pendingClientPhone: String
@@ -76,7 +77,7 @@ input MeasurementFieldRefInput {
 input ApplyRescanInput {
     "Proposed measurement payload, in `unit`. Same shape as CreateMeasurementInput.data."
     data: JSON!
-    "Storage unit of `data`. Defaults to the measurement's stored unit."
+    "Unit of `data` (cm or in). Defaults to cm."
     unit: String
     "Prompt-tier fields the user has explicitly accepted. Auto-tier fields apply unconditionally; reject-tier never applies."
     confirmedFields: [MeasurementFieldRefInput!]
@@ -88,13 +89,13 @@ type MeasurementFieldRef {
     field: String!
 }
 
-"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). The `photo*` triplet describes where the front image was persisted by the disk-pluggable `MeasurementPhotoStorage` - `photoUrl` is set only when the disk returns a stable URL (ImageKit); for local/s3 the resolver builds the URL at read time on the saved row. `photoPublicId` + `photoDisk` are what `MeasurementService.create` needs to persist so the right driver can later delete the asset. `degradedModes` carries structured signals about the AI run (e.g. `[\"validators_disagree\"]` when rule + Claude validators disagreed) so the FE can flag manual review."
+"Result of `extractAiMeasurements`. `data` is the measurement payload (cm/inches per the upstream service's contract). `landmarks` is the MediaPipe pose dict `{name: {x, y, visibility}}`, or null when the upstream service didn't return them (legacy Flask path). `photoUrl` is set only when the storage disk returns a stable URL (ImageKit); for local/s3 the URL is built at read time on the saved measurement. Where the photo is stored stays on the server: saving with `scanJobId` attaches it. `degradedModes` carries structured signals about the AI run (e.g. `[\"validators_disagree\"]` when rule + Claude validators disagreed) so the FE can flag manual review."
 type ExtractAiMeasurementsResult {
     data: JSON!
     landmarks: JSON
     photoUrl: String
-    photoPublicId: String
-    photoDisk: String
+    photoPublicId: String @deprecated(reason: "Storage detail; save with scanJobId instead. Removed in the next release.")
+    photoDisk: String @deprecated(reason: "Storage detail; save with scanJobId instead. Removed in the next release.")
     degradedModes: [String!]!
 }
 
@@ -120,4 +121,12 @@ type MeasurementScanJob {
     completedAt: DateTime @rename(attribute: "completed_at")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
+}
+
+"A user's consent to send one scan's photo to the AI measurer."
+type AiPhotoConsent {
+    id: ID!
+    "Version of the consent wording the user agreed to."
+    consentVersion: String! @rename(attribute: "consent_version")
+    createdAt: DateTime! @rename(attribute: "created_at")
 }

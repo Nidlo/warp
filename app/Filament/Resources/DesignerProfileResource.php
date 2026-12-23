@@ -26,7 +26,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 /**
- * AD-NIDLO-DESIGNER-01..08 - Designer-side moderation surface. Mirrors the
+ * Designer-side moderation surface. Mirrors the
  * UserResource pattern but adds: portfolio moderation actions (Hide /
  * Force-delete by JSONB index, since portfolio_images is an array column not
  * a HasMany), pricing-typo correction (the "GHS vs pesewas" scenario from
@@ -61,12 +61,14 @@ class DesignerProfileResource extends Resource
         return $form
             ->schema([
                 FormSection::make('Profile')
+                    ->icon('heroicon-o-user-circle')
                     ->schema([
                         TextInput::make('display_name')->maxLength(100),
                         Textarea::make('bio')->maxLength(2000)->rows(4)->columnSpanFull(),
                     ])->columns(2),
 
                 FormSection::make('Pricing')
+                    ->icon('heroicon-o-banknotes')
                     ->description('Stored as pesewas integers. The "GHS X.XX" preview below the field updates as you type.')
                     ->schema([
                         TextInput::make('pricing_min')
@@ -123,9 +125,11 @@ class DesignerProfileResource extends Resource
                 IconColumn::make('is_accepting_orders')
                     ->label('Accepting')
                     ->boolean(),
-                IconColumn::make('user.is_verified')
+                TextColumn::make('user.is_verified')
                     ->label('Verified')
-                    ->boolean()
+                    ->badge()
+                    ->color(fn ($state): string => $state ? 'success' : 'gray')
+                    ->formatStateUsing(fn ($state): string => $state ? 'Verified' : 'Unverified')
                     ->toggleable(),
                 TextColumn::make('rating_avg')
                     ->label('Rating')
@@ -201,6 +205,7 @@ class DesignerProfileResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Profile')
+                    ->icon('heroicon-o-user-circle')
                     ->schema([
                         TextEntry::make('display_name')->placeholder('-'),
                         TextEntry::make('slug')->copyable()->placeholder('-'),
@@ -219,6 +224,7 @@ class DesignerProfileResource extends Resource
                     ])->columns(3),
 
                 Section::make('Pricing + experience')
+                    ->icon('heroicon-o-banknotes')
                     ->schema([
                         TextEntry::make('pricing_min')
                             ->label('Pricing min')
@@ -230,6 +236,7 @@ class DesignerProfileResource extends Resource
                     ])->columns(3),
 
                 Section::make('Specializations')
+                    ->icon('heroicon-o-scissors')
                     ->schema([
                         TextEntry::make('specializations')
                             ->badge()
@@ -238,6 +245,7 @@ class DesignerProfileResource extends Resource
                     ]),
 
                 Section::make('Stats')
+                    ->icon('heroicon-o-chart-bar')
                     ->description('Live figures computed from order + review data. On-time is the grace-adjusted, cold-start-forgiving rate clients see; the performance flag below is judged on the raw rate.')
                     ->schema([
                         TextEntry::make('rating_avg')
@@ -266,6 +274,7 @@ class DesignerProfileResource extends Resource
                     ])->columns(4),
 
                 Section::make('Performance review')
+                    ->icon('heroicon-o-flag')
                     ->description('Internal only, never shown to clients. Raised automatically when on-time delivery is genuinely poor over a meaningful sample, so the designer network can be audited.')
                     ->schema([
                         TextEntry::make('performance_flagged_at')
@@ -287,13 +296,14 @@ class DesignerProfileResource extends Resource
                     ])->columns(4),
 
                 Section::make('Portfolio')
+                    ->icon('heroicon-o-photo')
                     ->description('Use the header actions to Hide an image (sets is_hidden flag on the JSONB row; frontend filter is a follow-up) or Force-delete (removes from the row; ImageKit cleanup runs via the weekly orphan-cleanup cron).')
                     ->schema([
                         RepeatableEntry::make('portfolio_images')
                             ->label('')
                             ->columnSpanFull()
                             ->schema([
-                                ImageEntry::make('url')->label('')->square()->size(160),
+                                ImageEntry::make('url')->label('')->square()->size(160)->extraImgAttributes(['style' => 'border-radius: 1rem']),
                                 TextEntry::make('caption')->label('Caption')->placeholder('-'),
                                 TextEntry::make('order')->label('Order'),
                                 TextEntry::make('is_hidden')

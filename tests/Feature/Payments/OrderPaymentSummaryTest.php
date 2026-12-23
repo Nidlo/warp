@@ -226,8 +226,10 @@ it('greedily allocates total_paid across installments in stage order', function 
     $installments = $order->refresh()->payment_summary['installments'];
 
     expect($installments[0]['paid_pesewas'])->toBe(6000)
+        ->and($installments[0]['owed_pesewas'])->toBe(0)
         ->and($installments[0]['status'])->toBe('paid')
         ->and($installments[1]['paid_pesewas'])->toBe(2000)
+        ->and($installments[1]['owed_pesewas'])->toBe(2000)
         ->and($installments[1]['status'])->toBe('partial');
 });
 

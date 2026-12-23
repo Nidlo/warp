@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DocumentStatus;
 use App\Enums\NotificationType;
 use App\Filament\Resources\VerificationDocumentResource;
+use App\Filament\Resources\VerificationDocumentResource\Pages\ListVerificationDocuments;
 use App\Filament\Resources\VerificationDocumentResource\Pages\ViewVerificationDocument;
 use App\Models\AuditLog;
 use App\Models\DesignerProfile;
@@ -286,4 +287,13 @@ it('exposes no bulk actions on the list page', function (): void {
     expect(VerificationDocumentResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+it('shows a pending document with the info status badge', function (): void {
+    VerificationDocument::factory()->for($this->designer)->create(['status' => DocumentStatus::Pending]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListVerificationDocuments::class)
+        ->assertSuccessful()
+        ->assertSeeHtml('fi-color-info');
 });

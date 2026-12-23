@@ -47,7 +47,7 @@ class EditCountry extends EditRecord
     }
 
     /**
-     * QA-AD-LOOKUP-002 - Multi-step prereq wizard. Activation requires
+     * Multi-step prereq wizard. Activation requires
      * payment-gateway / SMS / legal sign-off, captured in metadata.prereq_checks.
      * The plain inline ToggleColumn flips work for ACTIVE→INACTIVE; this is
      * the canonical INACTIVE→ACTIVE path.

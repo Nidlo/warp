@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Services\Messaging\PhoneVerification\VerificationCodeSender;
 use App\Services\Sms\SmsService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 
 class OtpService
 {
-    private const OTP_TTL = 300; // 5 minutes
+    private const PHONE_OTP_TTL = 300; // 5 minutes
 
     private const MAX_REQUESTS_PER_HOUR = 3;
 
     private const REQUEST_WINDOW = 3600; // 1 hour
 
-    private const MAX_FAILED_ATTEMPTS = 3;
+    private const PHONE_MAX_FAILED_ATTEMPTS = 3;
 
-    private const LOCKOUT_DURATION = 900; // 15 minutes
+    private const PHONE_LOCKOUT_DURATION = 900; // 15 minutes
 
     // Channel discriminators for Redis key prefixes. Lets the email and
     // phone OTP flows share lockout / rate-limit / hashed-code-at-rest
@@ -34,11 +35,14 @@ class OtpService
     ) {}
 
     /**
-     * Request a new OTP for the given phone number (SMS channel).
+     * Request a new OTP for the given phone number. Without a sender it goes
+     * by SMS; with one, through the sender's paid fallback chain. With
+     * APP_ENV=local the code is written to the log and counts as sent, so
+     * phone codes work without SMS credentials.
      *
      * @return array{success: bool, message: string}
      */
-    public function requestOtp(string $phone): array
+    public function requestOtp(string $phone, ?VerificationCodeSender $via = null): array
     {
         $phone = $this->normalizePhone($phone);
 
@@ -50,11 +54,18 @@ class OtpService
         $code = $this->generateCode();
         $this->storeCode(self::CHANNEL_PHONE, $phone, $code);
 
-        $sent = $this->smsService->send(
-            $phone,
-            "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
-            'otp',
-        );
+        $sent = $via !== null
+            ? $via->send($phone, $code)
+            : $this->smsService->send(
+                $phone,
+                "Your Nidlo verification code is: {$code}. It expires in 5 minutes.",
+                'otp',
+            );
+
+        if (app()->environment('local')) {
+            Log::info("Local verification code for {$phone}: {$code}");
+            $sent = true;
+        }
 
         if (! $sent) {
             // Send failed: wipe the stored code AND refund the rate-limit
@@ -66,7 +77,9 @@ class OtpService
 
             return [
                 'success' => false,
-                'message' => 'Failed to send SMS. Please try again.',
+                'message' => $via !== null
+                    ? "We couldn't send a code right now. Try again in a few minutes."
+                    : 'Failed to send SMS. Please try again.',
             ];
         }
 
@@ -102,17 +115,18 @@ class OtpService
             return $gate;
         }
 
-        $code = $this->generateCode();
+        $testCode = $this->testCodeFor($email);
+        $code = $testCode ?? $this->generateCode();
         $this->storeCode(self::CHANNEL_EMAIL, $email, $code);
 
-        $sent = $this->emailSender->send($email, $code);
+        $sent = $testCode !== null || $this->emailSender->send($email, $code);
 
         if (! $sent) {
             $this->rollbackStoredCode(self::CHANNEL_EMAIL, $email);
 
             return [
                 'success' => false,
-                'message' => "Couldn't send the email. Please try again, or sign in with your phone.",
+                'message' => "We couldn't send the code. Try again.",
             ];
         }
 
@@ -171,7 +185,7 @@ class OtpService
     {
         Redis::setex(
             $this->otpKey($channel, $handle),
-            self::OTP_TTL,
+            $this->codeTtl($channel),
             hash('sha256', $code),
         );
         $this->incrementRequestCount($channel, $handle);
@@ -240,16 +254,16 @@ class OtpService
 
             if ($lockedOut) {
                 $this->logBranch('lockout_triggered', $channel, $handle, [
-                    'fails_counter' => self::MAX_FAILED_ATTEMPTS,
+                    'fails_counter' => $this->maxFailedAttempts($channel),
                 ]);
 
                 return [
                     'success' => false,
-                    'message' => 'Too many failed attempts. Try again in 15 minutes.',
+                    'message' => "Too many failed attempts. Try again in {$this->formatMinutes($this->lockoutDuration($channel))}.",
                 ];
             }
 
-            $remaining = self::MAX_FAILED_ATTEMPTS - $this->getFailedAttempts($channel, $handle);
+            $remaining = $this->maxFailedAttempts($channel) - $this->getFailedAttempts($channel, $handle);
             $this->logBranch('wrong_code', $channel, $handle, [
                 'fails_counter' => $this->getFailedAttempts($channel, $handle),
                 'remaining_attempts' => $remaining,
@@ -294,6 +308,24 @@ class OtpService
             'channel' => $channel,
             'handle_hash' => substr(hash('sha256', $handle), 0, 8),
         ], $context));
+    }
+
+    /**
+     * The fixed e2e code for an address on the test email domain. Only when
+     * APP_ENV is testing; null everywhere else, so the code is never
+     * predictable in a real environment.
+     */
+    private function testCodeFor(string $email): ?string
+    {
+        $domain = config('auth.otp.test_email_domain');
+        $code = config('auth.otp.test_code');
+
+        if (! app()->environment('testing') || ! is_string($domain) || $domain === ''
+            || ! is_string($code) || preg_match('/^\d{6}$/', $code) !== 1) {
+            return null;
+        }
+
+        return str_ends_with($email, '@'.mb_strtolower($domain)) ? $code : null;
     }
 
     private function generateCode(): string
@@ -361,10 +393,10 @@ LUA;
         // facade stub caps it at 3 params, so PHPStan misreads any LUA call
         // with both KEYS and ARGV as having too many arguments.
         // @phpstan-ignore arguments.count
-        $attempts = (int) Redis::eval($lua, 1, $key, (string) self::LOCKOUT_DURATION);
+        $attempts = (int) Redis::eval($lua, 1, $key, (string) $this->lockoutDuration($channel));
 
-        if ($attempts >= self::MAX_FAILED_ATTEMPTS) {
-            Redis::setex($this->lockoutKey($channel, $handle), self::LOCKOUT_DURATION, '1');
+        if ($attempts >= $this->maxFailedAttempts($channel)) {
+            Redis::setex($this->lockoutKey($channel, $handle), $this->lockoutDuration($channel), '1');
             Redis::del($this->otpKey($channel, $handle));
             Redis::del($key);
 
@@ -372,6 +404,25 @@ LUA;
         }
 
         return false;
+    }
+
+    /**
+     * Seconds a stored code stays valid. Email codes follow
+     * config('auth.otp.ttl'); phone codes keep their fixed lifetime.
+     */
+    private function codeTtl(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.ttl') : self::PHONE_OTP_TTL;
+    }
+
+    private function maxFailedAttempts(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.max_attempts') : self::PHONE_MAX_FAILED_ATTEMPTS;
+    }
+
+    private function lockoutDuration(string $channel): int
+    {
+        return $channel === self::CHANNEL_EMAIL ? (int) config('auth.otp.lockout_seconds') : self::PHONE_LOCKOUT_DURATION;
     }
 
     private function formatMinutes(int $seconds): string

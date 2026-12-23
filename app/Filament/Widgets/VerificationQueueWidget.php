@@ -11,7 +11,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-05 - Verification backlog. Pending count drives an
+ * Verification backlog. Pending count drives an
  * SLA-style alert: above 50 the tile turns red so support can drain the
  * queue before designers churn waiting for approval.
  */

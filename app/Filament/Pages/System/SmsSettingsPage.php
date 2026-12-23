@@ -17,6 +17,7 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -57,6 +58,11 @@ class SmsSettingsPage extends Page implements HasForms
         return Auth::user()?->hasRole('super-admin') === true;
     }
 
+    public function getSubheading(): string|Htmlable|null
+    {
+        return "Pick which provider sends Nidlo's OTPs, order alerts and notifications. The primary is tried first; if it returns a failure the failover fires automatically. Stored in system settings so a switch takes effect for the next outgoing SMS without a redeploy.";
+    }
+
     public function mount(): void
     {
         $settings = app(SmsProviderSettings::class);
@@ -83,6 +89,7 @@ class SmsSettingsPage extends Page implements HasForms
         return $form
             ->schema([
                 Section::make('Routing')
+                    ->icon('heroicon-o-arrows-right-left')
                     ->schema([
                         Radio::make('primary')
                             ->label('Primary gateway')
@@ -98,6 +105,7 @@ class SmsSettingsPage extends Page implements HasForms
                             ->inline(),
                     ]),
                 Section::make('Arkesel credentials')
+                    ->icon('heroicon-o-key')
                     ->schema([
                         TextInput::make('arkesel_sender_id')
                             ->label('Sender ID')
@@ -112,6 +120,7 @@ class SmsSettingsPage extends Page implements HasForms
                             ->maxLength(255),
                     ])->columns(2),
                 Section::make('Hubtel credentials')
+                    ->icon('heroicon-o-key')
                     ->schema([
                         TextInput::make('hubtel_sender_id')
                             ->label('Sender ID')
@@ -130,6 +139,7 @@ class SmsSettingsPage extends Page implements HasForms
                             ->maxLength(255),
                     ])->columns(2),
                 Section::make('Moolre credentials')
+                    ->icon('heroicon-o-key')
                     ->schema([
                         TextInput::make('moolre_sender_id')
                             ->label('Sender ID')

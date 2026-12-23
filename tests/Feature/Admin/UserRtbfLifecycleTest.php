@@ -105,10 +105,10 @@ it('refuses social-login email signup when the email belongs to a soft-deleted u
     ))->toThrow(ValidationException::class, 'This account was deleted');
 });
 
-it('allows phone re-registration after the row is hard-deleted', function (): void {
+it('allows phone re-registration after the account is anonymised', function (): void {
     $rtbfd = User::factory()->client()->create(['phone' => '+233244888000']);
     $rtbfd->delete();
-    $rtbfd->forceDelete(); // simulate the 30-day cron firing
+    app(App\Services\Auth\AccountAnonymizer::class)->anonymize($rtbfd); // the 30-day cron firing
 
     $result = app(AuthService::class)->findOrCreateByPhone('+233244888000');
 
@@ -118,7 +118,7 @@ it('allows phone re-registration after the row is hard-deleted', function (): vo
 
 // ── users:purge-soft-deleted command ──────────────────────────────
 
-it('purges soft-deleted users older than the recovery window', function (): void {
+it('anonymises soft-deleted users older than the recovery window', function (): void {
     $stale = User::factory()->client()->create();
     $stale->delete();
     User::withTrashed()->where('id', $stale->id)->update(['deleted_at' => now()->subDays(35)]); // past 30-day window
@@ -131,7 +131,9 @@ it('purges soft-deleted users older than the recovery window', function (): void
     $this->artisan('users:purge-soft-deleted', ['--days' => 30])
         ->assertSuccessful();
 
-    expect(User::withTrashed()->find($stale->id))->toBeNull(); // hard-deleted
+    $anonymised = User::withTrashed()->find($stale->id);
+    expect($anonymised->anonymized_at)->not->toBeNull() // tombstone kept, identity gone
+        ->and($anonymised->phone)->toBeNull();
     expect(User::withTrashed()->find($fresh->id))->not->toBeNull(); // still in window
     expect(User::query()->find($active->id))->not->toBeNull(); // untouched
 });
@@ -142,7 +144,7 @@ it('honours --dry-run by listing without deleting', function (): void {
     User::withTrashed()->where('id', $stale->id)->update(['deleted_at' => now()->subDays(40)]);
 
     $this->artisan('users:purge-soft-deleted', ['--days' => 30, '--dry-run' => true])
-        ->expectsOutputToContain('would purge')
+        ->expectsOutputToContain('would anonymise')
         ->assertSuccessful();
 
     expect(User::withTrashed()->find($stale->id))->not->toBeNull();

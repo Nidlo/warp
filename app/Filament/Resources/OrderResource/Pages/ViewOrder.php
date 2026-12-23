@@ -5,12 +5,18 @@ declare(strict_types=1);
 namespace App\Filament\Resources\OrderResource\Pages;
 
 use App\Concerns\LogsAdminActions;
+use App\Enums\DisputeStatus;
 use App\Enums\OrderStatus;
+use App\Filament\Resources\DisputeResource;
 use App\Filament\Resources\OrderResource;
+use App\Models\Dispute;
 use App\Models\Order;
+use App\Models\User;
+use App\Services\Dispute\DisputeService;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Resources\Pages\ViewRecord;
 use Illuminate\Support\Facades\Auth;
@@ -32,7 +38,41 @@ class ViewOrder extends ViewRecord
         return [
             $this->emergencyEditStatusAction($order),
             $this->refundWithClawbackAction($order),
+            $this->openDisputeAction($order),
         ];
+    }
+
+    private function openDisputeAction(Order $order): Action
+    {
+        return Action::make('open_dispute')
+            ->label('Open dispute')
+            ->icon('heroicon-o-scale')
+            ->color('warning')
+            ->visible(fn (): bool => Auth::user()?->can('openDispute', Dispute::class) === true
+                && ! $order->disputes()->whereIn('status', [DisputeStatus::Open, DisputeStatus::Investigating])->exists())
+            ->modalDescription('Records a dispute raised by the client or designer (for example through support) so it can be investigated and resolved from the Disputes list.')
+            ->form([
+                Textarea::make('reason')
+                    ->label('What is disputed')
+                    ->required()
+                    ->minLength(10)
+                    ->maxLength(2000),
+            ])
+            ->action(function (array $data) use ($order): void {
+                /** @var User $admin */
+                $admin = Auth::user();
+                $dispute = app(DisputeService::class)->openDispute($order, $admin, $data['reason']);
+
+                FilamentNotification::make()
+                    ->title('Dispute opened')
+                    ->success()
+                    ->actions([
+                        \Filament\Notifications\Actions\Action::make('view')
+                            ->label('View dispute')
+                            ->url(DisputeResource::getUrl('view', ['record' => $dispute])),
+                    ])
+                    ->send();
+            });
     }
 
     private function emergencyEditStatusAction(Order $order): Action
@@ -71,8 +111,13 @@ class ViewOrder extends ViewRecord
             ->visible(fn (): bool => Auth::user()?->can('refund', $order) === true)
             ->requiresConfirmation()
             ->modalHeading('Refund client + claw back from designer wallet')
-            ->modalDescription('Issues refund(s) on every successful payment for this order AND debits the designer\'s virtual wallet for any successful payouts. Super-admin only.')
+            ->modalDescription('Refunds the client and takes the designer\'s share back for every refund the gateway confirms. Leave the amount empty to refund everything paid. Run it again after a pending refund is confirmed to finish the clawback.')
             ->form([
+                TextInput::make('amount_ghs')
+                    ->label('Amount to refund (GHS, optional)')
+                    ->numeric()
+                    ->minValue(0.01)
+                    ->step(0.01),
                 Textarea::make('reason')
                     ->label('Reason')
                     ->placeholder('e.g. dispute resolved in client favour; partial delivery; quality issue.')
@@ -81,7 +126,10 @@ class ViewOrder extends ViewRecord
                     ->maxLength(500),
             ])
             ->action(function (array $data) use ($order): void {
-                $this->doRefundWithClawback($order, $data['reason']);
+                $amount = isset($data['amount_ghs']) && $data['amount_ghs'] !== ''
+                    ? (int) round(((float) $data['amount_ghs']) * 100)
+                    : null;
+                $this->doRefundWithClawback($order, $data['reason'], $amount);
             });
     }
 
@@ -129,29 +177,33 @@ class ViewOrder extends ViewRecord
         }
     }
 
-    private function doRefundWithClawback(Order $order, string $reason): void
+    private function doRefundWithClawback(Order $order, string $reason, ?int $amountPesewas = null): void
     {
         try {
-            // Reuses OrderRefundClawbackService, also called by DisputeService::resolve
-            $result = app(\App\Services\Order\OrderRefundClawbackService::class)->execute($order, $reason);
+            $result = app(\App\Services\Order\OrderRefundClawbackService::class)->execute($order, $reason, $amountPesewas);
 
             $refundedPayments = $result['refunded_payments'];
+            $refundsPending = $result['refunds_pending'];
             $refundFailures = $result['refund_failures'];
             $clawbackPayouts = $result['clawback_payouts'];
             $clawbackTotalPesewas = $result['clawback_total_pesewas'];
 
             $this->logAdminAction('order.refund_with_clawback', $order, [
                 'reason' => $reason,
+                'amount_pesewas' => $amountPesewas,
                 'refunded_payments' => $refundedPayments,
+                'refunds_pending' => $refundsPending,
                 'refund_failures' => $refundFailures,
                 'clawback_payouts' => $clawbackPayouts,
                 'clawback_total_pesewas' => $clawbackTotalPesewas,
             ]);
 
             FilamentNotification::make()
-                ->title('Refund + clawback issued')
-                ->body("Refunded {$refundedPayments} payment(s); clawed back from {$clawbackPayouts} payout(s).".($refundFailures > 0 ? " {$refundFailures} refund failure(s) - see logs." : ''))
-                ->success()
+                ->title('Refund + clawback run')
+                ->body("Refunded {$refundedPayments} payment(s); clawed back from {$clawbackPayouts} payout(s)."
+                    .($refundsPending > 0 ? " {$refundsPending} refund(s) awaiting confirmation." : '')
+                    .($refundFailures > 0 ? " {$refundFailures} refund(s) failed; see the payment pages." : ''))
+                ->status($refundFailures > 0 || $refundsPending > 0 ? 'warning' : 'success')
                 ->send();
         } catch (Throwable $e) {
             Log::error('Order refund-with-clawback failed', [
@@ -162,7 +214,7 @@ class ViewOrder extends ViewRecord
 
             FilamentNotification::make()
                 ->title('Could not refund + claw back')
-                ->body('No changes saved (transaction rolled back).')
+                ->body('Something went wrong. Check the order\'s payment pages before trying again.')
                 ->danger()
                 ->send();
         }

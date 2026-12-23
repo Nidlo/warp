@@ -83,3 +83,23 @@ it('denies city mutations to support role (Policy)', function (): void {
     expect($this->admin->can('update', $this->accra))->toBeTrue();
     expect($this->admin->can('delete', $this->accra))->toBeTrue();
 });
+
+it('flags a pending city and requires a name on create', function (): void {
+    $pending = City::query()->create([
+        'name' => 'Ho',
+        'country_code' => 'GH',
+        'is_default' => false,
+        'is_pending' => true,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListCities::class)
+        ->assertCanSeeTableRecords([$pending])
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(CreateCity::class)
+        ->fillForm(['name' => null, 'country_code' => 'GH'])
+        ->call('create')
+        ->assertHasFormErrors(['name' => 'required']);
+});

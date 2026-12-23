@@ -19,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-AUDIT-03..06 - Read-only audit log surface. Filters by actor,
+ * Read-only audit log surface. Filters by actor,
  * action, subject_type, created-range. Resource registers only index + view
  * pages - no create/edit/delete (audit_logs is immutable; the application
  * layer writes via LogsAdminActions and the Resource is the read surface).
@@ -118,6 +118,7 @@ class AuditLogResource extends Resource
     {
         return $infolist->schema([
             Section::make('Action')
+                ->icon('heroicon-o-bolt')
                 ->schema([
                     TextEntry::make('action')->badge()->color(fn (string $state): string => self::actionColor($state)),
                     TextEntry::make('actor.full_name')->label('Actor')->placeholder('System'),
@@ -126,6 +127,7 @@ class AuditLogResource extends Resource
                 ])->columns(2),
 
             Section::make('Subject')
+                ->icon('heroicon-o-cube')
                 ->schema([
                     TextEntry::make('subject_type')
                         ->label('Type')
@@ -138,18 +140,20 @@ class AuditLogResource extends Resource
                 ])->columns(2),
 
             Section::make('Request context')
+                ->icon('heroicon-o-globe-alt')
                 ->schema([
                     TextEntry::make('ip')->placeholder('-'),
                     TextEntry::make('user_agent')->placeholder('-')->columnSpanFull(),
                 ])->columns(2),
 
-            Section::make('Metadata')
+            Section::make('Metadata (JSON)')
+                ->icon('heroicon-o-code-bracket')
                 ->schema([
                     TextEntry::make('metadata_json')
                         ->label('Metadata')
                         ->columnSpanFull()
                         ->state(fn (AuditLog $record): string => PaymentResource::prettyJson($record->metadata))
-                        ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                        ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                 ]),
         ]);
     }

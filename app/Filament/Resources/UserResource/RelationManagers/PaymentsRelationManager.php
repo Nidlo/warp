@@ -28,12 +28,7 @@ class PaymentsRelationManager extends RelationManager
                 TextColumn::make('provider')->badge(),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (PaymentStatus $state): string => match ($state) {
-                        PaymentStatus::Pending => 'warning',
-                        PaymentStatus::Success => 'success',
-                        PaymentStatus::Failed => 'danger',
-                        PaymentStatus::Refunded => 'gray',
-                    }),
+                    ->color(fn (PaymentStatus $state): string => $state->color()),
                 TextColumn::make('paid_at')->since()->placeholder('-'),
                 TextColumn::make('created_at')->since()->sortable(),
             ])

@@ -15,7 +15,6 @@ use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -23,7 +22,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-ORDER-01..06 - Order monitor surface. Read-only-first list with
+ * Order monitor surface. Read-only-first list with
  * detail page, OrderUpdate timeline (RelationManager), and two break-glass
  * actions on the detail page (super-admin only): emergency status edit
  * (bypasses OrderService::transition() state-machine for stuck orders) and
@@ -70,21 +69,16 @@ class OrderResource extends Resource
                     ->searchable(),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (OrderStatus $state): string => match ($state) {
-                        OrderStatus::Pending => 'warning',
-                        OrderStatus::Confirmed => 'info',
-                        OrderStatus::FabricReady, OrderStatus::Cutting, OrderStatus::Sewing, OrderStatus::Finishing => 'primary',
-                        OrderStatus::Ready => 'success',
-                        OrderStatus::Delivered => 'success',
-                        OrderStatus::Cancelled, OrderStatus::Declined => 'danger',
-                    }),
+                    ->color(fn (OrderStatus $state): string => $state->color()),
                 TextColumn::make('confirmed_price')
                     ->label('Gross')
                     ->formatStateUsing(fn (?int $state): string => PaymentResource::formatGhs($state))
                     ->sortable(),
-                IconColumn::make('is_rush')
+                TextColumn::make('is_rush')
                     ->label('Rush')
-                    ->boolean()
+                    ->badge()
+                    ->color(fn ($state): string => $state ? 'warning' : 'gray')
+                    ->formatStateUsing(fn ($state): string => $state ? 'Rush' : 'Standard')
                     ->toggleable(),
                 TextColumn::make('deadline')
                     ->label('ETA')
@@ -156,18 +150,13 @@ class OrderResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Order')
+                    ->icon('heroicon-o-shopping-bag')
                     ->description('PII visible - every action on this page is audit-logged.')
                     ->schema([
                         TextEntry::make('id')->label('Order ID')->copyable(),
                         TextEntry::make('status')
                             ->badge()
-                            ->color(fn (OrderStatus $state): string => match ($state) {
-                                OrderStatus::Pending => 'warning',
-                                OrderStatus::Confirmed => 'info',
-                                OrderStatus::FabricReady, OrderStatus::Cutting, OrderStatus::Sewing, OrderStatus::Finishing => 'primary',
-                                OrderStatus::Ready, OrderStatus::Delivered => 'success',
-                                OrderStatus::Cancelled, OrderStatus::Declined => 'danger',
-                            }),
+                            ->color(fn (OrderStatus $state): string => $state->color()),
                         TextEntry::make('confirmed_price')
                             ->label('Gross')
                             ->formatStateUsing(fn (?int $state): string => PaymentResource::formatGhs($state)),
@@ -189,6 +178,7 @@ class OrderResource extends Resource
                     ])->columns(3),
 
                 Section::make('Parties')
+                    ->icon('heroicon-o-users')
                     ->schema([
                         TextEntry::make('client.full_name')->label('Client')->placeholder('-'),
                         TextEntry::make('client.phone')->label('Client phone')->copyable()->placeholder('-'),
@@ -199,22 +189,24 @@ class OrderResource extends Resource
                     ])->columns(3),
 
                 Section::make('Measurements snapshot')
+                    ->icon('heroicon-o-variable')
                     ->description('Read-only - measurements are captured at order time and do not update if the user later edits their saved profile.')
                     ->schema([
                         TextEntry::make('measurements_json')
                             ->label('Measurements')
                             ->columnSpanFull()
                             ->state(fn (Order $record): string => PaymentResource::prettyJson($record->measurement?->data))
-                            ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                            ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
 
                 Section::make('Blueprint')
+                    ->icon('heroicon-o-document-text')
                     ->schema([
                         TextEntry::make('blueprint_json')
                             ->label('Blueprint')
                             ->columnSpanFull()
                             ->state(fn (Order $record): string => PaymentResource::prettyJson($record->blueprint))
-                            ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                            ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
             ]);
     }

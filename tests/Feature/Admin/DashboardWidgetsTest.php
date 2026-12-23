@@ -316,3 +316,37 @@ it('blocks the admin panel for non-admin users', function (): void {
     expect($regular->canAccessPanel(filament()->getPanel('admin')))->toBeFalse();
     expect($this->admin->canAccessPanel(filament()->getPanel('admin')))->toBeTrue();
 });
+
+it('colours failed payouts danger and wallet-pending payouts info', function (): void {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $order = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
+
+    foreach ([PayoutStatus::Failed, PayoutStatus::WalletPending] as $status) {
+        Payout::factory()->create(['order_id' => $order->id, 'designer_id' => $designer->id, 'status' => $status]);
+    }
+
+    $stats = collect((fn (): array => $this->getStats())->call(new PayoutsHealthWidget))
+        ->mapWithKeys(fn ($stat): array => [(string) $stat->getLabel() => $stat->getColor()]);
+
+    expect($stats['Failed'])->toBe('danger')
+        ->and($stats['Wallet pending'])->toBe('info');
+});
+
+it('shows a relative timestamp beside each recent action', function (): void {
+    AuditLog::create([
+        'actor_id' => $this->admin->id,
+        'action' => 'refund.issued',
+        'metadata' => [],
+    ])->forceFill(['created_at' => now()->subHours(2)])->save();
+
+    Livewire\Livewire::test(MyRecentActionsWidget::class)
+        ->assertSee('refund.issued')
+        ->assertSee('2 hours ago');
+});
+
+it('shows each scheduled task with its cron expression', function (): void {
+    Livewire\Livewire::test(ScheduleMonitorWidget::class)
+        ->assertSee('sanctum:prune-expired --hours=24')
+        ->assertSee('0 0 * * *');
+});

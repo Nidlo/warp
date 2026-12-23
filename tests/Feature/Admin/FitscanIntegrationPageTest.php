@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Fitscan\FitscanIntegrationSettings;
 use App\Services\Fitscan\FitscanService;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Role;
@@ -45,6 +46,7 @@ it('prefers system_settings over .env when a row exists', function (): void {
     config([
         'services.fitscan.url' => 'http://env-fallback.test',
         'services.fitscan.admin_api_key' => 'env-fallback-key',
+        'services.fitscan.allowed_hosts' => ['db-wins.test'],
     ]);
 
     $this->actingAs($this->admin);
@@ -157,4 +159,64 @@ it('test_connection reports success on a live shape from Fitscan', function (): 
 
     expect($status['reachable'])->toBeTrue();
     expect($status['workers_count'])->toBe(2);
+});
+
+it('refuses to point Fitscan at a host outside the allowlist', function (): void {
+    config(['services.fitscan.allowed_hosts' => ['127.0.0.1', 'localhost']]);
+    $this->actingAs($this->admin);
+    $settings = new FitscanIntegrationSettings;
+
+    expect(fn () => $settings->setBaseUrl('https://attacker.example'))
+        ->toThrow(\Illuminate\Validation\ValidationException::class);
+    expect($settings->baseUrl())->not->toContain('attacker.example');
+});
+
+it('ignores a stored host that is no longer allowed', function (): void {
+    config([
+        'services.fitscan.url' => 'http://127.0.0.1:8008',
+        'services.fitscan.allowed_hosts' => ['127.0.0.1'],
+    ]);
+    \App\Models\SystemSetting::put('fitscan.base_url', 'https://attacker.example');
+
+    expect((new FitscanIntegrationSettings)->baseUrl())->toBe('http://127.0.0.1:8008');
+});
+
+it('lists the allowed Fitscan hosts under the base URL field', function (): void {
+    config(['services.fitscan.allowed_hosts' => ['127.0.0.1', 'fitscan.internal']]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(FitscanIntegrationPage::class)
+        ->assertSee('Allowed hosts: 127.0.0.1, fitscan.internal')
+        ->assertSee('FITSCAN_ALLOWED_HOSTS');
+});
+
+it('hides the raw exception from the test-connection notice in production', function (): void {
+    config([
+        'services.fitscan.url' => 'http://127.0.0.1:8008',
+        'services.fitscan.admin_api_key' => 'k',
+    ]);
+    $this->mock(FitscanService::class)
+        ->shouldReceive('celeryStatus')
+        ->andThrow(new RuntimeException('SQLSTATE secret detail'));
+    $this->actingAs($this->admin);
+
+    app()['env'] = 'production';
+    Livewire\Livewire::test(FitscanIntegrationPage::class)
+        ->call('testConnection')
+        ->assertNotified(
+            Notification::make()
+                ->title('Couldn\'t reach Fitscan')
+                ->body('Check the URL and key, then try again.')
+                ->danger(),
+        );
+
+    app()['env'] = 'testing';
+    Livewire\Livewire::test(FitscanIntegrationPage::class)
+        ->call('testConnection')
+        ->assertNotified(
+            Notification::make()
+                ->title('Couldn\'t reach Fitscan')
+                ->body('SQLSTATE secret detail')
+                ->danger(),
+        );
 });

@@ -7,7 +7,7 @@ type User {
     otherNames: String @rename(attribute: "other_names")
     fullName: String @rename(attribute: "full_name")
     "User-supplied height in cm. Captured on the first AI body scan and reused thereafter so the scan input can be left blank on repeat visits."
-    heightCm: Int @rename(attribute: "height_cm")
+    heightCm: Int @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@heightCm")
     avatarUrl: String @rename(attribute: "avatar_url")
     city: String
     region: String @rename(attribute: "region")
@@ -21,15 +21,13 @@ type User {
     isVerified: Boolean! @rename(attribute: "is_verified")
     isDesigner: Boolean! @method(name: "isDesigner")
     isOnboarded: Boolean! @rename(attribute: "is_onboarded")
-    trustLevel: String! @rename(attribute: "trust_level")
-    phoneVerifiedAt: DateTime @rename(attribute: "phone_verified_at")
-    emailVerifiedAt: DateTime @rename(attribute: "email_verified_at")
-    onboardedAt: DateTime @rename(attribute: "onboarded_at")
-    lastActiveAt: DateTime @rename(attribute: "last_active_at")
-    termsAcceptedAt: DateTime @rename(attribute: "terms_accepted_at")
-    termsAcceptedVersion: String @rename(attribute: "terms_accepted_version")
+    phoneVerifiedAt: DateTime @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@phoneVerifiedAt")
+    emailVerifiedAt: DateTime @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@emailVerifiedAt")
+    onboardedAt: DateTime @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@onboardedAt")
+    termsAcceptedAt: DateTime @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@termsAcceptedAt")
+    termsAcceptedVersion: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@termsAcceptedVersion")
     "Per-user record of feature walk-through tours seen. Keys are tour IDs, values are 'completed' or 'skipped'. Missing keys mean the tour hasn't fired."
-    tourProgress: JSON @rename(attribute: "tour_progress")
+    tourProgress: JSON @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@tourProgress")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
     "Designer profile. Private sections (per the designer's public-visibility map) are scrubbed for everyone except the profile owner. See UserPrivateField@designerProfile."
@@ -80,5 +78,4 @@ type DesignerProfile {
     publicVisibility: JSON @method(name: "effectiveVisibility")
     createdAt: DateTime! @rename(attribute: "created_at")
     updatedAt: DateTime! @rename(attribute: "updated_at")
-    reviews: [ReviewType!]! @hasMany(relation: "reviews")
 }

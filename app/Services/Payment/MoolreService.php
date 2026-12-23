@@ -143,19 +143,20 @@ class MoolreService implements PaymentGateway
     }
 
     /**
-     * Moolre does not have a dedicated refund API endpoint.
-     * Refunds are handled manually or via the dashboard.
+     * Moolre has no refund API. PaymentService refunds Moolre payments by
+     * transferring the money back to the payer's MoMo number instead, so
+     * this gateway-level call only reports that it is unsupported.
      */
     public function initiateRefund(string $reference, ?int $amountInPesewas = null): GatewayResponse
     {
-        Log::info('Moolre refund requested (manual process)', [
+        Log::warning('Moolre initiateRefund called directly; refunds go through PaymentService transfers', [
             'reference' => $reference,
             'amount_pesewas' => $amountInPesewas,
         ]);
 
         return GatewayResponse::failed(
             PaymentProvider::Moolre,
-            'Moolre refunds must be processed manually via the dashboard.',
+            'Moolre refunds are sent as MoMo transfers.',
         );
     }
 
@@ -265,12 +266,22 @@ class MoolreService implements PaymentGateway
                 );
             }
 
-            // Duplicate reference
+            // Duplicate reference: a transfer with this reference already
+            // exists, so it may have been paid. Reconcile, never resend.
             if ($code === 'TP13') {
-                return GatewayResponse::failed(
+                return GatewayResponse::unknown(
                     PaymentProvider::Moolre,
                     'Duplicate transfer reference.',
-                    $body,
+                    $body ?? [],
+                );
+            }
+
+            // A server error may come after the transfer was accepted.
+            if ($response->serverError()) {
+                return GatewayResponse::unknown(
+                    PaymentProvider::Moolre,
+                    'Transfer status unknown.',
+                    is_array($body) ? $body : [],
                 );
             }
 
@@ -291,9 +302,11 @@ class MoolreService implements PaymentGateway
                 'error' => $e->getMessage(),
             ]);
 
-            return GatewayResponse::failed(
+            // Timeout or dropped connection: the request may have reached
+            // Moolre and moved money.
+            return GatewayResponse::unknown(
                 PaymentProvider::Moolre,
-                'Transfer service unavailable. Please try again.',
+                'Transfer status unknown.',
             );
         }
     }

@@ -19,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAY-07 - Finance-team workflow surface for refunds.
+ * Finance-team workflow surface for refunds.
  * Shares the `Payment` model with PaymentResource but scopes the query to
  * status=Refunded so the finance team has a focused view. The
  * "Mark manually verified" action handles the common Moolre edge case where
@@ -64,10 +64,7 @@ class RefundResource extends Resource
                     ->placeholder('-'),
                 TextColumn::make('provider')
                     ->badge()
-                    ->color(fn (PaymentProvider $state): string => match ($state) {
-                        PaymentProvider::Moolre => 'warning',
-                        PaymentProvider::Paystack => 'info',
-                    }),
+                    ->color('gray'),
                 TextColumn::make('amount')
                     ->label('Original')
                     ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
@@ -104,6 +101,7 @@ class RefundResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Refund')
+                    ->icon('heroicon-o-arrow-uturn-left')
                     ->schema([
                         TextEntry::make('reference')->copyable(),
                         TextEntry::make('amount')
@@ -111,18 +109,19 @@ class RefundResource extends Resource
                             ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state)),
                         TextEntry::make('refunded_at')->dateTime()->placeholder('-'),
                         TextEntry::make('refund_reason')->columnSpanFull()->placeholder('-'),
-                        TextEntry::make('provider')->badge(),
+                        TextEntry::make('provider')->badge()->color('gray'),
                         TextEntry::make('provider_reference')->copyable()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Manual verification')
+                    ->icon('heroicon-o-check-badge')
                     ->description('Use this when a Moolre refund was processed via the provider dashboard but our DB never received the webhook (Moolre has no refund webhook).')
                     ->schema([
                         TextEntry::make('metadata.manually_verified')
                             ->label('Verified')
                             ->formatStateUsing(fn ($state): string => $state ? 'Yes' : 'Not yet')
                             ->badge()
-                            ->color(fn ($state): string => $state ? 'success' : 'gray'),
+                            ->color(fn ($state): string => $state ? 'success' : 'warning'),
                         TextEntry::make('metadata.manual_verification_note')
                             ->label('Verification note')
                             ->columnSpanFull()
@@ -136,12 +135,13 @@ class RefundResource extends Resource
                     ])->columns(2),
 
                 Section::make('Webhook + idempotency')
+                    ->icon('heroicon-o-code-bracket')
                     ->schema([
                         TextEntry::make('metadata_json')
                             ->label('Full metadata')
                             ->columnSpanFull()
                             ->state(fn (Payment $record): string => PaymentResource::prettyJson($record->metadata))
-                            ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                            ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
             ]);
     }

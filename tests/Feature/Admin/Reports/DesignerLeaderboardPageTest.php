@@ -114,3 +114,41 @@ it('audit-logs report.exported when the CSV action fires', function (): void {
     expect($log->metadata['page'])->toBe('designer_leaderboard');
     expect($log->metadata['filters'])->toHaveKeys(['from', 'until', 'country_code']);
 });
+
+it('refreshes the leaderboard as soon as the date range changes', function (): void {
+    $designer = User::factory()->designer()->create();
+    DesignerProfile::factory()->create([
+        'user_id' => $designer->id,
+        'display_name' => 'Range Designer',
+    ]);
+    $client = User::factory()->client()->create();
+    Order::factory()->create([
+        'client_id' => $client->id,
+        'designer_id' => $designer->id,
+        'status' => OrderStatus::Delivered,
+        'deadline' => now()->subDays(20),
+        'ready_at' => now()->subDays(20),
+        'delivered_at' => now()->subDays(20),
+    ]);
+
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(DesignerLeaderboardPage::class)
+        ->fillForm([
+            'from' => now()->subDays(5)->toDateString(),
+            'until' => now()->toDateString(),
+        ])
+        ->assertHasNoFormErrors()
+        ->assertSee('No completed orders in the selected range')
+        ->assertDontSee('Range Designer')
+        ->fillForm(['from' => now()->subDays(30)->toDateString()])
+        ->assertSee('Range Designer');
+});
+
+it('shows the required error when a date is cleared', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(DesignerLeaderboardPage::class)
+        ->fillForm(['from' => null])
+        ->assertHasFormErrors(['from']);
+});

@@ -16,7 +16,7 @@ use Filament\Pages\Page;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-PAYOUT-09 - Admin-managed global default for the Nidlo
+ * Admin-managed global default for the Nidlo
  * service-fee surcharge. Stored in `system_settings` under the
  * `payment.surcharge.default` key. The cascade is:
  *

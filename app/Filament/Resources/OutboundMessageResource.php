@@ -8,6 +8,7 @@ use App\Enums\MessageChannel;
 use App\Enums\MessageStatus;
 use App\Filament\Resources\OutboundMessageResource\Pages;
 use App\Models\OutboundMessage;
+use App\Services\Messaging\OutboundMessageLogger;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
@@ -58,6 +59,7 @@ class OutboundMessageResource extends Resource
                     ->sortable(),
                 TextColumn::make('channel')
                     ->badge()
+                    ->color('gray')
                     ->formatStateUsing(fn (MessageChannel $state): string => $state->label()),
                 TextColumn::make('category')
                     ->badge()
@@ -114,18 +116,24 @@ class OutboundMessageResource extends Resource
                         ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '<=', $date))),
             ])
             ->actions([
-                ViewAction::make(),
+                ViewAction::make()->iconButton()->tooltip('View'),
                 Action::make('retry')
                     ->label('Retry')
                     ->icon('heroicon-o-arrow-path')
+                    ->iconButton()
+                    ->tooltip('Retry')
                     ->color('warning')
                     ->requiresConfirmation()
                     ->modalDescription('Re-send this message to the same recipient. The attempt count and status update on this row.')
-                    ->visible(fn (): bool => Auth::user()?->can('messaging.retry') === true)
+                    // A one-time code is withheld from the log, so there is nothing to re-send.
+                    ->visible(fn (OutboundMessage $record): bool => Auth::user()?->can('messaging.retry') === true
+                        && ! in_array($record->category, OutboundMessageLogger::REDACTED_CATEGORIES, true))
                     ->action(fn (OutboundMessage $record, Pages\ListOutboundMessages $livewire) => $livewire->retryRecord($record)),
                 Action::make('checkStatus')
                     ->label('Check status')
                     ->icon('heroicon-o-signal')
+                    ->iconButton()
+                    ->tooltip('Check status')
                     ->color('gray')
                     ->visible(fn (OutboundMessage $record): bool => $record->provider_message_id !== null)
                     ->action(fn (OutboundMessage $record, Pages\ListOutboundMessages $livewire) => $livewire->checkStatusRecord($record)),
@@ -137,6 +145,7 @@ class OutboundMessageResource extends Resource
     {
         return $infolist->schema([
             Section::make('Delivery')
+                ->icon('heroicon-o-paper-airplane')
                 ->schema([
                     TextEntry::make('channel')->formatStateUsing(fn (MessageChannel $state): string => $state->label())->badge(),
                     TextEntry::make('status')
@@ -154,19 +163,21 @@ class OutboundMessageResource extends Resource
                 ])->columns(2),
 
             Section::make('Content')
+                ->icon('heroicon-o-envelope')
                 ->schema([
                     TextEntry::make('subject')->placeholder('-')->columnSpanFull(),
-                    TextEntry::make('body')->columnSpanFull()->extraAttributes(['class' => 'whitespace-pre-wrap text-sm']),
+                    TextEntry::make('body')->columnSpanFull()->extraAttributes(['class' => 'text-sm', 'style' => 'white-space: pre-wrap']),
                     TextEntry::make('error')->placeholder('-')->columnSpanFull()->color('danger'),
                 ]),
 
             Section::make('Attempt trail')
+                ->icon('heroicon-o-clock')
                 ->schema([
                     TextEntry::make('meta_json')
                         ->label('Meta')
                         ->columnSpanFull()
                         ->state(fn (OutboundMessage $record): string => PaymentResource::prettyJson($record->meta))
-                        ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                        ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                 ])->collapsed(),
         ]);
     }

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Country;
+use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\Redis;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    config(['auth.otp.legacy_phone_login' => true]);
     Redis::connection()->flushdb();
     Cache::forget('active_countries');
 
@@ -31,6 +33,8 @@ beforeEach(function () {
 });
 
 it('requests an OTP via GraphQL', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233241234567']);
+
     $smsService = Mockery::mock(SmsService::class);
     $smsService->shouldReceive('send')->once()->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
@@ -67,7 +71,8 @@ it('rejects invalid phone numbers', function () {
     expect($response->json('errors.0.message'))->toContain('valid phone number for an active country');
 });
 
-it('verifies OTP and returns auth payload with new user', function () {
+it('signs a phone-only account in and asks for an email', function () {
+    $existing = User::factory()->phoneOnly()->create(['phone' => '+233241234567']);
     $capturedCode = null;
 
     $smsService = Mockery::mock(SmsService::class);
@@ -82,19 +87,15 @@ it('verifies OTP and returns auth payload with new user', function () {
         ->andReturn(true);
     $this->app->instance(SmsService::class, $smsService);
 
-    $otpService = app(OtpService::class);
-    $otpService->requestOtp('+233241234567');
+    app(OtpService::class)->requestOtp('+233241234567');
 
     $response = $this->postJson('/graphql', [
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
-                    user {
-                        id
-                        phone
-                    }
+                    requiresEmail
+                    user { id phone }
                 }
             }
         ',
@@ -107,11 +108,11 @@ it('verifies OTP and returns auth payload with new user', function () {
     $response->assertOk();
     $response->assertJsonMissingPath('errors');
     $data = $response->json('data.verifyOtp');
-    expect($data['token'])->not()->toBeEmpty();
-    expect($data['isNew'])->toBeTrue();
-    expect($data['user']['phone'])->toBe('+233241234567');
-
-    $this->assertDatabaseHas('users', ['phone' => '+233241234567']);
+    expect($data['isNew'])->toBeFalse()
+        ->and($data['requiresEmail'])->toBeTrue()
+        ->and($data['user']['id'])->toBe($existing->id)
+        ->and(auth('web')->id())->toBe($existing->id)
+        ->and($existing->tokens()->count())->toBe(0);
 });
 
 it('verifies OTP for existing user returns isNew false', function () {
@@ -142,7 +143,6 @@ it('verifies OTP for existing user returns isNew false', function () {
         'query' => '
             mutation ($phone: String!, $code: String!) {
                 verifyOtp(phone: $phone, code: $code) {
-                    token
                     isNew
                 }
             }
@@ -158,6 +158,8 @@ it('verifies OTP for existing user returns isNew false', function () {
 });
 
 it('verifies OTP after a wrong attempt within TTL (no resend needed)', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // SMS OTPs cost real money. Bug B: a single mistype must not invalidate
     // the still-valid code - the user should be able to retry without
     // burning a fresh SMS. This test covers the end-to-end GraphQL path.
@@ -181,7 +183,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Wrong attempt
     $wrong = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew }
+            verifyOtp(phone: $phone, code: $code) { isNew }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => '000000'],
     ]);
@@ -190,7 +192,7 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     // Correct attempt - same TTL window, no resend
     $right = $this->postJson('/graphql', [
         'query' => 'mutation ($phone: String!, $code: String!) {
-            verifyOtp(phone: $phone, code: $code) { token isNew user { id phone } }
+            verifyOtp(phone: $phone, code: $code) { isNew user { id phone } }
         }',
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ]);
@@ -198,10 +200,12 @@ it('verifies OTP after a wrong attempt within TTL (no resend needed)', function 
     $right->assertOk();
     $right->assertJsonMissingPath('errors');
     expect($right->json('data.verifyOtp.user.phone'))->toBe('+233557560032');
-    expect($right->json('data.verifyOtp.isNew'))->toBeTrue();
+    expect($right->json('data.verifyOtp.isNew'))->toBeFalse();
 });
 
 it('persists the session cookie so a follow-up Me query authenticates', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // Bug A reproducer: after verifyOtp, the next authed request (e.g. Me,
     // becomeDesigner, completeOnboarding) must still see the user as
     // authenticated. If the session cookie isn't sticking the user gets
@@ -261,13 +265,15 @@ it('AuthService::loginSession works when Sanctum is the active guard', function 
         'is_verified' => true,
     ]);
 
-    $token = app(AuthService::class)->loginSession($user);
+    app(AuthService::class)->loginSession($user);
 
-    expect($token)->not()->toBeEmpty();
+    expect($user->tokens()->count())->toBe(0);
     expect(Auth::guard('web')->user()?->id)->toBe($user->id);
 });
 
-it('lets a new user immediately call becomeDesigner after verifyOtp', function () {
+it('lets a phone-only user call becomeDesigner straight after verifyOtp', function () {
+    User::factory()->phoneOnly()->create(['phone' => '+233557560032']);
+
     // Full new-designer flow: phone verify → becomeDesigner. If the session
     // cookie isn't persisted, becomeDesigner returns Unauthenticated and the
     // FE Apollo errorLink kicks the user back to /auth/phone (Bug A).
@@ -295,8 +301,10 @@ it('lets a new user immediately call becomeDesigner after verifyOtp', function (
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ])->assertOk();
 
+    $code = DesignerInvitation::issue(null)['code'];
     $become = $this->postJson('/graphql', [
-        'query' => 'mutation { becomeDesigner { id isDesigner designerProfile { slug } } }',
+        'query' => 'mutation ($code: String) { becomeDesigner(inviteCode: $code) { id isDesigner designerProfile { slug } } }',
+        'variables' => ['code' => $code],
     ]);
     $become->assertOk();
     $become->assertJsonMissingPath('errors');
@@ -357,7 +365,6 @@ it('rejects wrong OTP code', function () {
         'query' => '
             mutation {
                 verifyOtp(phone: "+233241234567", code: "000000") {
-                    token
                     isNew
                 }
             }
@@ -368,16 +375,17 @@ it('rejects wrong OTP code', function () {
     expect($response->json('errors.0.message'))->toContain('Invalid code');
 });
 
-it('allows user to become a designer', function () {
+it('allows an invited user to become a designer', function () {
     $user = User::create([
         'phone' => '+233241234567',
         'is_verified' => true,
     ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+        'variables' => ['code' => DesignerInvitation::issue(null)['code']],
         'query' => '
-            mutation {
-                becomeDesigner {
+            mutation ($code: String) {
+                becomeDesigner(inviteCode: $code) {
                     id
                     isDesigner
                     designerProfile {
@@ -515,23 +523,16 @@ it('logs out and revokes all tokens', function () {
     expect($user->tokens()->count())->toBe(0);
 });
 
-it('signs out of all devices - revokes every token and deletes every session row', function () {
+it('signs out of all devices - revokes every token and every browser session', function () {
     $user = User::create([
         'phone' => '+233241234568',
         'is_verified' => true,
     ]);
 
-    // Simulate three logged-in devices: three Sanctum tokens + three session rows.
     $user->createToken('phone');
     $user->createToken('tablet');
     $user->createToken('laptop');
     expect($user->tokens()->count())->toBe(3);
-
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-phone', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-tablet', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-laptop', 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
         'query' => '
@@ -544,26 +545,20 @@ it('signs out of all devices - revokes every token and deletes every session row
     $response->assertOk();
     expect($response->json('data.signOutAllDevices'))->toBeTrue();
     expect($user->tokens()->count())->toBe(0);
-    expect(\DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0);
+    expect($user->fresh()->session_generation)->toBe(1);
 });
 
 it('signOutAllDevices does not affect other users sessions', function () {
     $alice = User::create(['phone' => '+233241000001', 'is_verified' => true]);
     $bob = User::create(['phone' => '+233241000002', 'is_verified' => true]);
 
-    \DB::table('sessions')->insert([
-        ['id' => 'sess-alice', 'user_id' => $alice->id, 'payload' => '', 'last_activity' => now()->timestamp],
-        ['id' => 'sess-bob', 'user_id' => $bob->id, 'payload' => '', 'last_activity' => now()->timestamp],
-    ]);
-
     $response = $this->actingAs($alice, 'sanctum')->postJson('/graphql', [
         'query' => 'mutation { signOutAllDevices }',
     ]);
 
     $response->assertOk();
-    expect(\DB::table('sessions')->where('user_id', $alice->id)->count())->toBe(0);
-    // Bob's session is intact.
-    expect(\DB::table('sessions')->where('user_id', $bob->id)->count())->toBe(1);
+    expect($alice->fresh()->session_generation)->toBe(1);
+    expect($bob->fresh()->session_generation)->toBe(0);
 });
 
 // ─── T&C version capture (BE-NIDLO-AUTH-03 + AUTH-20) ────────────────────────

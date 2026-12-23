@@ -34,9 +34,14 @@ it('allows attaching the designer\'s own measurement', function () {
     expect(true)->toBeTrue();
 });
 
-it('allows attaching the linked client\'s measurement', function () {
+it('allows attaching the linked client\'s measurement once the client has ordered from the designer', function () {
     $designer = guardDesigner();
     $client = User::factory()->client()->create();
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+        'is_internal' => false,
+    ]);
     $measurement = Measurement::factory()->create(['user_id' => $client->id]);
     $guard = app(MeasurementAccessGuard::class);
 
@@ -45,6 +50,22 @@ it('allows attaching the linked client\'s measurement', function () {
         'client_phone' => null,
     ]);
     expect(true)->toBeTrue();
+});
+
+it('rejects the linked client\'s measurement when only the designer\'s own internal orders link them', function () {
+    $designer = guardDesigner();
+    $client = User::factory()->client()->create();
+    Order::factory()->create([
+        'designer_id' => $designer->id,
+        'client_id' => $client->id,
+        'is_internal' => true,
+    ]);
+    $measurement = Measurement::factory()->create(['user_id' => $client->id]);
+
+    expect(fn () => app(MeasurementAccessGuard::class)->assertCanAttach($designer, $measurement->id, [
+        'client_id' => $client->id,
+        'client_phone' => null,
+    ]))->toThrow(ValidationException::class);
 });
 
 it('allows attaching a pending measurement that matches the order\'s client_phone', function () {

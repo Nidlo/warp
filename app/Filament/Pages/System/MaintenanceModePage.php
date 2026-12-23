@@ -14,8 +14,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * AD-NIDLO-DEPLOY-01 / QA-AD-OPS-011 - Super-admin toggle for the
- * client-facing maintenance flag. Stays inside the admin panel even
+ * Super-admin toggle for the client-facing maintenance flag. Stays inside the admin panel even
  * when active (the flag does NOT 503 the panel; it's read-only by the
  * PWA via /api/system/maintenance), so the operator can flip it back
  * off from the same page.

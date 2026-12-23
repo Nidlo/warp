@@ -25,7 +25,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-02: Top-50 designer leaderboard. Ranks designers by orders
+ * Top-50 designer leaderboard. Ranks designers by orders
  * delivered in the date range, plus rating, on-time rate, gross GHS and
  * payout net. Joins orders -> users -> designer_profiles in a single
  * query; aggregates per-designer using collection groupBy.
@@ -67,8 +67,16 @@ class DesignerLeaderboardPage extends Page implements HasForms
     public function form(Form $form): Form
     {
         return $form->schema([
-            DatePicker::make('from')->label('Completed from')->required(),
-            DatePicker::make('until')->label('Completed until')->required(),
+            DatePicker::make('from')
+                ->label('Completed from')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
+            DatePicker::make('until')
+                ->label('Completed until')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
             Select::make('country_code')
                 ->label('Country')
                 ->options(fn (): array => User::query()
@@ -76,7 +84,8 @@ class DesignerLeaderboardPage extends Page implements HasForms
                     ->distinct()
                     ->pluck('country_code', 'country_code')
                     ->toArray())
-                ->placeholder('All countries'),
+                ->placeholder('All countries')
+                ->live(),
         ])->statePath('data')->columns(3);
     }
 

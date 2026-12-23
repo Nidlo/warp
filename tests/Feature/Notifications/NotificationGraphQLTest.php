@@ -130,33 +130,23 @@ it('registers FCM token', function () {
 });
 
 it('updates notification preferences', function () {
-    $user = User::factory()->client()->create();
+    $user = User::factory()->client()->create(['phone' => '+233241234567']);
 
-    $response = authenticatedGraphQL($user, '
-        mutation UpdateNotificationPreferences($input: NotificationPreferencesInput!) {
-            updateNotificationPreferences(input: $input) {
-                orderCreated { push sms }
-                messageReceived { push sms }
+    $set = fn (string $category, string $channel, bool $enabled) => authenticatedGraphQL($user, '
+        mutation ($c: NotificationCategoryKey!, $ch: NotificationChannelKey!, $e: Boolean!) {
+            setNotificationPreference(category: $c, channel: $ch, enabled: $e) {
+                category
+                cells { channel enabled }
             }
         }
-    ', [
-        'input' => [
-            'orderCreated' => ['push' => true, 'sms' => false],
-            'messageReceived' => ['push' => false, 'sms' => true],
-        ],
-    ]);
+    ', ['c' => $category, 'ch' => $channel, 'e' => $enabled]);
 
-    $response->assertOk()
-        ->assertJsonPath('data.updateNotificationPreferences.orderCreated.push', true)
-        ->assertJsonPath('data.updateNotificationPreferences.orderCreated.sms', false)
-        ->assertJsonPath('data.updateNotificationPreferences.messageReceived.push', false)
-        ->assertJsonPath('data.updateNotificationPreferences.messageReceived.sms', true);
+    $set('ORDERS', 'EMAIL', false)->assertOk()->assertJsonPath('data.setNotificationPreference.cells.2', ['channel' => 'EMAIL', 'enabled' => false]);
+    $set('MESSAGES', 'SMS', true)->assertOk()->assertJsonPath('data.setNotificationPreference.cells.3', ['channel' => 'SMS', 'enabled' => true]);
 
     $prefs = $user->fresh()->notification_preferences;
-    expect($prefs['order_created']['push'])->toBeTrue()
-        ->and($prefs['order_created']['sms'])->toBeFalse()
-        ->and($prefs['message_received']['push'])->toBeFalse()
-        ->and($prefs['message_received']['sms'])->toBeTrue();
+    expect($prefs['orders']['email'])->toBeFalse()
+        ->and($prefs['messages']['sms'])->toBeTrue();
 });
 
 it('updates quiet hours', function () {
@@ -176,7 +166,7 @@ it('updates quiet hours', function () {
         ->and($updated->quiet_hours_end)->toBe('07:00:00');
 });
 
-it('exposes quiet hours on myNotificationPreferences', function () {
+it('exposes quiet hours on the notification matrix', function () {
     $user = User::factory()->client()->create([
         'quiet_hours_start' => '22:00',
         'quiet_hours_end' => '07:00',
@@ -184,7 +174,7 @@ it('exposes quiet hours on myNotificationPreferences', function () {
 
     $response = authenticatedGraphQL($user, '
         query {
-            myNotificationPreferences {
+            notificationMatrix {
                 quietHoursStart
                 quietHoursEnd
             }
@@ -192,8 +182,8 @@ it('exposes quiet hours on myNotificationPreferences', function () {
     ');
 
     $response->assertOk()
-        ->assertJsonPath('data.myNotificationPreferences.quietHoursStart', '22:00')
-        ->assertJsonPath('data.myNotificationPreferences.quietHoursEnd', '07:00');
+        ->assertJsonPath('data.notificationMatrix.quietHoursStart', '22:00')
+        ->assertJsonPath('data.notificationMatrix.quietHoursEnd', '07:00');
 });
 
 it('returns null quiet hours when no window is set', function () {
@@ -204,7 +194,7 @@ it('returns null quiet hours when no window is set', function () {
 
     $response = authenticatedGraphQL($user, '
         query {
-            myNotificationPreferences {
+            notificationMatrix {
                 quietHoursStart
                 quietHoursEnd
             }
@@ -212,6 +202,6 @@ it('returns null quiet hours when no window is set', function () {
     ');
 
     $response->assertOk()
-        ->assertJsonPath('data.myNotificationPreferences.quietHoursStart', null)
-        ->assertJsonPath('data.myNotificationPreferences.quietHoursEnd', null);
+        ->assertJsonPath('data.notificationMatrix.quietHoursStart', null)
+        ->assertJsonPath('data.notificationMatrix.quietHoursEnd', null);
 });

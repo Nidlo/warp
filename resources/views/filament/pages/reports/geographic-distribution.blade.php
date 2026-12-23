@@ -1,5 +1,7 @@
 <x-filament-panels::page>
     <x-filament::section>
+        <x-slot name="heading">Date range</x-slot>
+        <x-slot name="description">Counts orders by the client's country and city. Order date is when the order was created.</x-slot>
         <form wire:submit.prevent>
             {{ $this->form }}
         </form>
@@ -22,9 +24,10 @@
                 @forelse ($this->getCountryRows() as $row)
                     <x-filament-tables::row>
                         <x-filament-tables::cell class="px-3 py-2">
-                            <span class="font-mono text-xs text-gray-500">{{ $row['country_code'] }}</span>
-                            &mdash;
-                            <span class="font-medium">{{ $row['country_name'] }}</span>
+                            <div class="flex items-center gap-x-2">
+                                <x-filament::badge color="gray">{{ $row['country_code'] }}</x-filament::badge>
+                                <span class="font-medium">{{ $row['country_name'] }}</span>
+                            </div>
                         </x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['order_count'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['distinct_designers'] }}</x-filament-tables::cell>
@@ -33,8 +36,11 @@
                     </x-filament-tables::row>
                 @empty
                     <x-filament-tables::row>
-                        <x-filament-tables::cell colspan="5" class="px-6 py-8 text-center text-gray-500">
-                            No orders in the selected range.
+                        <x-filament-tables::cell colspan="5">
+                            <x-filament-tables::empty-state
+                                icon="heroicon-o-globe-europe-africa"
+                                heading="No orders in the selected range"
+                            />
                         </x-filament-tables::cell>
                     </x-filament-tables::row>
                 @endforelse
@@ -59,15 +65,22 @@
                 @forelse ($this->getCityRows() as $row)
                     <x-filament-tables::row>
                         <x-filament-tables::cell class="px-3 py-2 font-medium">{{ $row['city'] }}</x-filament-tables::cell>
-                        <x-filament-tables::cell class="px-3 py-2 text-end font-mono text-xs">{{ $row['country_code'] }}</x-filament-tables::cell>
+                        <x-filament-tables::cell class="px-3 py-2">
+                            <div class="flex justify-end">
+                                <x-filament::badge color="gray">{{ $row['country_code'] }}</x-filament::badge>
+                            </div>
+                        </x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['order_count'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end">{{ $row['distinct_designers'] }}</x-filament-tables::cell>
                         <x-filament-tables::cell class="px-3 py-2 text-end font-medium">{{ $row['pct_of_total'] }}</x-filament-tables::cell>
                     </x-filament-tables::row>
                 @empty
                     <x-filament-tables::row>
-                        <x-filament-tables::cell colspan="5" class="px-6 py-8 text-center text-gray-500">
-                            No cities with orders in the selected range.
+                        <x-filament-tables::cell colspan="5">
+                            <x-filament-tables::empty-state
+                                icon="heroicon-o-map-pin"
+                                heading="No cities with orders in the selected range"
+                            />
                         </x-filament-tables::cell>
                     </x-filament-tables::row>
                 @endforelse

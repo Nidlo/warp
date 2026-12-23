@@ -11,7 +11,6 @@ type ReviewType {
     designerRespondedAt: DateTime @rename(attribute: "designer_responded_at")
     createdAt: DateTime! @rename(attribute: "created_at")
     reviewer: User! @belongsTo(relation: "reviewer")
-    order: OrderType! @belongsTo
 }
 
 "Rating breakdown for a designer: count per star level."

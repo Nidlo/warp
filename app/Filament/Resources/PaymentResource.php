@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAY-01..06 - Read-only payments view + manual refund action +
+ * Read-only payments view + manual refund action +
  * provider-dashboard deep-link + replay investigator. Surfaces the full
  * `metadata` JSON (including `applied_event_ids`) so admins can see exactly
  * which webhook events touched a payment when reconciling against gateway logs.
@@ -62,22 +62,14 @@ class PaymentResource extends Resource
                     ->searchable(['users.first_name', 'users.last_name', 'users.email']),
                 TextColumn::make('provider')
                     ->badge()
-                    ->color(fn (PaymentProvider $state): string => match ($state) {
-                        PaymentProvider::Moolre => 'warning',
-                        PaymentProvider::Paystack => 'info',
-                    }),
+                    ->color('gray'),
                 TextColumn::make('amount')
                     ->label('Amount')
                     ->formatStateUsing(fn (int $state): string => self::formatGhs($state))
                     ->sortable(),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (PaymentStatus $state): string => match ($state) {
-                        PaymentStatus::Pending => 'warning',
-                        PaymentStatus::Success => 'success',
-                        PaymentStatus::Failed => 'danger',
-                        PaymentStatus::Refunded => 'gray',
-                    }),
+                    ->color(fn (PaymentStatus $state): string => $state->color()),
                 TextColumn::make('paid_at')
                     ->label('Paid')
                     ->since()
@@ -110,6 +102,7 @@ class PaymentResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Payment')
+                    ->icon('heroicon-o-credit-card')
                     ->schema([
                         TextEntry::make('reference')->copyable(),
                         TextEntry::make('amount')
@@ -117,13 +110,8 @@ class PaymentResource extends Resource
                             ->formatStateUsing(fn (int $state): string => self::formatGhs($state)),
                         TextEntry::make('status')
                             ->badge()
-                            ->color(fn (PaymentStatus $state): string => match ($state) {
-                                PaymentStatus::Pending => 'warning',
-                                PaymentStatus::Success => 'success',
-                                PaymentStatus::Failed => 'danger',
-                                PaymentStatus::Refunded => 'gray',
-                            }),
-                        TextEntry::make('provider')->badge(),
+                            ->color(fn (PaymentStatus $state): string => $state->color()),
+                        TextEntry::make('provider')->badge()->color('gray'),
                         TextEntry::make('method')->label('Method'),
                         TextEntry::make('type')->label('Type'),
                         TextEntry::make('provider_reference')
@@ -136,6 +124,7 @@ class PaymentResource extends Resource
                     ])->columns(3),
 
                 Section::make('Order + Payer')
+                    ->icon('heroicon-o-user')
                     ->schema([
                         TextEntry::make('order_id')->label('Order ID')->copyable(),
                         TextEntry::make('payer.full_name')->label('Payer')->placeholder('-'),
@@ -143,13 +132,14 @@ class PaymentResource extends Resource
                     ])->columns(3),
 
                 Section::make('Webhook + idempotency')
+                    ->icon('heroicon-o-code-bracket')
                     ->description('All webhook event ids that have been applied to this payment. >1 means the same event was replayed; the status-machine guards prevent double-credits but admins should investigate.')
                     ->schema([
                         TextEntry::make('metadata_json')
                             ->label('Full metadata')
                             ->columnSpanFull()
                             ->state(fn (Payment $record): string => self::prettyJson($record->metadata))
-                            ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                            ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
             ]);
     }
@@ -165,7 +155,8 @@ class PaymentResource extends Resource
 
     /**
      * Pretty-print metadata for the infolist.
-     * Defined as a static helper so RefundResource can reuse it (Q-11).
+     * Defined as a static helper so RefundResource and the other Money
+     * resources reuse one formatter.
      */
     public static function prettyJson(?array $value): string
     {

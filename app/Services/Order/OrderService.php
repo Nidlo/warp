@@ -14,7 +14,6 @@ use App\Models\Order;
 use App\Models\User;
 use App\Services\Blueprint\BlueprintDraftService;
 use App\Services\Media\ImageKitService;
-use App\Services\Payment\PaymentService;
 use GraphQL\Error\Error;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -30,6 +29,34 @@ class OrderService
         OrderStatus::Ready,
         OrderStatus::Delivered,
         OrderStatus::Cancelled,
+    ];
+
+    /**
+     * Production steps the designer sets through updateOrderStatus. Every
+     * other status has its own flow with its own rules: respondToOrder
+     * (confirm / decline, with a price), cancelOrder (refunds), pause /
+     * resume (renegotiation draft) and confirmDelivery (client only).
+     *
+     * @var OrderStatus[]
+     */
+    private const DESIGNER_PROGRESS_STATUSES = [
+        OrderStatus::FabricReady,
+        OrderStatus::Cutting,
+        OrderStatus::Sewing,
+        OrderStatus::Finishing,
+        OrderStatus::Ready,
+    ];
+
+    /**
+     * The last status at which the client may still cancel: no cutting has
+     * started, so everything paid is returned.
+     *
+     * @var OrderStatus[]
+     */
+    private const CLIENT_CANCELLABLE_STATUSES = [
+        OrderStatus::Pending,
+        OrderStatus::Confirmed,
+        OrderStatus::FabricReady,
     ];
 
     /**
@@ -51,8 +78,8 @@ class OrderService
     public function __construct(
         private readonly ImageKitService $imageKit,
         private readonly OrderNotificationService $notifications,
-        private readonly PaymentService $paymentService,
         private readonly BlueprintDraftService $draftService,
+        private readonly OrderRefundClawbackService $refundClawback,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -333,6 +360,12 @@ class OrderService
     ): Order {
         $this->assertDesigner($order, $designer);
 
+        if (! in_array($newStatus, self::DESIGNER_PROGRESS_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'status' => ['Use the order actions to confirm, decline, pause, cancel or deliver an order.'],
+            ]);
+        }
+
         $photos = null;
         if ($photoFiles) {
             $photos = array_map(
@@ -345,7 +378,10 @@ class OrderService
     }
 
     /**
-     * Cancel an order. Client can cancel before confirmed; designer can cancel anytime before delivered.
+     * Cancel an order and refund everything paid. The client may cancel
+     * until fabric is ready; after cutting starts only the designer can
+     * cancel (an admin can cancel any order from the admin panel and choose
+     * the refund amount there).
      *
      * @throws ValidationException
      */
@@ -354,30 +390,24 @@ class OrderService
         $this->assertParticipant($order, $actor);
 
         $isClient = $order->client_id !== null && $order->client_id === $actor->id;
-        $isDesigner = $order->designer_id === $actor->id;
 
-        if ($isClient && ! in_array($order->status, [OrderStatus::Pending, OrderStatus::Confirmed], true)) {
-            throw ValidationException::withMessages([
-                'order' => ['Clients can only cancel orders that are pending or confirmed.'],
-            ]);
-        }
+        $order = DB::transaction(function () use ($order, $actor, $reason, $isClient) {
+            /** @var Order $locked */
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
 
-        if ($isDesigner && in_array($order->status, [OrderStatus::Delivered, OrderStatus::Cancelled, OrderStatus::Declined], true)) {
-            throw ValidationException::withMessages([
-                'order' => ['Cannot cancel an order that is already delivered, cancelled, or declined.'],
-            ]);
-        }
+            if ($isClient && ! in_array($locked->status, self::CLIENT_CANCELLABLE_STATUSES, true)) {
+                throw ValidationException::withMessages([
+                    'order' => ['Cutting has started, so this order can no longer be cancelled from your side. Message your designer to agree a way forward.'],
+                ]);
+            }
 
-        $previousStatus = $order->status;
-
-        $order = DB::transaction(function () use ($order, $actor, $reason) {
-            $order->update([
+            $locked->update([
                 'cancelled_at' => now(),
                 'cancelled_by' => $actor->id,
                 'cancel_reason' => $reason,
             ]);
 
-            return $this->transition($order, OrderStatus::Cancelled, $actor, $reason);
+            return $this->transition($locked, OrderStatus::Cancelled, $actor, $reason);
         });
 
         // Release reference images from ImageKit. The order is now
@@ -392,24 +422,13 @@ class OrderService
             }
         }
 
-        // Auto-refund deposit if cancelled before cutting stage
-        if (in_array($previousStatus, [OrderStatus::Confirmed, OrderStatus::FabricReady], true)) {
-            $depositPayment = $order->payments()
-                ->where('type', PaymentType::Deposit)
-                ->where('status', PaymentStatus::Success)
-                ->first();
-
-            if ($depositPayment) {
-                try {
-                    $this->paymentService->initiateRefund($depositPayment);
-                } catch (\Throwable $e) {
-                    Log::error('Auto-refund failed on order cancellation', [
-                        'order_id' => $order->id,
-                        'payment_id' => $depositPayment->id,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
+        try {
+            $this->refundClawback->execute($order, 'Order cancelled'.($reason !== null ? ': '.$reason : '.'));
+        } catch (\Throwable $e) {
+            Log::error('Refund failed on order cancellation', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
         }
 
         return $order;

@@ -6,13 +6,13 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\CityResource\Pages;
 use App\Models\City;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables\Actions\BulkAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -21,7 +21,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * AD-NIDLO-CITY-01 - City catalog scoped by country_code. CRUD + inline
+ * City catalog scoped by country_code. CRUD + inline
  * is_default toggle. Bulk-edit is_default is the only allowed bulk action.
  */
 class CityResource extends Resource
@@ -41,18 +41,22 @@ class CityResource extends Resource
     public static function form(Form $form): Form
     {
         return $form->schema([
-            TextInput::make('name')->required()->maxLength(120),
-            Select::make('country_code')
-                ->label('Country')
-                ->options(fn (): array => City::query()
-                    ->whereNotNull('country_code')
-                    ->distinct()
-                    ->pluck('country_code', 'country_code')
-                    ->toArray())
-                ->required()
-                ->searchable(),
-            Toggle::make('is_default'),
-            Toggle::make('is_pending')->helperText('Set to true if a user added this from onboarding and admin needs to approve.'),
+            Section::make('City')
+                ->icon('heroicon-o-building-office-2')
+                ->schema([
+                    TextInput::make('name')->required()->maxLength(120),
+                    Select::make('country_code')
+                        ->label('Country')
+                        ->options(fn (): array => City::query()
+                            ->whereNotNull('country_code')
+                            ->distinct()
+                            ->pluck('country_code', 'country_code')
+                            ->toArray())
+                        ->required()
+                        ->searchable(),
+                    Toggle::make('is_default'),
+                    Toggle::make('is_pending')->helperText('Set to true if a user added this from onboarding and admin needs to approve.'),
+                ]),
         ]);
     }
 
@@ -65,9 +69,15 @@ class CityResource extends Resource
                 TextColumn::make('country_code')
                     ->label('Country')
                     ->badge()
+                    ->color('gray')
                     ->sortable(),
                 ToggleColumn::make('is_default'),
-                IconColumn::make('is_pending')->boolean()->label('Pending'),
+                TextColumn::make('is_pending')
+                    ->label('Pending')
+                    ->state(fn (City $record): ?string => $record->is_pending ? 'Pending' : null)
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder('-'),
                 TextColumn::make('created_at')->since()->sortable()->toggleable(),
             ])
             ->filters([

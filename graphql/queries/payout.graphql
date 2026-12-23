@@ -1,9 +1,4 @@
 extend type Query {
-    "Get payouts for a specific order"
-    orderPayouts(orderId: ID!): [PayoutType!]!
-        @guard
-        @field(resolver: "App\\GraphQL\\Queries\\OrderPayouts")
-
     "Get all payouts for the authenticated designer"
     myPayouts(
         "Filter by status: pending, processing, success, failed"

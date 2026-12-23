@@ -10,14 +10,14 @@ use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Pages\Page;
+use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * AD-NIDLO-RPT-07 / QA-AD-RPT-006 - Fitscan usage report. Per-day
- * measurement counts + latency + error breakdown over the trailing
- * window. Anthropic spend is intentionally NOT pulled (the QA row says
- * "link out to console") - the footer carries a link to Anthropic's
- * billing page; we don't reimplement their dashboard.
+ * Fitscan usage report. Per-day measurement counts + latency + error
+ * breakdown over the trailing window. Anthropic spend is intentionally
+ * NOT pulled - the footer carries a link to Anthropic's billing page so
+ * there is one source of truth; we don't reimplement their dashboard.
  */
 class FitscanUsagePage extends Page implements HasForms
 {
@@ -75,5 +75,27 @@ class FitscanUsagePage extends Page implements HasForms
         $days = (int) ($this->data['days'] ?? 30);
 
         return app(FitscanService::class)->usage($days);
+    }
+
+    /**
+     * Summary cards for a reachable usage payload; the error rate turns
+     * danger at 5% so a failing pipeline stands out.
+     *
+     * @param  array<string, mixed>  $usage
+     * @return list<Stat>
+     */
+    public function getSummaryStats(array $usage): array
+    {
+        $errorRate = (float) $usage['error_rate'];
+        $latency = fn (mixed $ms): string => $ms === null ? '-' : number_format((int) $ms).' ms';
+
+        return [
+            Stat::make('Total runs', number_format((int) $usage['total_measurements'])),
+            Stat::make('Successful', number_format((int) $usage['successful_measurements'])),
+            Stat::make('Error rate', number_format($errorRate * 100, 1).'%')
+                ->color($errorRate >= 0.05 ? 'danger' : 'success'),
+            Stat::make('Avg latency', $latency($usage['avg_latency_ms'])),
+            Stat::make('p95 latency', $latency($usage['p95_latency_ms'])),
+        ];
     }
 }

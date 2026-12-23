@@ -21,7 +21,7 @@ uses(RefreshDatabase::class);
  * forceWithdraw branch (designer balance < net_amount) is already
  * covered in PayoutServiceTest; this file fills the rest: empty input,
  * dry run, happy path, threshold filter, payment-null skip, and the
- * gateway-refund-failed re-deposit path.
+ * failed or unconfirmed refund paths that must leave the wallet alone.
  */
 function makeUnclaimedScenario(int $netAmount = 22_500, int $createdHoursAgo = 48): array
 {
@@ -111,9 +111,10 @@ it('refunds happy path: withdraws from wallet, refunds payment, marks payout fai
         ->and($designer->fresh()->balanceInt)->toBe(0);
 });
 
-it('re-deposits to designer wallet when the gateway refund fails', function () {
+it('leaves the designer wallet untouched when the gateway refund fails', function () {
     ['designer' => $designer] = makeUnclaimedScenario();
     $designer->deposit(22_500);
+    $transactionsBefore = $designer->transactions()->count();
 
     $paymentServiceMock = Mockery::mock(PaymentService::class);
     $paymentServiceMock->shouldReceive('initiateRefund')
@@ -126,6 +127,23 @@ it('re-deposits to designer wallet when the gateway refund fails', function () {
     expect($exitCode)->toBe(1)
         ->and(Artisan::output())->toContain('Failed: 1');
 
-    // Wallet was withdrawn then re-deposited so designer is whole again.
-    expect($designer->fresh()->balanceInt)->toBe(22_500);
+    // No withdraw-then-redeposit churn: the ledger only moves after a
+    // confirmed refund.
+    expect($designer->fresh()->balanceInt)->toBe(22_500)
+        ->and($designer->transactions()->count())->toBe($transactionsBefore);
+});
+
+it('skips a payout whose refund is still awaiting confirmation', function () {
+    ['designer' => $designer, 'payment' => $payment, 'payout' => $payout] = makeUnclaimedScenario();
+    $designer->deposit(22_500);
+    $payment->update(['metadata' => ['refund_attempt' => ['status' => 'processing', 'reference' => 'REFUND-x', 'amount' => 25_000]]]);
+
+    $paymentServiceMock = Mockery::mock(PaymentService::class);
+    $paymentServiceMock->shouldNotReceive('initiateRefund');
+    app()->instance(PaymentService::class, $paymentServiceMock);
+
+    Artisan::call('payouts:refund-unclaimed', ['--hours' => 24]);
+
+    expect($payout->fresh()->status)->toBe(PayoutStatus::WalletPending)
+        ->and($designer->fresh()->balanceInt)->toBe(22_500);
 });

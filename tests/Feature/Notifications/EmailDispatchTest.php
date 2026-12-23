@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Enums\NotificationCategory;
 use App\Enums\NotificationType;
 use App\Models\AuditLog;
+use App\Models\NotificationConsent;
 use App\Models\User;
 use App\Services\Notification\NotificationEmailComposer;
 use App\Services\Notification\NotificationService;
@@ -38,11 +40,12 @@ it('dispatches email via the mailer when wantsChannel(email) is true', function 
         'email' => 'bobble@example.com',
         'last_active_at' => now(),
         'notification_preferences' => [
-            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => false, 'sms' => false],
+            NotificationCategory::Payments->value => ['email' => true, 'push' => false, 'sms' => false],
         ],
     ]);
 
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')->once()->withArgs(function (string $to, string $subject, string $html, ?string $unsubUrl) {
         expect($to)->toBe('bobble@example.com');
         expect($subject)->toBe('Payment confirmed');
@@ -67,7 +70,7 @@ it('skips email dispatch when wantsChannel(email) is false', function (): void {
         'email' => 'silent@example.com',
         'last_active_at' => now(),
         'notification_preferences' => [
-            NotificationType::OrderStatusChanged->value => ['email' => false, 'push' => false, 'sms' => false],
+            NotificationCategory::Orders->value => ['email' => false, 'push' => false, 'sms' => false],
         ],
     ]);
 
@@ -107,11 +110,12 @@ it('does not blow up in send() if Resend throws (in-app row still created)', fun
         'email' => 'flake@example.com',
         'last_active_at' => now(),
         'notification_preferences' => [
-            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => false, 'sms' => false],
+            NotificationCategory::Payments->value => ['email' => true, 'push' => false, 'sms' => false],
         ],
     ]);
 
     $mailer = Mockery::mock(ResendMailer::class);
+    $mailer->allows('isConfigured')->andReturn(true);
     $mailer->shouldReceive('send')->once()->andThrow(new RuntimeException('resend down'));
     app()->instance(ResendMailer::class, $mailer);
 
@@ -126,63 +130,63 @@ it('does not blow up in send() if Resend throws (in-app row still created)', fun
     expect($user->notifications()->count())->toBe(1);
 });
 
-// ── NotificationType::defaultChannels rebalance ────────────────────
+// ── Category defaults ──────────────────────────────────────────────
 
-it('puts email + sms on the highest-stakes monetary types by default', function (): void {
-    expect(NotificationType::PaymentReceived->defaultChannels())
+it('puts email + sms on payments by default', function (): void {
+    expect(NotificationType::PaymentReceived->category()->defaultChannels())
         ->toContain('email')->toContain('sms')->toContain('push');
-    expect(NotificationType::PayoutProcessed->defaultChannels())
-        ->toContain('email')->toContain('sms')->toContain('push');
+    expect(NotificationType::PayoutProcessed->category())->toBe(NotificationCategory::Payments);
 });
 
-it('puts email + push on operational types by default (no sms spam)', function (): void {
+it('puts email + push on order updates by default (no sms spam)', function (): void {
     foreach ([
         NotificationType::OrderCreated,
         NotificationType::OrderStatusChanged,
         NotificationType::VerificationApproved,
         NotificationType::DisputeResolved,
     ] as $type) {
-        expect($type->defaultChannels())
+        expect($type->category()->defaultChannels())
             ->toContain('email')->toContain('push')->not->toContain('sms');
     }
 });
 
-it('keeps MessageReceived on push only (too chatty for email/sms)', function (): void {
-    expect(NotificationType::MessageReceived->defaultChannels())->toBe(['push']);
+it('keeps messages on in-app and push only (too chatty for email/sms)', function (): void {
+    expect(NotificationType::MessageReceived->category()->defaultChannels())->toBe(['in_app', 'push']);
 });
 
 // ── Unsubscribe route ──────────────────────────────────────────────
 
-it('flips every type email-pref to false when the signed unsubscribe URL is hit', function (): void {
+it('turns email off for every category when the signed unsubscribe URL is hit', function (): void {
     $user = User::factory()->create([
         'email' => 'unsubme@example.com',
         'notification_preferences' => [
-            NotificationType::OrderCreated->value => ['email' => true, 'push' => true],
-            NotificationType::PaymentConfirmed->value => ['email' => true, 'push' => true],
+            NotificationCategory::Orders->value => ['email' => true, 'push' => true],
+            NotificationCategory::Payments->value => ['email' => true, 'push' => true],
         ],
     ]);
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
 
-    $this->get($url)->assertSuccessful();
+    $this->post($url)->assertSuccessful();
 
     $fresh = $user->fresh();
-    foreach (NotificationType::cases() as $type) {
-        expect($fresh->notification_preferences[$type->value]['email'])->toBeFalse();
+    foreach (NotificationCategory::cases() as $category) {
+        expect($fresh->notification_preferences[$category->value]['email'])->toBeFalse();
     }
+    expect($fresh->notification_preferences[NotificationCategory::Orders->value]['push'])->toBeTrue();
 });
 
 it('audit-logs notification.unsubscribed_via_email with the count of channels turned off', function (): void {
     $user = User::factory()->create([
         'email' => 'audit@example.com',
         'notification_preferences' => [
-            NotificationType::OrderCreated->value => ['email' => true],
-            NotificationType::PaymentConfirmed->value => ['email' => true],
+            NotificationCategory::Orders->value => ['email' => true],
+            NotificationCategory::Payments->value => ['email' => true],
         ],
     ]);
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
-    $this->get($url);
+    $this->post($url);
 
     $log = AuditLog::query()->where('action', 'notification.unsubscribed_via_email')->first();
     expect($log)->not->toBeNull();
@@ -199,20 +203,42 @@ it('rejects an unsubscribe URL with a tampered signature with 403', function ():
     $tampered = preg_replace('/(\?|&)signature=[^&]+/', '', $url);
 
     $this->get($tampered)->assertForbidden();
+    $this->post($tampered)->assertForbidden();
 });
 
 it('also accepts POST for RFC 8058 List-Unsubscribe-Post=One-Click', function (): void {
     $user = User::factory()->create([
         'email' => 'oneclick@example.com',
         'notification_preferences' => [
-            NotificationType::OrderCreated->value => ['email' => true],
+            NotificationCategory::Orders->value => ['email' => true],
         ],
     ]);
 
     $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
-    $this->post($url)->assertSuccessful();
+    $this->call('POST', $url, ['List-Unsubscribe' => 'One-Click'])->assertSuccessful();
 
-    expect($user->fresh()->notification_preferences[NotificationType::OrderCreated->value]['email'])->toBeFalse();
+    expect($user->fresh()->notification_preferences[NotificationCategory::Orders->value]['email'])->toBeFalse();
+});
+
+it('only asks for confirmation when the link is opened', function (): void {
+    $user = User::factory()->create([
+        'email' => 'scanner@example.com',
+        'notification_preferences' => [
+            NotificationCategory::Orders->value => ['email' => true],
+        ],
+    ]);
+
+    $url = URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]);
+
+    $this->get($url)
+        ->assertSuccessful()
+        ->assertSee('Stop Nidlo emails?')
+        ->assertSee('method="POST"', false)
+        ->assertSee('action="'.e($url).'"', false);
+
+    expect($user->fresh()->notification_preferences[NotificationCategory::Orders->value]['email'])->toBeTrue()
+        ->and(NotificationConsent::query()->count())->toBe(0)
+        ->and(AuditLog::query()->where('action', 'notification.unsubscribed_via_email')->exists())->toBeFalse();
 });
 
 // ── NotificationEmailComposer ──────────────────────────────────────

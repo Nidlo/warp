@@ -87,3 +87,11 @@ it('exposes no bulk actions on ReviewResource', function (): void {
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
 });
+
+it('shows hidden reviews with a hidden badge', function (): void {
+    $this->review->update(['hidden_at' => now()]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListReviews::class)
+        ->assertTableColumnStateSet('visibility', 'Hidden', $this->review);
+});

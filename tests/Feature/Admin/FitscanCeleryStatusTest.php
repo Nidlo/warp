@@ -118,3 +118,19 @@ it('returns reachable=false on a network exception (timeout, DNS, etc.)', functi
     // exact phrasing the runtime happens to use this version of Guzzle.
     expect($status['error'])->toMatch('/connect timeout|connection refused|could not resolve|cURL error|unreachable/i');
 });
+
+it('builds summary stats that flag zero workers and show a dash for an unknown queue depth', function (): void {
+    $page = new FitscanCeleryStatusPage;
+    $base = ['active_tasks' => 3, 'scheduled_tasks' => 1, 'queue_depth' => null];
+
+    $down = $page->getSummaryStats($base + ['workers_count' => 0]);
+    $up = $page->getSummaryStats(['workers_count' => 2, 'active_tasks' => 3, 'scheduled_tasks' => 1, 'queue_depth' => 7]);
+
+    expect($down)->toHaveCount(4)
+        ->and($down[0]->getLabel())->toBe('Workers')
+        ->and($down[0]->getColor())->toBe('danger')
+        ->and($down[3]->getValue())->toBe('-')
+        ->and($up[0]->getColor())->toBe('success')
+        ->and($up[0]->getValue())->toBe('2')
+        ->and($up[3]->getValue())->toBe('7');
+});

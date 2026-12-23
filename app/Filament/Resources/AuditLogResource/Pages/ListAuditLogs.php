@@ -33,7 +33,7 @@ class ListAuditLogs extends ListRecords
     }
 
     /**
-     * QA-AD-AUDIT-007 - Manual date-range audit-log export. Streamed so a
+     * Manual date-range audit-log export. Streamed so a
      * 90-day range over a busy quarter doesn't blow PHP memory. Format
      * choice (CSV / JSONL) lets the operator drop the file straight into
      * either spreadsheets or the same JSONL shape we'll use for the daily

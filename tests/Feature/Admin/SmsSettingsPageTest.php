@@ -127,3 +127,13 @@ it('refreshes the SmsService singleton after a change so live callers pick the n
     $primary = $ref->getProperty('primary');
     expect($primary->getValue($after))->toBeInstanceOf(HubtelSmsGateway::class);
 });
+
+it('renders the routing intro as the subheading with a single save button and no stale credentials box', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(SmsSettingsPage::class)
+        ->assertSee("Pick which provider sends Nidlo's OTPs")
+        ->assertSee('Routing')
+        ->assertSee('Save gateways')
+        ->assertDontSee("Each provider's keys still live in", false);
+});

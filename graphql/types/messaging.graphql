@@ -1,0 +1,24 @@
+"A chat app Nidlo can send messages to."
+enum MessagingApp {
+    TELEGRAM @enum(value: "telegram")
+    WHATSAPP @enum(value: "whatsapp")
+    MESSENGER @enum(value: "messenger")
+    INSTAGRAM @enum(value: "instagram")
+}
+
+"A chat app connected to the signed-in user's account."
+type MessagingChannel {
+    id: ID!
+    app: MessagingApp! @field(resolver: "App\\GraphQL\\Types\\MessagingChannelField@app")
+    "Masked handle or number, safe to show back to the user."
+    displayHandle: String! @method(name: "displayHandle")
+    verifiedAt: DateTime @rename(attribute: "verified_at")
+    "The chat app used by default for order and payment updates."
+    isPrimary: Boolean! @rename(attribute: "is_primary")
+}
+
+"A one-time link that connects a chat app to the signed-in user."
+type LinkStart {
+    url: String!
+    expiresAt: DateTime!
+}

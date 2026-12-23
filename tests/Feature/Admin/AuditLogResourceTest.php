@@ -182,3 +182,12 @@ it('denies create/update/delete on audit logs even for super-admin', function ()
     expect($policy->delete($this->admin, $this->log))->toBeFalse();
     expect($policy->forceDelete($this->admin, $this->log))->toBeFalse();
 });
+
+it('shows audit metadata as monospace JSON that keeps its line breaks', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewAuditLog::class, ['record' => $this->log->getKey()])
+        ->assertSee('Metadata (JSON)')
+        ->assertSee('tos_violation')
+        ->assertSeeHtml('white-space: pre-wrap');
+});

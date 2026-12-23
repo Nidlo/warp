@@ -17,11 +17,19 @@ final readonly class VerifyOtp
     ) {}
 
     /**
+     * Legacy phone sign-in for an existing account with no verified email.
+     * The session starts, and `requiresEmail` tells the PWA to ask for an
+     * email before anything else.
+     *
      * @param  array{phone: string, code: string, invitationToken?: ?string}  $args
-     * @return array{token: ?string, user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: ?array{deletedAt: \Illuminate\Support\Carbon, expiresAt: \Illuminate\Support\Carbon, daysRemaining: int}}
+     * @return array{user: \App\Models\User, isNew: bool, claimedOrdersCount: int, claimedMeasurementsCount: int, pendingRestore: ?array{deletedAt: \Illuminate\Support\Carbon, expiresAt: \Illuminate\Support\Carbon, daysRemaining: int}}
      */
     public function __invoke(mixed $root, array $args): array
     {
+        if (! config('auth.otp.legacy_phone_login')) {
+            throw new Error(RequestOtp::PHONE_LOGIN_ENDED);
+        }
+
         $phone = trim($args['phone']);
         $code = trim($args['code']);
 
@@ -33,6 +41,10 @@ final readonly class VerifyOtp
 
         if (! $result['success']) {
             throw new Error($result['message']);
+        }
+
+        if ($this->authService->legacyPhoneAccount($phone) === null) {
+            throw new Error(RequestOtp::USE_EMAIL_INSTEAD);
         }
 
         $invitationToken = isset($args['invitationToken']) ? trim((string) $args['invitationToken']) : null;
@@ -53,7 +65,6 @@ final readonly class VerifyOtp
             $daysRemaining = max(0, (int) floor(now()->diffInDays($expiresAt, false)));
 
             return [
-                'token' => null,
                 'user' => $user,
                 'isNew' => false,
                 'claimedOrdersCount' => 0,
@@ -66,15 +77,15 @@ final readonly class VerifyOtp
             ];
         }
 
-        $token = $this->authService->loginSession($user);
+        $this->authService->loginSession($user);
 
         return [
-            'token' => $token,
             'user' => $user,
             'isNew' => $authResult['is_new'],
             'claimedOrdersCount' => $authResult['claimed']['orders'],
             'claimedMeasurementsCount' => $authResult['claimed']['measurements'],
             'pendingRestore' => null,
+            'requiresEmail' => true,
         ];
     }
 }

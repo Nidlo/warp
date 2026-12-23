@@ -20,7 +20,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAYOUT-01..04 - Designer payout queue. Failed payouts can be
+ * Designer payout queue. Failed payouts can be
  * retried inline; wallet-pending payouts (designer hasn't added a wallet)
  * can have a setup-prompt notification fired; bilateral gateway outages can
  * be unblocked with a manual-override action that records the off-platform
@@ -91,19 +91,17 @@ class PayoutResource extends Resource
                     ->placeholder('-'),
                 TextColumn::make('provider')
                     ->badge()
-                    ->color(fn (PaymentProvider $state): string => match ($state) {
-                        PaymentProvider::Moolre => 'warning',
-                        PaymentProvider::Paystack => 'info',
-                    }),
+                    ->color('gray'),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (PayoutStatus $state): string => match ($state) {
-                        PayoutStatus::Pending => 'gray',
-                        PayoutStatus::Processing => 'info',
-                        PayoutStatus::Success => 'success',
-                        PayoutStatus::Failed => 'danger',
-                        PayoutStatus::WalletPending => 'warning',
-                    }),
+                    ->color(fn (PayoutStatus $state): string => $state->color()),
+                TextColumn::make('needs_reconciliation')
+                    ->label('Reconciliation')
+                    ->state(fn (Payout $record): ?string => self::reconciliationState($record))
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder('-')
+                    ->toggleable(),
                 TextColumn::make('created_at')
                     ->label('Created')
                     ->since()
@@ -150,24 +148,26 @@ class PayoutResource extends Resource
         return $infolist
             ->schema([
                 Section::make('Payout')
+                    ->icon('heroicon-o-banknotes')
                     ->schema([
                         TextEntry::make('id')->label('Payout ID')->copyable(),
                         TextEntry::make('reference')->label('Internal reference')->copyable()->placeholder('-'),
                         TextEntry::make('provider_reference')->label('Gateway reference')->copyable()->placeholder('-'),
                         TextEntry::make('status')
                             ->badge()
-                            ->color(fn (PayoutStatus $state): string => match ($state) {
-                                PayoutStatus::Pending => 'gray',
-                                PayoutStatus::Processing => 'info',
-                                PayoutStatus::Success => 'success',
-                                PayoutStatus::Failed => 'danger',
-                                PayoutStatus::WalletPending => 'warning',
-                            }),
-                        TextEntry::make('provider')->badge(),
+                            ->color(fn (PayoutStatus $state): string => $state->color()),
+                        TextEntry::make('needs_reconciliation')
+                            ->label('Reconciliation')
+                            ->state(fn (Payout $record): ?string => self::reconciliationState($record))
+                            ->badge()
+                            ->color('warning')
+                            ->placeholder('-'),
+                        TextEntry::make('provider')->badge()->color('gray'),
                         TextEntry::make('transferred_at')->dateTime()->placeholder('-'),
                     ])->columns(3),
 
                 Section::make('Amounts')
+                    ->icon('heroicon-o-calculator')
                     ->schema([
                         TextEntry::make('gross_amount')
                             ->label('Gross')
@@ -184,6 +184,7 @@ class PayoutResource extends Resource
                     ])->columns(4),
 
                 Section::make('Recipient')
+                    ->icon('heroicon-o-device-phone-mobile')
                     ->schema([
                         TextEntry::make('designer.full_name')->label('Designer')->placeholder('-'),
                         TextEntry::make('recipient_name')->placeholder('-'),
@@ -193,20 +194,33 @@ class PayoutResource extends Resource
                     ])->columns(2),
 
                 Section::make('Linked records')
+                    ->icon('heroicon-o-link')
                     ->schema([
                         TextEntry::make('payment_id')->label('Payment ID')->copyable()->placeholder('-'),
                         TextEntry::make('order_id')->label('Order ID')->copyable()->placeholder('-'),
                     ])->columns(2),
 
                 Section::make('Metadata')
+                    ->icon('heroicon-o-code-bracket')
                     ->schema([
                         TextEntry::make('metadata_json')
                             ->label('Full metadata')
                             ->columnSpanFull()
                             ->state(fn (Payout $record): string => PaymentResource::prettyJson($record->metadata))
-                            ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                            ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
             ]);
+    }
+
+    /**
+     * Label for a payout the gateway failed after it was marked paid, which
+     * ops must reconcile by hand; null when nothing needs checking.
+     */
+    private static function reconciliationState(Payout $record): ?string
+    {
+        return ($record->metadata['needs_reconciliation'] ?? false) === true
+            ? 'Needs reconciliation'
+            : null;
     }
 
     /**

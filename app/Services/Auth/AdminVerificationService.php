@@ -40,6 +40,19 @@ class AdminVerificationService
      * login page skips the second-factor step and the soft banner nags
      * them later.
      */
+    /**
+     * The second factor every admin login must pass. Admins who have not
+     * set one up get a one-time code by email (or SMS without an email),
+     * so a stolen password alone never opens the panel. Null only when
+     * the admin has neither, and then they cannot sign in.
+     */
+    public function requiredMethodFor(User $user): ?AdminVerificationMethod
+    {
+        return $this->defaultMethodFor($user)
+            ?? ($user->email ? AdminVerificationMethod::Email : null)
+            ?? ($user->phone ? AdminVerificationMethod::Sms : null);
+    }
+
     public function defaultMethodFor(User $user): ?AdminVerificationMethod
     {
         $methods = $user->enabledAdminVerificationMethods();
@@ -142,6 +155,7 @@ class AdminVerificationService
             'Your Nidlo admin login code',
             $html,
             null, // Login codes don't carry an unsubscribe header - these are transactional, not marketing.
+            'admin_login_code',
         );
     }
 
@@ -154,6 +168,6 @@ class AdminVerificationService
         }
 
         $body = "Your Nidlo admin code is: {$code}. Expires in 5 minutes. Do not share it.";
-        $this->sms->send($user->phone, $body);
+        $this->sms->send($user->phone, $body, 'admin_login_code', $user->id);
     }
 }

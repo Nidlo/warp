@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Payment\MoolreService;
 use App\Services\Payment\PaymentService;
+use App\Services\Payment\PayoutService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +16,7 @@ class MoolreWebhookController extends Controller
     public function __construct(
         private readonly MoolreService $moolre,
         private readonly PaymentService $paymentService,
+        private readonly PayoutService $payoutService,
     ) {}
 
     public function __invoke(Request $request): JsonResponse
@@ -58,6 +60,20 @@ class MoolreWebhookController extends Controller
         }
 
         try {
+            // Transfers (payouts, refunds) report on the same webhook as
+            // collections; the external reference prefix says which.
+            if (str_starts_with($externalRef, 'PAYOUT-')) {
+                $this->handlePayoutCallback($externalRef, $txStatus, $data);
+
+                return response()->json(['status' => 'ok']);
+            }
+
+            if (str_starts_with($externalRef, 'REFUND-')) {
+                $this->handleRefundCallback($externalRef, $txStatus);
+
+                return response()->json(['status' => 'ok']);
+            }
+
             match ($txStatus) {
                 1 => $this->paymentService->handlePaymentSuccess($externalRef, $data),
                 2 => $this->paymentService->handlePaymentFailed($externalRef, $data),
@@ -77,5 +93,26 @@ class MoolreWebhookController extends Controller
 
         // Always return 200 to prevent retries
         return response()->json(['status' => 'ok']);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function handlePayoutCallback(string $reference, int $txStatus, array $data): void
+    {
+        match ($txStatus) {
+            1 => $this->payoutService->markPayoutSuccess($reference, $data),
+            2 => $this->payoutService->markPayoutFailed($reference, $data),
+            default => Log::info('Moolre webhook: payout still pending', ['reference' => $reference]),
+        };
+    }
+
+    private function handleRefundCallback(string $reference, int $txStatus): void
+    {
+        match ($txStatus) {
+            1 => $this->paymentService->settleRefundTransfer($reference, sent: true),
+            2 => $this->paymentService->settleRefundTransfer($reference, sent: false),
+            default => Log::info('Moolre webhook: refund still pending', ['reference' => $reference]),
+        };
     }
 }

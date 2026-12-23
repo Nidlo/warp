@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\MomoNetwork;
+use App\Enums\OrderStatus;
 use App\Enums\PaymentLinkStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentProvider;
@@ -17,6 +19,7 @@ use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class PaymentService
@@ -43,10 +46,11 @@ class PaymentService
         ?string $sessionId = null,
         ?string $idempotencyKey = null,
         ?string $scheduleItemId = null,
+        ?string $redirectUrl = null,
     ): Payment {
         // If resuming OTP verification, find existing payment and verify OTP
         if ($otp !== null && $sessionId !== null) {
-            return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId);
+            return $this->resumeOtpPayment($order, $payer, $method, $callbackUrl, $phone, $otp, $sessionId, $redirectUrl);
         }
 
         // Idempotency: if the client retries the exact same tap, return the existing pending payment
@@ -126,6 +130,7 @@ class PaymentService
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
+            redirectUrl: $redirectUrl,
             email: $email,
             phone: $phone,
             description: "Nidlo {$type->value} for order",
@@ -135,9 +140,6 @@ class PaymentService
                 'payer_id' => $payer->id,
             ],
         );
-
-        // Use gateway manager (Moolre primary, Paystack fallback)
-        $response = $this->gatewayManager->initializePayment($initiationData);
 
         // Create payment record inside a SAVEPOINT so a partial-
         // unique-index violation rolls back ONLY the INSERT - not
@@ -163,7 +165,7 @@ class PaymentService
                 'status' => PaymentStatus::Pending,
                 'reference' => $reference,
                 'idempotency_key' => $idempotencyKey,
-                'provider' => $response->provider,
+                'provider' => $this->gatewayManager->primaryProvider(),
             ]));
         } catch (QueryException $e) {
             if ($e->getCode() === '23505') {
@@ -184,8 +186,14 @@ class PaymentService
             throw $e;
         }
 
+        // The row exists before the gateway is called, so a webhook for this
+        // reference always finds it and a duplicate initiate is stopped by
+        // the unique index before any checkout is created.
+        $response = $this->gatewayManager->initializePayment($initiationData);
+
         if (! $response->success) {
             $payment->update([
+                'provider' => $response->provider,
                 'status' => PaymentStatus::Failed,
                 'metadata' => ['error' => $response->message],
             ]);
@@ -198,6 +206,7 @@ class PaymentService
         // Handle Moolre OTP requirement (first-time payer)
         if ($response->requiresOtp) {
             $payment->update([
+                'provider' => $response->provider,
                 'session_id' => $response->sessionId,
                 'metadata' => [
                     'requires_otp' => true,
@@ -210,6 +219,7 @@ class PaymentService
 
         // Store provider response data
         $payment->update([
+            'provider' => $response->provider,
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
             'metadata' => [
@@ -261,6 +271,7 @@ class PaymentService
                 'token' => ['This link is no longer attached to an order.'],
             ]);
         }
+        $this->assertOrderAcceptsPayments($order);
 
         // Sweep any stale pending attempt on this same link before we
         // try to insert a fresh one. Mirrors the (order, type) sweep
@@ -319,8 +330,6 @@ class PaymentService
             redirectUrl: $redirectUrl,
         );
 
-        $response = $this->gatewayManager->initializePayment($initiationData);
-
         try {
             $payment = DB::transaction(fn () => Payment::create([
                 'order_id' => $order->id,
@@ -335,7 +344,7 @@ class PaymentService
                 'status' => PaymentStatus::Pending,
                 'reference' => $reference,
                 'idempotency_key' => $idempotencyKey,
-                'provider' => $response->provider,
+                'provider' => $this->gatewayManager->primaryProvider(),
             ]));
         } catch (QueryException $e) {
             if ($e->getCode() === '23505') {
@@ -352,8 +361,14 @@ class PaymentService
             throw $e;
         }
 
+        // The row exists before the gateway is called, so a webhook for this
+        // reference always finds it and a duplicate initiate is stopped by
+        // the unique index before any checkout is created.
+        $response = $this->gatewayManager->initializePayment($initiationData);
+
         if (! $response->success) {
             $payment->update([
+                'provider' => $response->provider,
                 'status' => PaymentStatus::Failed,
                 'metadata' => ['error' => $response->message],
             ]);
@@ -368,6 +383,7 @@ class PaymentService
         // and the webhook closes the Payment row out from
         // markPaymentSuccess when the customer approves.
         $payment->update([
+            'provider' => $response->provider,
             'provider_reference' => $response->providerReference,
             'provider_status' => $response->providerStatus,
             'metadata' => [
@@ -391,6 +407,7 @@ class PaymentService
         ?string $phone,
         string $otp,
         string $sessionId,
+        ?string $redirectUrl = null,
     ): Payment {
         $payment = Payment::where('order_id', $order->id)
             ->where('payer_id', $payer->id)
@@ -426,10 +443,13 @@ class PaymentService
 
         $initiationData = new PaymentInitiationData(
             reference: $payment->reference,
-            amountInPesewas: $payment->amount,
+            // The surcharge is part of what the payer owes; charging only the
+            // base amount here silently waived it on OTP-verified payments.
+            amountInPesewas: $payment->total_charged_pesewas ?: $payment->amount,
             currency: 'GHS',
             method: $method,
             callbackUrl: $callbackUrl,
+            redirectUrl: $redirectUrl,
             email: $email,
             phone: $phone,
             otp: $otp,
@@ -495,6 +515,10 @@ class PaymentService
             $payment->update(['provider_status' => $response->providerStatus]);
 
             if ($response->providerStatus === 'success') {
+                if (! $this->reportedAmountMatches($payment, $response->data)) {
+                    return $payment->refresh();
+                }
+
                 return $this->markPaymentSuccess($payment, $response->data);
             }
 
@@ -552,7 +576,66 @@ class PaymentService
             return $payment;
         }
 
+        if (! $this->reportedAmountMatches($payment, $data)) {
+            return $payment->refresh();
+        }
+
         return $this->markPaymentSuccess($payment, $data);
+    }
+
+    /**
+     * A success report only completes the payment when the amount and
+     * currency the gateway says it collected are what we asked for: a
+     * tampered checkout or a provider-side change must not mark a smaller
+     * charge as the full deposit. Fields the gateway omits are not checked.
+     * A mismatch leaves the payment pending and flags it for ops.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function reportedAmountMatches(Payment $payment, array $data): bool
+    {
+        $expected = (int) ($payment->total_charged_pesewas ?: $payment->amount);
+
+        $reported = null;
+        if (isset($data['amount']) && is_numeric($data['amount'])) {
+            // Paystack reports pesewas; Moolre reports cedis with decimals.
+            $reported = $payment->provider === PaymentProvider::Moolre
+                ? (int) round(((float) $data['amount']) * 100)
+                : (int) $data['amount'];
+        }
+
+        $currency = isset($data['currency']) && is_string($data['currency'])
+            ? strtoupper($data['currency'])
+            : null;
+
+        $amountOk = $reported === null || $reported === $expected;
+        $currencyOk = $currency === null || $currency === strtoupper((string) $payment->currency);
+
+        if ($amountOk && $currencyOk) {
+            return true;
+        }
+
+        Log::error('Payment success rejected: amount or currency mismatch', [
+            'payment_id' => $payment->id,
+            'expected_pesewas' => $expected,
+            'reported_pesewas' => $reported,
+            'expected_currency' => $payment->currency,
+            'reported_currency' => $currency,
+        ]);
+
+        $payment->update([
+            'metadata' => array_merge($payment->metadata ?? [], [
+                'needs_review' => true,
+                'amount_mismatch' => [
+                    'expected_pesewas' => $expected,
+                    'reported_pesewas' => $reported,
+                    'reported_currency' => $currency,
+                    'at' => now()->toIso8601String(),
+                ],
+            ]),
+        ]);
+
+        return false;
     }
 
     /**
@@ -592,10 +675,15 @@ class PaymentService
     }
 
     /**
-     * Initiate a refund for a successful payment.
-     * Uses the gateway that processed the original payment.
+     * Refund a successful payment through the gateway that took it. A null
+     * amount refunds everything the payer was charged; a partial amount is
+     * capped at that. Moolre has no refund API, so the money is sent back
+     * to the payer's MoMo number with a transfer.
+     *
+     * The payment becomes Refunded only when the gateway confirms. An
+     * unknown outcome is held as a processing attempt and never resent.
      */
-    public function initiateRefund(Payment $payment): Payment
+    public function initiateRefund(Payment $payment, ?int $amountInPesewas = null): Payment
     {
         if (! $payment->isSuccess()) {
             Log::warning('Attempted refund on non-successful payment', [
@@ -606,30 +694,161 @@ class PaymentService
             return $payment;
         }
 
-        $response = $this->gatewayManager->initiateRefund(
-            $payment->provider,
-            $payment->reference,
-        );
+        if ($payment->refundIsProcessing()) {
+            Log::info('Refund already in progress; not resending', ['payment_id' => $payment->id]);
+
+            return $payment;
+        }
+
+        $amount = min($amountInPesewas ?? $payment->refundableAmount(), $payment->refundableAmount());
+
+        $response = $payment->provider === PaymentProvider::Moolre
+            ? $this->refundByTransfer($payment, $amount)
+            : $this->gatewayManager->initiateRefund(
+                $payment->provider,
+                $payment->reference,
+                $amountInPesewas === null ? null : $amount,
+            );
+
+        if ($response->outcomeUnknown || ($response->success && $response->providerStatus === 'pending')) {
+            $this->recordRefundAttempt($payment, 'processing', $amount, $response->message);
+
+            Log::warning('Refund outcome unknown; held for finance to confirm', [
+                'payment_id' => $payment->id,
+            ]);
+
+            return $payment->refresh();
+        }
 
         if ($response->success) {
             $payment->update([
                 'status' => PaymentStatus::Refunded,
                 'refunded_at' => now(),
-                'metadata' => array_merge($payment->metadata ?? [], [
+                'metadata' => array_merge($payment->metadataWithoutRefundAttempt(), [
                     'refund' => $response->data,
+                    'refunded_amount_pesewas' => $amount,
                 ]),
             ]);
 
             $this->dispatchPaymentStatusChanged($payment->refresh());
-        } else {
-            Log::error('Refund failed', [
-                'payment_id' => $payment->id,
-                'provider' => $payment->provider->value,
-                'message' => $response->message,
-            ]);
+
+            return $payment;
         }
 
+        $this->recordRefundAttempt($payment, 'failed', $amount, $response->message);
+
+        Log::error('Refund failed', [
+            'payment_id' => $payment->id,
+            'provider' => $payment->provider->value,
+            'message' => $response->message,
+        ]);
+
         return $payment->refresh();
+    }
+
+    /**
+     * Finance confirmed a processing refund reached the payer.
+     */
+    public function confirmRefundSent(Payment $payment): Payment
+    {
+        if (! $payment->refundIsProcessing()) {
+            return $payment;
+        }
+
+        $amount = (int) ($payment->refundAttempt()['amount'] ?? $payment->refundableAmount());
+        $payment->update([
+            'status' => PaymentStatus::Refunded,
+            'refunded_at' => now(),
+            'metadata' => array_merge($payment->metadataWithoutRefundAttempt(), ['refunded_amount_pesewas' => $amount]),
+        ]);
+
+        $this->dispatchPaymentStatusChanged($payment->refresh());
+
+        return $payment;
+    }
+
+    /**
+     * Finance confirmed a processing refund never reached the payer, so a
+     * new attempt is allowed.
+     */
+    public function markRefundNotSent(Payment $payment): Payment
+    {
+        if (! $payment->refundIsProcessing()) {
+            return $payment;
+        }
+
+        $attempt = $payment->refundAttempt();
+        $this->recordRefundAttempt($payment, 'failed', (int) ($attempt['amount'] ?? 0), 'Confirmed not sent by finance.');
+
+        return $payment->refresh();
+    }
+
+    /**
+     * Settle a processing refund from the gateway's transfer callback.
+     */
+    public function settleRefundTransfer(string $reference, bool $sent): ?Payment
+    {
+        $payment = Payment::query()->where('metadata->refund_attempt->reference', $reference)->first();
+
+        if ($payment === null) {
+            Log::warning('Refund transfer callback for unknown reference', ['reference' => $reference]);
+
+            return null;
+        }
+
+        return $sent ? $this->confirmRefundSent($payment) : $this->markRefundNotSent($payment);
+    }
+
+    /**
+     * Send a Moolre refund as a MoMo transfer to the number that paid. The
+     * attempt is stored as processing before the call, so a crash mid-call
+     * leaves it held for finance instead of being sent a second time.
+     */
+    private function refundByTransfer(Payment $payment, int $amount): GatewayResponse
+    {
+        $payerNumber = $payment->metadata['payer_msisdn'] ?? null;
+
+        if (! is_string($payerNumber) || $payerNumber === '') {
+            return GatewayResponse::failed(
+                $payment->provider,
+                'No MoMo number was recorded for this payment, so it must be refunded from the Moolre dashboard.',
+            );
+        }
+
+        $reference = 'REFUND-'.Str::lower((string) Str::ulid());
+        $this->recordRefundAttempt($payment, 'processing', $amount, 'Transfer sent.', $reference);
+
+        return $this->gatewayManager->transferFor(
+            $payment->provider,
+            $reference,
+            $amount,
+            $payerNumber,
+            MomoNetwork::fromPhone($payerNumber)->value,
+            $payment->payer?->full_name ?? 'Nidlo customer',
+            'Nidlo refund',
+        );
+    }
+
+    private function recordRefundAttempt(
+        Payment $payment,
+        string $status,
+        int $amount,
+        string $message,
+        ?string $reference = null,
+    ): void {
+        $previous = $payment->refundAttempt() ?? [];
+
+        $payment->update([
+            'metadata' => array_merge($payment->metadata ?? [], [
+                'refund_attempt' => [
+                    'status' => $status,
+                    'reference' => $reference ?? ($previous['reference'] ?? null),
+                    'amount' => $amount,
+                    'message' => $message,
+                    'at' => now()->toIso8601String(),
+                ],
+            ]),
+        ]);
     }
 
     /**
@@ -672,8 +891,23 @@ class PaymentService
     /**
      * @throws ValidationException
      */
+    /**
+     * Cancelled, declined and paused orders take no new money: a payment
+     * there would have to be refunded by hand.
+     */
+    private function assertOrderAcceptsPayments(Order $order): void
+    {
+        if (in_array($order->status, [OrderStatus::Cancelled, OrderStatus::Declined, OrderStatus::Paused], true)) {
+            throw ValidationException::withMessages([
+                'order' => ['This order is not accepting payments right now.'],
+            ]);
+        }
+    }
+
     private function validatePaymentInitiation(Order $order, User $payer, PaymentType $type, bool $perInstallment = false): void
     {
+        $this->assertOrderAcceptsPayments($order);
+
         if ($order->confirmed_price === null) {
             throw ValidationException::withMessages([
                 'order' => ['Order must have a confirmed price before payment.'],
@@ -734,6 +968,7 @@ class PaymentService
                     'ip_address' => $data['ip_address'] ?? null,
                     'transaction_id' => $data['transactionid'] ?? null,
                     'third_party_ref' => $data['thirdpartyref'] ?? null,
+                    'payer_msisdn' => $data['payer'] ?? ($payment->metadata['payer_msisdn'] ?? null),
                 ]),
             ]);
 
@@ -1033,10 +1268,19 @@ class PaymentService
             'amount_pesewas' => $payment->amount,
         ]);
 
-        $response = $this->gatewayManager->initiateRefund(
-            $payment->provider,
-            $payment->reference,
-        );
+        if ($payment->provider === PaymentProvider::Moolre && isset($data['payer'])) {
+            $payment->update(['metadata' => array_merge($payment->metadata ?? [], ['payer_msisdn' => $data['payer']])]);
+        }
+
+        $response = $payment->provider === PaymentProvider::Moolre
+            ? $this->refundByTransfer($payment, $payment->refundableAmount())
+            : $this->gatewayManager->initiateRefund($payment->provider, $payment->reference);
+
+        if ($response->success && ! $response->outcomeUnknown && $response->providerStatus !== 'pending') {
+            $payment->update(['metadata' => $payment->metadataWithoutRefundAttempt()]);
+        } elseif (! $response->success && ! $response->outcomeUnknown) {
+            $this->recordRefundAttempt($payment, 'failed', $payment->refundableAmount(), $response->message);
+        }
 
         if (! $response->success) {
             Log::error('Auto-refund of late-success payment failed - manual intervention required', [

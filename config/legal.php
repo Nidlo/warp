@@ -24,4 +24,14 @@ return [
     */
     'privacy_version' => env('PRIVACY_VERSION', '2026-05-01'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | AI photo consent version
+    |--------------------------------------------------------------------------
+    | Stamped on every `ai_photo_consents` row. Bump it whenever the consent
+    | wording shown before an AI body scan changes, so each record shows
+    | exactly which wording the user agreed to.
+    */
+    'ai_photo_consent_version' => env('AI_PHOTO_CONSENT_VERSION', '2026-12-11'),
+
 ];

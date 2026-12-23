@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\NotificationType;
+use App\Enums\NotificationCategory;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
 use Filament\Models\Contracts\FilamentUser;
@@ -25,6 +25,14 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements FilamentUser, HasName, Wallet
 {
     use HasApiTokens, HasFactory, HasRoles, HasUuids, HasWallet, Impersonate, Notifiable, SoftDeletes;
+
+    /**
+     * Roles and permissions are defined on the `web` guard. Pinning it keeps
+     * permission checks working when a request authenticates on the admin
+     * panel's `admin` guard, which would otherwise look for admin-guard
+     * permissions that do not exist.
+     */
+    protected string $guard_name = 'web';
 
     protected $fillable = [
         'phone',
@@ -98,6 +106,8 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'deactivated_until' => 'datetime',
+            'session_generation' => 'integer',
+            'anonymized_at' => 'datetime',
             'warning_count' => 'integer',
             'terms_accepted_at' => 'datetime',
             'password' => 'hashed',
@@ -174,7 +184,7 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
      */
     public function canBeImpersonated(): bool
     {
-        if ($this->deactivated_at !== null) {
+        if ($this->isSuspended()) {
             return false;
         }
 
@@ -220,9 +230,31 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $this->hasOne(ClientProfile::class);
     }
 
+    /** @return HasMany<ContactChannel, $this> */
+    public function contactChannels(): HasMany
+    {
+        return $this->hasMany(ContactChannel::class);
+    }
+
+    /** @return HasMany<NotificationConsent, $this> */
+    public function notificationConsents(): HasMany
+    {
+        return $this->hasMany(NotificationConsent::class);
+    }
+
     public function measurements(): HasMany
     {
         return $this->hasMany(Measurement::class);
+    }
+
+    public function scanJobs(): HasMany
+    {
+        return $this->hasMany(MeasurementScanJob::class);
+    }
+
+    public function aiPhotoConsents(): HasMany
+    {
+        return $this->hasMany(AiPhotoConsent::class);
     }
 
     public function defaultMeasurement(): HasOne
@@ -267,12 +299,25 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
 
     // ── Helpers ────────────────────────────────────────────────
 
+    /**
+     * A suspension with an end date stops applying once that date passes,
+     * even before the hourly users:lift-expired-suspensions sweep clears it.
+     */
+    public function isSuspended(): bool
+    {
+        if ($this->deactivated_at === null) {
+            return false;
+        }
+
+        return $this->deactivated_until === null || now()->lt($this->deactivated_until);
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
-        // Suspended admins (deactivated_at IS NOT NULL) lose panel access at
-        // the boundary, even if their roles still attach. Prevents a
-        // suspended super-admin from opening the panel during incident review.
-        if ($this->deactivated_at !== null) {
+        // Suspended admins lose panel access at the boundary, even if their
+        // roles still attach. Prevents a suspended super-admin from opening
+        // the panel during incident review.
+        if ($this->isSuspended()) {
             return false;
         }
 
@@ -358,16 +403,49 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $now >= $start && $now < $end;
     }
 
-    public function wantsChannel(NotificationType $type, string $channel): bool
+    /**
+     * When the current quiet-hours window ends, for deferring delivery.
+     */
+    public function quietHoursEnd(): \Illuminate\Support\Carbon
     {
-        $prefs = $this->notification_preferences ?? [];
-        $typeKey = $type->value;
+        $end = now()->setTimeFromTimeString((string) $this->quiet_hours_end);
 
-        if (isset($prefs[$typeKey][$channel])) {
-            return (bool) $prefs[$typeKey][$channel];
+        return $end->lessThanOrEqualTo(now()) ? $end->addDay() : $end;
+    }
+
+    /**
+     * Whether this user wants messages of a category on a channel. An
+     * explicit choice wins; otherwise the category default applies, plus
+     * the primary chat app for orders and payments. In-app is always on.
+     */
+    public function wantsChannel(NotificationCategory $category, string $channel): bool
+    {
+        if ($channel === 'in_app') {
+            return true;
         }
 
-        // Fall back to type defaults
-        return in_array($channel, $type->defaultChannels(), true);
+        $prefs = $this->notification_preferences ?? [];
+        if (isset($prefs[$category->value][$channel])) {
+            return (bool) $prefs[$category->value][$channel];
+        }
+
+        if (in_array($channel, NotificationCategory::CHAT_CHANNELS, true)) {
+            return in_array($category, [NotificationCategory::Orders, NotificationCategory::Payments], true)
+                && $this->primaryChatChannel()?->channel->value === $channel;
+        }
+
+        return in_array($channel, $category->defaultChannels(), true);
+    }
+
+    /**
+     * The chat app used by default: the one marked primary, else the first
+     * connected one still active.
+     */
+    public function primaryChatChannel(): ?ContactChannel
+    {
+        return $this->contactChannels()->active()
+            ->orderByDesc('is_primary')
+            ->orderBy('created_at')
+            ->first();
     }
 }
