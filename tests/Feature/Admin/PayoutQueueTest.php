@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\NotificationType;
 use App\Enums\PayoutStatus;
 use App\Filament\Resources\PayoutResource;
+use App\Filament\Resources\PayoutResource\Pages\ListPayouts;
 use App\Filament\Resources\PayoutResource\Pages\ViewPayout;
 use App\Filament\Resources\PlatformFeeOverrideResource;
 use App\Filament\Resources\PlatformFeeOverrideResource\Pages\CreatePlatformFeeOverride;
@@ -400,4 +401,43 @@ it('exposes no bulk actions on PlatformFeeOverrideResource', function (): void {
     expect(PlatformFeeOverrideResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+// ── Payout status colours and reconciliation flag ─────────────────
+
+it('renders a refunded payout on the list and view with the warning badge', function (): void {
+    $payout = Payout::factory()->create([
+        'order_id' => $this->order->id,
+        'payment_id' => $this->payment->id,
+        'designer_id' => $this->designer->id,
+        'status' => PayoutStatus::Refunded,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPayouts::class)
+        ->assertCanSeeTableRecords([$payout])
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(ViewPayout::class, ['record' => $payout->getKey()])
+        ->assertSeeHtml('fi-color-warning');
+});
+
+it('flags a payout that needs reconciliation on the list and view', function (): void {
+    $payout = Payout::factory()->create([
+        'order_id' => $this->order->id,
+        'payment_id' => $this->payment->id,
+        'designer_id' => $this->designer->id,
+        'status' => PayoutStatus::Success,
+        'metadata' => ['needs_reconciliation' => true],
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPayouts::class)
+        ->assertCanSeeTableRecords([$payout])
+        ->assertSee('Needs reconciliation');
+
+    Livewire\Livewire::test(ViewPayout::class, ['record' => $payout->getKey()])
+        ->assertSee('Needs reconciliation');
 });
