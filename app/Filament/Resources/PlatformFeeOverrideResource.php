@@ -7,6 +7,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\PlatformFeeOverrideResource\Pages;
 use App\Models\PlatformFeeOverride;
 use App\Models\User;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -18,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAYOUT-06 - Per-designer platform fee override. The default rate
+ * Per-designer platform fee override. The default rate
  * lives in `config/fees.php` (10%, min 1 GHS); rows here override that for a
  * specific designer (e.g. promotional onboarding deal, partnership rate).
  * Unique per designer at the DB level - editing replaces the existing row.
@@ -46,33 +47,38 @@ class PlatformFeeOverrideResource extends Resource
     {
         return $form
             ->schema([
-                Select::make('designer_id')
-                    ->label('Designer')
-                    ->options(fn (): array => User::query()
-                        ->whereHas('designerProfile')
-                        ->orderBy('first_name')
-                        ->get()
-                        ->mapWithKeys(fn (User $u) => [
-                            $u->id => $u->full_name ?? $u->email ?? $u->phone ?? (string) $u->id,
-                        ])
-                        ->toArray())
-                    ->searchable()
-                    ->required()
-                    ->unique(ignoreRecord: true),
-                TextInput::make('rate')
-                    ->label('Rate (%)')
-                    ->numeric()
-                    ->minValue(0)
-                    ->maxValue(100)
-                    ->required()
-                    ->helperText('Whole percent (0 to 100). Default platform rate is 10%; override only for special cases.'),
-                Textarea::make('reason')
-                    ->label('Reason')
-                    ->placeholder('Onboarding partner deal: first 6 months at 5%.')
-                    ->required()
-                    ->minLength(10)
-                    ->maxLength(500)
-                    ->columnSpanFull(),
+                Section::make('Commission override')
+                    ->icon('heroicon-o-receipt-percent')
+                    ->schema([
+                        Select::make('designer_id')
+                            ->label('Designer')
+                            ->options(fn (): array => User::query()
+                                ->whereHas('designerProfile')
+                                ->orderBy('first_name')
+                                ->get()
+                                ->mapWithKeys(fn (User $u) => [
+                                    $u->id => $u->full_name ?? $u->email ?? $u->phone ?? (string) $u->id,
+                                ])
+                                ->toArray())
+                            ->searchable()
+                            ->required()
+                            ->unique(ignoreRecord: true),
+                        TextInput::make('rate')
+                            ->label('Rate (%)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(100)
+                            ->required()
+                            ->suffix('%')
+                            ->helperText('Whole percent (0 to 100). Default platform rate is 10%; override only for special cases.'),
+                        Textarea::make('reason')
+                            ->label('Reason')
+                            ->placeholder('Onboarding partner deal: first 6 months at 5%.')
+                            ->required()
+                            ->minLength(10)
+                            ->maxLength(500)
+                            ->columnSpanFull(),
+                    ]),
             ]);
     }
 

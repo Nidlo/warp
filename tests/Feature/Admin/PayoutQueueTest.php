@@ -10,6 +10,7 @@ use App\Filament\Resources\PayoutResource\Pages\ListPayouts;
 use App\Filament\Resources\PayoutResource\Pages\ViewPayout;
 use App\Filament\Resources\PlatformFeeOverrideResource;
 use App\Filament\Resources\PlatformFeeOverrideResource\Pages\CreatePlatformFeeOverride;
+use App\Filament\Resources\PlatformFeeOverrideResource\Pages\ListPlatformFeeOverrides;
 use App\Filament\Resources\WalletAccountResource;
 use App\Filament\Resources\WalletAccountResource\Pages\ListWalletAccounts;
 use App\Filament\Resources\WalletAccountResource\Pages\ViewWalletAccount;
@@ -459,4 +460,32 @@ it('shows the MoMo network name and verification badge on the wallet list', func
         ->assertCanSeeTableRecords([$wallet])
         ->assertSee('MTN Mobile Money')
         ->assertSee('Unverified');
+});
+
+// ── Fee override rate display and validation ──────────────────────
+
+it('lists a fee override rate as a percentage', function (): void {
+    $override = PlatformFeeOverride::factory()->create([
+        'designer_id' => $this->designer->id,
+        'rate' => 5,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPlatformFeeOverrides::class)
+        ->assertCanSeeTableRecords([$override])
+        ->assertSee('5%');
+});
+
+it('requires a rate on a new fee override', function (): void {
+    $this->actingAs($this->finance);
+
+    Livewire\Livewire::test(CreatePlatformFeeOverride::class)
+        ->fillForm([
+            'designer_id' => $this->designer->id,
+            'rate' => null,
+            'reason' => 'Onboarding partnership: first 6 months at 5% promotional rate.',
+        ])
+        ->call('create')
+        ->assertHasFormErrors(['rate' => 'required']);
 });
