@@ -132,7 +132,7 @@ it('renders the routing intro as the subheading with a single save button and no
     $this->actingAs($this->admin);
 
     Livewire\Livewire::test(SmsSettingsPage::class)
-        ->assertSee("Pick which provider sends Nidlo's OTPs", false)
+        ->assertSee("Pick which provider sends Nidlo's OTPs")
         ->assertSee('Routing')
         ->assertSee('Save gateways')
         ->assertDontSee("Each provider's keys still live in", false);
