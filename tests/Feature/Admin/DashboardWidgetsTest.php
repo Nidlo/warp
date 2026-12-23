@@ -364,3 +364,9 @@ it('shows a relative timestamp beside each recent action', function (): void {
         ->assertSee('refund.issued')
         ->assertSee('2 hours ago');
 });
+
+it('shows each scheduled task with its cron expression', function (): void {
+    Livewire\Livewire::test(ScheduleMonitorWidget::class)
+        ->assertSee('sanctum:prune-expired --hours=24')
+        ->assertSee('0 0 * * *');
+});
