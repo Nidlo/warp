@@ -11,10 +11,13 @@ use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\PhoneValidationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 
 /**
- * E2e helpers: sign a browser in without a code, and hand out designer
- * invite codes. Reachable only when APP_ENV is testing.
+ * E2e helpers: sign a browser in without a code, hand out designer invite
+ * codes, and reset rate-limit counters between runs. Reachable only when
+ * APP_ENV is testing.
  */
 class TestingAuthController extends Controller
 {
@@ -64,5 +67,16 @@ class TestingAuthController extends Controller
     public function designerInvite(): JsonResponse
     {
         return response()->json(['code' => DesignerInvitation::issue(null, 'e2e')['code']]);
+    }
+
+    /**
+     * Empty the cache store, so rate-limit counters from an earlier run
+     * don't refuse this one.
+     */
+    public function reset(): Response
+    {
+        Cache::flush();
+
+        return response()->noContent();
     }
 }
