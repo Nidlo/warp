@@ -116,3 +116,25 @@ it('returns reachable=false sentinel shape when fitscan errors', function (): vo
     expect($usage['by_day'])->toBe([]);
     expect($usage['error'])->toContain('503');
 });
+
+it('builds the summary cards and flags a high error rate in danger', function (): void {
+    $usage = [
+        'total_measurements' => 1200,
+        'successful_measurements' => 1104,
+        'error_rate' => 0.08,
+        'avg_latency_ms' => 1500,
+        'p95_latency_ms' => null,
+    ];
+
+    $stats = (new FitscanUsagePage)->getSummaryStats($usage);
+
+    expect($stats)->toHaveCount(5);
+    expect($stats[0]->getValue())->toBe('1,200');
+    expect($stats[2]->getValue())->toBe('8.0%');
+    expect($stats[2]->getColor())->toBe('danger');
+    expect($stats[3]->getValue())->toBe('1,500 ms');
+    expect($stats[4]->getValue())->toBe('-');
+
+    $healthy = (new FitscanUsagePage)->getSummaryStats([...$usage, 'error_rate' => 0.01]);
+    expect($healthy[2]->getColor())->toBe('success');
+});
