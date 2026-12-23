@@ -80,3 +80,12 @@ it('denies fashion-interest mutations to support role (Policy)', function (): vo
     expect($this->admin->can('update', $this->traditional))->toBeTrue();
     expect($this->admin->can('delete', $this->traditional))->toBeTrue();
 });
+
+it('requires a category on a new fashion interest', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(CreateFashionInterest::class)
+        ->fillForm(['name' => 'Ankara Prints', 'category' => null])
+        ->call('create')
+        ->assertHasFormErrors(['category' => 'required']);
+});
