@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
 use App\Filament\Resources\PaymentResource;
+use App\Filament\Resources\PaymentResource\Pages\ListPayments;
 use App\Filament\Resources\PaymentResource\Pages\ViewPayment;
 use App\Filament\Resources\RefundResource;
 use App\Filament\Resources\RefundResource\Pages\ViewRefund;
@@ -398,4 +399,34 @@ it('exposes no bulk actions on RefundResource', function (): void {
     expect(RefundResource::table(
         new \Filament\Tables\Table(\Mockery::mock(\Filament\Tables\Contracts\HasTable::class))
     )->getBulkActions())->toBe([]);
+});
+
+// ── Payment status colours and metadata JSON ──────────────────────
+
+it('shows a pending payment with the info status badge', function (): void {
+    $payment = Payment::factory()->paystack()->create([
+        'order_id' => $this->order->id,
+        'payer_id' => $this->client->id,
+        'status' => PaymentStatus::Pending,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListPayments::class)
+        ->assertCanSeeTableRecords([$payment])
+        ->assertSeeHtml('fi-color-info');
+});
+
+it('renders payment metadata as monospace JSON that keeps its line breaks', function (): void {
+    $payment = Payment::factory()->paystack()->success()->create([
+        'order_id' => $this->order->id,
+        'payer_id' => $this->client->id,
+        'metadata' => ['applied_event_ids' => ['evt_1']],
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ViewPayment::class, ['record' => $payment->getKey()])
+        ->assertSee('applied_event_ids')
+        ->assertSeeHtml('white-space: pre-wrap');
 });
