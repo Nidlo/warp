@@ -20,9 +20,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
- * AD-NIDLO-RPT-03 - Order distribution by client country + city. The QA
- * row asks for a choropleth-style visualisation, but a true map view
- * needs a Leaflet/Mapbox install for ~5 active countries - overkill for
+ * Order distribution by client country + city. A choropleth-style
+ * visualisation was considered, but a true map view needs a Leaflet/Mapbox install for ~5 active countries - overkill for
  * MVP. The operational value (where the orders are coming from) is
  * delivered just as well by ranking tables, which also expose drift over
  * time as new cities/countries enter the active set.
@@ -64,8 +63,16 @@ class GeographicDistributionPage extends Page implements HasForms
     public function form(Form $form): Form
     {
         return $form->schema([
-            DatePicker::make('from')->label('From')->required(),
-            DatePicker::make('until')->label('Until')->required(),
+            DatePicker::make('from')
+                ->label('From')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
+            DatePicker::make('until')
+                ->label('Until')
+                ->required()
+                ->live()
+                ->afterStateUpdated(fn (DatePicker $component): array => $component->getContainer()->validate()),
         ])->statePath('data')->columns(2);
     }
 
