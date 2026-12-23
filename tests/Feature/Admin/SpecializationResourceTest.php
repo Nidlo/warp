@@ -85,3 +85,22 @@ it('denies specialization mutations to support role (Policy)', function (): void
     expect($this->admin->can('update', $this->kaba))->toBeTrue();
     expect($this->admin->can('delete', $this->kaba))->toBeTrue();
 });
+
+it('flags a pending specialization and requires a name on create', function (): void {
+    $pending = Specialization::query()->create([
+        'name' => 'Agbada',
+        'slug' => 'agbada',
+        'is_pending' => true,
+    ]);
+
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(ListSpecializations::class)
+        ->assertCanSeeTableRecords([$pending])
+        ->assertSeeHtml('fi-color-warning');
+
+    Livewire\Livewire::test(CreateSpecialization::class)
+        ->fillForm(['name' => null])
+        ->call('create')
+        ->assertHasFormErrors(['name' => 'required']);
+});
