@@ -6,6 +6,12 @@ type UploadedImage {
 }
 
 extend type Mutation {
+    "Record that the designer opened WhatsApp to message this order's client from their own phone."
+    logManualWhatsappSend(orderId: ID!): Boolean!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\LogManualWhatsappSend")
+
     "Create a new order (submit a blueprint to a designer)."
     createOrder(input: CreateOrderInput!): OrderType!
         @guard
