@@ -35,7 +35,7 @@ return [
         explode(',', (string) env('CORS_ALLOWED_ORIGINS_PATTERNS', '')),
     ))),
 
-    'allowed_headers' => ['Content-Type', 'X-Requested-With', 'Authorization', 'Accept', 'X-XSRF-TOKEN'],
+    'allowed_headers' => ['Content-Type', 'X-Requested-With', 'Authorization', 'Accept', 'X-XSRF-TOKEN', 'X-Nidlo-Context'],
 
     'exposed_headers' => [],
 
