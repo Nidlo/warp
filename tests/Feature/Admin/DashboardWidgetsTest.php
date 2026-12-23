@@ -352,3 +352,15 @@ it('colours every order status from the status mapping', function (): void {
         expect(OrdersByStatusWidget::colorNameFor($status))->toBe($expected[$status->value]);
     }
 });
+
+it('shows a relative timestamp beside each recent action', function (): void {
+    AuditLog::create([
+        'actor_id' => $this->admin->id,
+        'action' => 'refund.issued',
+        'metadata' => [],
+    ])->forceFill(['created_at' => now()->subHours(2)])->save();
+
+    Livewire\Livewire::test(MyRecentActionsWidget::class)
+        ->assertSee('refund.issued')
+        ->assertSee('2 hours ago');
+});
