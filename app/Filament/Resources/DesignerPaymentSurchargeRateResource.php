@@ -7,6 +7,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\DesignerPaymentSurchargeRateResource\Pages;
 use App\Models\DesignerPaymentSurchargeRate;
 use App\Models\User;
+use Filament\Forms\Components\Section;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Form;
@@ -16,7 +17,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-PAYOUT-08 - Per-designer override on top of the country
+ * Per-designer override on top of the country
  * surcharge baseline (managed via the "Service fees (country)"
  * resource). Both fields are nullable - a null inherits from the
  * country row, a 0 waives that piece of the surcharge for the
@@ -46,35 +47,43 @@ class DesignerPaymentSurchargeRateResource extends Resource
     {
         return $form
             ->schema([
-                Select::make('designer_id')
-                    ->label('Designer')
-                    ->options(fn (): array => User::query()
-                        ->whereHas('designerProfile')
-                        ->orderBy('first_name')
-                        ->get()
-                        ->mapWithKeys(fn (User $u) => [
-                            $u->id => $u->full_name ?? $u->email ?? $u->phone ?? (string) $u->id,
-                        ])
-                        ->toArray())
-                    ->searchable()
-                    ->required()
-                    ->unique(ignoreRecord: true)
-                    ->helperText('One override per designer. Editing replaces it.'),
-                TextInput::make('nidlo_margin_bps')
-                    ->label('Margin override (bps)')
-                    ->numeric()
-                    ->minValue(0)
-                    ->maxValue(5000)
-                    ->nullable()
-                    ->suffix('bps')
-                    ->helperText('Leave empty to inherit the country baseline. 0 waives the percentage component entirely.'),
-                TextInput::make('nidlo_margin_cap_pesewas')
-                    ->label('Cap override (pesewas)')
-                    ->numeric()
-                    ->minValue(0)
-                    ->nullable()
-                    ->suffix('pesewas')
-                    ->helperText('Leave empty to inherit the country cap. 100 pesewas = GHS 1.'),
+                Section::make('Designer override')
+                    ->icon('heroicon-o-adjustments-horizontal')
+                    ->schema([
+                        Select::make('designer_id')
+                            ->label('Designer')
+                            ->options(fn (): array => User::query()
+                                ->whereHas('designerProfile')
+                                ->orderBy('first_name')
+                                ->get()
+                                ->mapWithKeys(fn (User $u) => [
+                                    $u->id => $u->full_name ?? $u->email ?? $u->phone ?? (string) $u->id,
+                                ])
+                                ->toArray())
+                            ->searchable()
+                            ->required()
+                            ->unique(ignoreRecord: true)
+                            ->helperText('One override per designer. Editing replaces it.'),
+                        TextInput::make('nidlo_margin_bps')
+                            ->label('Margin override (bps)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->maxValue(5000)
+                            ->nullable()
+                            ->suffix('bps')
+                            ->live(onBlur: true)
+                            ->hint(fn ($state): string => is_numeric($state)
+                                ? '= '.PaymentSurchargeRateResource::bpsAsPercent((int) $state)
+                                : 'Inherits country rate')
+                            ->helperText('Leave empty to inherit the country baseline. 0 waives the percentage component entirely.'),
+                        TextInput::make('nidlo_margin_cap_pesewas')
+                            ->label('Cap override (pesewas)')
+                            ->numeric()
+                            ->minValue(0)
+                            ->nullable()
+                            ->suffix('pesewas')
+                            ->helperText('Leave empty to inherit the country cap. 100 pesewas = GHS 1.'),
+                    ]),
             ]);
     }
 

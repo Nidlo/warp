@@ -118,3 +118,15 @@ it('rejects duplicate designer_id (one override per designer)', function (): voi
         ->call('create')
         ->assertHasFormErrors(['designer_id']);
 });
+
+it('shows the inherited or overridden margin and requires a designer', function (): void {
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(CreateDesignerPaymentSurchargeRate::class)
+        ->assertSee('Inherits country rate')
+        ->fillForm(['nidlo_margin_bps' => 150])
+        ->assertSee('= 1.50%')
+        ->fillForm(['designer_id' => null])
+        ->call('create')
+        ->assertHasFormErrors(['designer_id' => 'required']);
+});
