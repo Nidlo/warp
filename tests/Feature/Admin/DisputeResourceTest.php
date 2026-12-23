@@ -7,8 +7,10 @@ use App\Enums\DisputeStatus;
 use App\Filament\Resources\DisputeResource;
 use App\Filament\Resources\DisputeResource\Pages\ListDisputes;
 use App\Filament\Resources\DisputeResource\Pages\ViewDispute;
+use App\Filament\Resources\DisputeResource\RelationManagers\DisputeEvidenceRelationManager;
 use App\Models\AuditLog;
 use App\Models\Dispute;
+use App\Models\DisputeEvidence;
 use App\Models\Order;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -130,4 +132,24 @@ it('denies dispute resolve to moderator (no dispute.resolve)', function (): void
     expect($this->moderator->can('resolve', $this->dispute))->toBeFalse();
     expect($this->support->can('resolve', $this->dispute))->toBeTrue();
     expect($this->admin->can('resolve', $this->dispute))->toBeTrue();
+});
+
+it('shows image evidence as a thumbnail and keeps snapshot line breaks', function (): void {
+    $image = DisputeEvidence::factory()->create([
+        'dispute_id' => $this->dispute->id,
+        'uploaded_by' => $this->client->id,
+    ]);
+    DisputeEvidence::factory()->messageSnapshot()->create([
+        'dispute_id' => $this->dispute->id,
+        'uploaded_by' => $this->client->id,
+    ]);
+    $this->actingAs($this->admin);
+
+    Livewire\Livewire::test(DisputeEvidenceRelationManager::class, [
+        'ownerRecord' => $this->dispute,
+        'pageClass' => ViewDispute::class,
+    ])
+        ->assertSuccessful()
+        ->assertSeeHtml('src="'.$image->imagekit_url.'"')
+        ->assertSeeHtml('white-space: pre-wrap');
 });

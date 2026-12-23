@@ -7,11 +7,12 @@ namespace App\Filament\Resources\DisputeResource\RelationManagers;
 use App\Filament\Resources\PaymentResource;
 use App\Models\DisputeEvidence;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
 /**
- * AD-NIDLO-DISPUTE-03 - Read-only evidence timeline. Shows ImageKit
+ * Read-only evidence timeline. Shows ImageKit
  * attachments + frozen message snapshots that admin can review against
  * the live conversation. Adding evidence is a PWA flow; admin doesn't
  * upload through this surface.
@@ -38,18 +39,18 @@ class DisputeEvidenceRelationManager extends RelationManager
                     }),
                 TextColumn::make('uploadedBy.full_name')->label('Uploaded by')->placeholder('System'),
                 TextColumn::make('caption')->wrap()->placeholder('-'),
-                TextColumn::make('imagekit_url')
+                ImageColumn::make('imagekit_url')
                     ->label('Image')
-                    ->url(fn (DisputeEvidence $record): ?string => $record->imagekit_url, shouldOpenInNewTab: true)
-                    ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : 'Open ↗')
-                    ->placeholder('-'),
+                    ->square()
+                    ->size(48)
+                    ->url(fn (DisputeEvidence $record): ?string => $record->imagekit_url, shouldOpenInNewTab: true),
                 TextColumn::make('snapshot_preview')
                     ->label('Snapshot')
                     ->state(fn (DisputeEvidence $record): string => $record->message_snapshot === null
                         ? '-'
                         : PaymentResource::prettyJson($record->message_snapshot))
                     ->wrap()
-                    ->extraAttributes(['class' => 'whitespace-pre font-mono text-xs']),
+                    ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
             ])
             ->headerActions([])
             ->actions([])

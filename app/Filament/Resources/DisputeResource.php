@@ -22,7 +22,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * AD-NIDLO-DISPUTE-01..06 - Dispute admin surface. Read+workflow Resource;
+ * Dispute admin surface. Read+workflow Resource;
  * mutations are gated to support+super-admin via DisputePolicy. Workflow
  * lives on ViewDispute as header actions, not on the list (bulk-resolve
  * would be too dangerous).
@@ -63,12 +63,7 @@ class DisputeResource extends Resource
                 TextColumn::make('assignedTo.full_name')->label('Assignee')->placeholder('-'),
                 TextColumn::make('status')
                     ->badge()
-                    ->color(fn (DisputeStatus $state): string => match ($state) {
-                        DisputeStatus::Open => 'warning',
-                        DisputeStatus::Investigating => 'info',
-                        DisputeStatus::Resolved => 'success',
-                        DisputeStatus::Closed => 'gray',
-                    }),
+                    ->color(fn (DisputeStatus $state): string => $state->color()),
                 TextColumn::make('resolution')
                     ->badge()
                     ->color('success')
@@ -106,16 +101,12 @@ class DisputeResource extends Resource
     {
         return $infolist->schema([
             Section::make('Dispute')
+                ->icon('heroicon-o-scale')
                 ->schema([
                     TextEntry::make('id')->label('Dispute ID')->copyable(),
                     TextEntry::make('status')
                         ->badge()
-                        ->color(fn (DisputeStatus $state): string => match ($state) {
-                            DisputeStatus::Open => 'warning',
-                            DisputeStatus::Investigating => 'info',
-                            DisputeStatus::Resolved => 'success',
-                            DisputeStatus::Closed => 'gray',
-                        }),
+                        ->color(fn (DisputeStatus $state): string => $state->color()),
                     TextEntry::make('resolution')->badge()->placeholder('-'),
                     TextEntry::make('amount')
                         ->label('Amount')
@@ -129,6 +120,7 @@ class DisputeResource extends Resource
                 ])->columns(3),
 
             Section::make('Parties')
+                ->icon('heroicon-o-users')
                 ->schema([
                     TextEntry::make('order_id')->label('Order ID')->copyable(),
                     TextEntry::make('openedBy.full_name')->label('Opened by')->placeholder('-'),
