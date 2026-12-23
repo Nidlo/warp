@@ -35,6 +35,8 @@ type User {
     hasVerifiedWalletAccount: Boolean! @method(name: "hasVerifiedWalletAccount")
     isImpersonated: Boolean! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@isImpersonated")
     impersonatorEmail: String @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@impersonatorEmail")
+    "Keys of the features switched on for this user. Owner-only; empty for anyone else."
+    features: [String!]! @field(resolver: "App\\GraphQL\\Types\\UserPrivateField@features")
 }
 
 type DesignerProfile {
