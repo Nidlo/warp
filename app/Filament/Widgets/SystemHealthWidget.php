@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
- * AD-NIDLO-DASHBOARD-09 - Surfaces critical-path infra health at a glance:
+ * Surfaces critical-path infra health at a glance:
  * Postgres, Redis, Reverb WebSocket, and the Fitscan ML service. Each check
  * is bounded so a single down dependency cannot stall the dashboard render.
  */

@@ -13,7 +13,7 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * AD-NIDLO-DASHBOARD-03 - Gross revenue, platform fees collected, and net
+ * Gross revenue, platform fees collected, and net
  * payouts disbursed for today / 7d / 30d. All amounts stored as pesewas
  * integers (1 GHS = 100 pesewas) and rendered with `formatGhs()` only at the
  * UI boundary.
@@ -52,7 +52,7 @@ class RevenueWidget extends StatsOverviewWidget
                 ->color('success'),
             Stat::make('Fees 30d', $this->formatGhs($stats['fees_30d']))
                 ->description('Platform fees collected past month')
-                ->color('warning'),
+                ->color('gray'),
             Stat::make('Net payouts 30d', $this->formatGhs($stats['payouts_30d']))
                 ->description('Designer payouts disbursed past month')
                 ->color('gray'),
