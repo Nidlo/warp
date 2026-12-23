@@ -15,6 +15,7 @@ use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -50,6 +51,11 @@ class MessagingSettingsPage extends Page implements HasForms
         return Auth::user()?->hasRole('super-admin') === true;
     }
 
+    public function getSubheading(): string|Htmlable|null
+    {
+        return 'Email credentials and message log retention. Values saved here override the RESEND_API_KEY and MAIL_FROM_* env vars, which stay as the fallback.';
+    }
+
     public function mount(): void
     {
         $mail = app(MailProviderSettings::class);
@@ -70,6 +76,8 @@ class MessagingSettingsPage extends Page implements HasForms
         return $form
             ->schema([
                 Section::make('Email provider (Resend)')
+                    ->icon('heroicon-o-envelope')
+                    ->description('The sender name, address and API key for outgoing email.')
                     ->schema([
                         TextInput::make('from_name')
                             ->label('From name')
@@ -90,6 +98,8 @@ class MessagingSettingsPage extends Page implements HasForms
                             ->columnSpanFull(),
                     ])->columns(2),
                 Section::make('Message log retention')
+                    ->icon('heroicon-o-archive-box')
+                    ->description('How long SMS and email logs are kept before the daily prune deletes them.')
                     ->schema([
                         Select::make('retention_days')
                             ->label('Keep message logs for')
