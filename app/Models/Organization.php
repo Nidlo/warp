@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AtelierPermission;
 use App\Enums\DefaultAtelierRole;
 use Bavix\Wallet\Interfaces\Wallet;
 use Bavix\Wallet\Traits\HasWallet;
@@ -61,6 +62,20 @@ class Organization extends Model implements Wallet
     public function defaultRole(DefaultAtelierRole $key): AtelierRole
     {
         return $this->roles()->where('default_key', $key->value)->firstOrFail();
+    }
+
+    /** The owner may do everything; a member only what their role allows. */
+    public function allows(User $user, AtelierPermission $permission): bool
+    {
+        if ($this->isOwnedBy($user)) {
+            return true;
+        }
+
+        $role = AtelierRole::query()
+            ->whereIn('id', $this->members()->where('user_id', $user->id)->select('atelier_role_id'))
+            ->first();
+
+        return $role !== null && $role->allows($permission);
     }
 
     public function isOwnedBy(User $user): bool

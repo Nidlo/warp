@@ -19,6 +19,7 @@ enum NotificationType: string
     case WalletSetupRequired = 'wallet_setup_required';
     case DisputeResolved = 'dispute_resolved';
     case ReviewReminder = 'review_reminder';
+    case AtelierInvite = 'atelier_invite';
 
     /**
      * The category whose channel choices apply to this type.
@@ -30,7 +31,8 @@ enum NotificationType: string
             self::OrderStatusChanged,
             self::VerificationApproved,
             self::VerificationRejected,
-            self::DisputeResolved => NotificationCategory::Orders,
+            self::DisputeResolved,
+            self::AtelierInvite => NotificationCategory::Orders,
             self::PaymentReceived,
             self::PaymentConfirmed,
             self::PayoutProcessed,
@@ -58,6 +60,7 @@ enum NotificationType: string
             self::WalletSetupRequired => 'Wallet Setup Required',
             self::DisputeResolved => 'Dispute Resolved',
             self::ReviewReminder => 'Share your review',
+            self::AtelierInvite => 'Atelier Invite',
         };
     }
 
@@ -75,6 +78,7 @@ enum NotificationType: string
             self::WalletSetupRequired => 'wallet',
             self::DisputeResolved => 'gavel',
             self::ReviewReminder => 'star',
+            self::AtelierInvite => 'users',
         };
     }
 }

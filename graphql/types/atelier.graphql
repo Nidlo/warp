@@ -127,3 +127,63 @@ extend type Query {
     atelierSlugs: [AtelierSlugEntry!]!
         @field(resolver: "App\\GraphQL\\Queries\\AtelierShowroom@slugs")
 }
+
+"An invitation to join an atelier, as its owner and admins see it."
+type AtelierInvitation {
+    id: ID!
+    "The email or phone it was sent to; null for an open link."
+    contact: String
+    roleName: String!
+    "pending, used, revoked or expired."
+    status: String!
+    createdAt: DateTime!
+    expiresAt: DateTime!
+}
+
+type AtelierInviteLink {
+    invitation: AtelierInvitation!
+    "The path that opens the invite, with its token. Shown this once."
+    link: String!
+}
+
+"What someone sees before joining through an invite."
+type AtelierInvitePreview {
+    atelierName: String!
+    atelierLogoUrl: String
+    roleName: String!
+}
+
+extend type Query {
+    "Invitations of an atelier, newest first. Owner and members who manage members."
+    atelierInvitations(atelierId: ID!): [AtelierInvitation!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@list")
+
+    "Preview an invite by its token; null when it can't be used."
+    atelierInvite(token: String!): AtelierInvitePreview
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@preview")
+}
+
+extend type Mutation {
+    "Invite someone with a role, by email, phone or an open link."
+    inviteToAtelier(atelierId: ID!, roleId: ID!, contact: String): AtelierInviteLink!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@invite")
+
+    "Stop a pending invite from being used."
+    revokeAtelierInvitation(id: ID!): AtelierInvitation!
+        @guard
+        @feature(key: "ateliers")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@revoke")
+
+    "Join the atelier an invite is for."
+    acceptAtelierInvite(token: String!): Atelier!
+        @guard
+        @feature(key: "ateliers")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@accept")
+}

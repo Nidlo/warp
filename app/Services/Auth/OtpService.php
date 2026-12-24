@@ -333,9 +333,9 @@ class OtpService
         return str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     }
 
-    private function normalizePhone(string $phone): string
+    /** Strips spacing and gives Ghana numbers their +233 prefix, as phones are stored. */
+    public function normalizePhone(string $phone): string
     {
-        // Strip spaces/dashes, ensure +233 prefix for Ghana numbers
         $phone = preg_replace('/[\s\-()]/', '', $phone) ?? $phone;
 
         if (str_starts_with($phone, '0') && strlen($phone) === 10) {

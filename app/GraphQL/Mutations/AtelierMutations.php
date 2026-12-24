@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Enums\DefaultAtelierRole;
-use App\Http\Middleware\ResolveActiveContext;
 use App\Models\AtelierRole;
 use App\Models\Organization;
 use App\Models\User;
@@ -110,14 +109,8 @@ final readonly class AtelierMutations
         return $user;
     }
 
-    /** Unknown and foreign ateliers answer the same way, so ids can't be probed. */
     private function memberAtelier(string $id): Organization
     {
-        $atelier = Str::isUuid($id) ? Organization::query()->find($id) : null;
-        if ($atelier === null || ! $atelier->hasMember($this->viewer())) {
-            throw new Error(ResolveActiveContext::NO_ACCESS);
-        }
-
-        return $atelier;
+        return $this->ateliers->forMember($id, $this->viewer());
     }
 }

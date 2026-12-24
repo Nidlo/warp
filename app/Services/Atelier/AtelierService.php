@@ -6,6 +6,7 @@ namespace App\Services\Atelier;
 
 use App\Enums\AtelierPermission;
 use App\Enums\DefaultAtelierRole;
+use App\Http\Middleware\ResolveActiveContext;
 use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
@@ -17,6 +18,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -168,7 +170,19 @@ class AtelierService
     /**
      * @param  array<string, mixed>  $metadata
      */
-    private function log(string $action, User $actor, Organization $atelier, array $metadata): void
+    /** Unknown and foreign ateliers answer the same way, so ids can't be probed. */
+    public function forMember(string $id, User $viewer): Organization
+    {
+        $atelier = Str::isUuid($id) ? Organization::query()->find($id) : null;
+        if ($atelier === null || ! $atelier->hasMember($viewer)) {
+            throw new Error(ResolveActiveContext::NO_ACCESS);
+        }
+
+        return $atelier;
+    }
+
+    /** Record an atelier change in the audit log. */
+    public function log(string $action, User $actor, Organization $atelier, array $metadata): void
     {
         AuditLog::create([
             'actor_id' => $actor->id,
