@@ -1,0 +1,61 @@
+"A team workspace (stored as an organization)."
+type Atelier {
+    id: ID!
+    name: String!
+    slug: String!
+    description: String
+    logoUrl: String @rename(attribute: "logo_url")
+    city: String
+    countryCode: String! @rename(attribute: "country_code")
+    "True when the viewer owns this atelier."
+    isOwner: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@isOwner")
+}
+
+input AtelierInput {
+    name: String!
+    description: String
+    city: String
+    countryCode: String
+}
+
+extend type Query {
+    "An atelier the viewer owns or belongs to."
+    atelier(id: ID!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@find")
+}
+
+extend type Mutation {
+    "Create an atelier owned by the viewer. Needs a designer profile."
+    createAtelier(input: AtelierInput!): Atelier!
+        @guard
+        @feature(key: "ateliers")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@create")
+
+    "Edit an atelier's details. Owner only."
+    updateAtelier(id: ID!, input: AtelierInput!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@update")
+
+    "Replace an atelier's logo. Owner only."
+    updateAtelierLogo(id: ID!, file: Upload!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@logo")
+
+    "Hand the atelier to another member with a designer profile. Owner only."
+    transferAtelier(id: ID!, newOwnerId: ID!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@transfer")
+
+    "Close the atelier for every member. Owner only."
+    closeAtelier(id: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@close")
+}

@@ -21,6 +21,7 @@ class Organization extends Model
         'name',
         'description',
         'logo_url',
+        'logo_public_id',
         'city',
         'country_code',
         'owner_id',
@@ -42,5 +43,15 @@ class Organization extends Model
     public function members(): HasMany
     {
         return $this->hasMany(OrganizationMember::class);
+    }
+
+    public function isOwnedBy(User $user): bool
+    {
+        return (string) $this->owner_id === (string) $user->id;
+    }
+
+    public function hasMember(User $user): bool
+    {
+        return $this->isOwnedBy($user) || $this->members()->where('user_id', $user->id)->exists();
     }
 }

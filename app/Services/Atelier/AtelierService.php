@@ -1,0 +1,172 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Atelier;
+
+use App\Models\AuditLog;
+use App\Models\Organization;
+use App\Models\OrganizationMember;
+use App\Models\User;
+use App\Services\Media\ImageKitService;
+use App\Services\Media\MediaValidator;
+use GraphQL\Error\Error;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+/**
+ * Creates and manages ateliers. Ownership is checked here against the
+ * owner column, not through the Gate, so a staff role never acts as the
+ * owner of someone's atelier. Every change is written to the audit log.
+ */
+class AtelierService
+{
+    public const NEEDS_DESIGNER = 'Set up a designer profile to create an atelier';
+
+    public const OWNER_ONLY = 'Only the atelier owner can do that';
+
+    public function __construct(
+        private readonly ImageKitService $imageKit,
+        private readonly MediaValidator $mediaValidator,
+    ) {}
+
+    /**
+     * @param  array{name: string, description?: string|null, city?: string|null, countryCode?: string|null}  $input
+     */
+    public function create(User $owner, array $input): Organization
+    {
+        if ($owner->designerProfile === null) {
+            throw new Error(self::NEEDS_DESIGNER);
+        }
+
+        $attributes = $this->validated($input);
+
+        return DB::transaction(function () use ($owner, $attributes): Organization {
+            $atelier = Organization::create([...$attributes, 'owner_id' => $owner->id]);
+            OrganizationMember::create([
+                'organization_id' => $atelier->id,
+                'user_id' => $owner->id,
+                'role' => 'owner',
+                'joined_at' => now(),
+            ]);
+            $this->log('atelier.created', $owner, $atelier, ['after' => $attributes]);
+
+            return $atelier;
+        });
+    }
+
+    /**
+     * @param  array{name: string, description?: string|null, city?: string|null, countryCode?: string|null}  $input
+     */
+    public function update(Organization $atelier, User $actor, array $input): Organization
+    {
+        $this->ensureOwner($atelier, $actor);
+        $attributes = $this->validated($input);
+        $before = $atelier->only(array_keys($attributes));
+
+        $atelier->update($attributes);
+        $this->log('atelier.updated', $actor, $atelier, ['before' => $before, 'after' => $attributes]);
+
+        return $atelier->refresh();
+    }
+
+    public function updateLogo(Organization $atelier, User $actor, UploadedFile $file): Organization
+    {
+        $this->ensureOwner($atelier, $actor);
+        $this->mediaValidator->validateImage($file);
+
+        $result = $this->imageKit->upload($file, 'ateliers');
+        if ($atelier->logo_public_id !== null) {
+            $this->imageKit->delete($atelier->logo_public_id);
+        }
+
+        $atelier->update(['logo_url' => $result['url'], 'logo_public_id' => $result['public_id']]);
+        $this->log('atelier.logo_updated', $actor, $atelier, []);
+
+        return $atelier->refresh();
+    }
+
+    public function transfer(Organization $atelier, User $actor, User $newOwner): Organization
+    {
+        $this->ensureOwner($atelier, $actor);
+
+        if ($newOwner->is($actor)) {
+            return $atelier;
+        }
+        if (! $atelier->members()->where('user_id', $newOwner->id)->exists()) {
+            throw new Error('The new owner must already be a member of the atelier');
+        }
+        if ($newOwner->designerProfile === null) {
+            throw new Error('The new owner needs a designer profile');
+        }
+
+        DB::transaction(function () use ($atelier, $actor, $newOwner): void {
+            $atelier->update(['owner_id' => $newOwner->id]);
+            $atelier->members()->where('user_id', $newOwner->id)->update(['role' => 'owner']);
+            $atelier->members()->where('user_id', $actor->id)->update(['role' => 'admin']);
+            $this->log('atelier.ownership_transferred', $actor, $atelier, ['before' => $actor->id, 'after' => $newOwner->id]);
+        });
+
+        return $atelier->refresh();
+    }
+
+    public function close(Organization $atelier, User $actor): void
+    {
+        $this->ensureOwner($atelier, $actor);
+        $atelier->delete();
+        $this->log('atelier.closed', $actor, $atelier, []);
+    }
+
+    private function ensureOwner(Organization $atelier, User $actor): void
+    {
+        if (! $atelier->isOwnedBy($actor)) {
+            throw new Error(self::OWNER_ONLY);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array{name: string, description: string|null, city: string|null, country_code?: string}
+     */
+    private function validated(array $input): array
+    {
+        $data = Validator::make($input, [
+            'name' => ['required', 'string', 'min:2', 'max:200'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'countryCode' => ['nullable', 'string', Rule::exists('countries', 'iso2')->where('is_active', true)],
+        ], [
+            'countryCode.exists' => 'Pick a country Nidlo works in.',
+        ])->validate();
+
+        $attributes = [
+            'name' => trim($data['name']),
+            'description' => isset($data['description']) ? trim($data['description']) : null,
+            'city' => isset($data['city']) ? trim($data['city']) : null,
+        ];
+        if (! empty($data['countryCode'])) {
+            $attributes['country_code'] = $data['countryCode'];
+        }
+
+        return $attributes;
+    }
+
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
+    private function log(string $action, User $actor, Organization $atelier, array $metadata): void
+    {
+        AuditLog::create([
+            'actor_id' => $actor->id,
+            'action' => $action,
+            'subject_type' => Organization::class,
+            'subject_id' => $atelier->id,
+            'metadata' => $metadata,
+            'ip' => Request::ip(),
+            'user_agent' => Request::userAgent(),
+        ]);
+    }
+}
