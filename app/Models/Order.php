@@ -181,6 +181,19 @@ class Order extends Model
     }
 
     /**
+     * Whose wallet this order's money is paid into: the atelier that took
+     * it, even after the atelier closed, else the designer.
+     */
+    public function payee(): User|Organization|null
+    {
+        if ($this->organization_id !== null) {
+            return Organization::withTrashed()->find($this->organization_id);
+        }
+
+        return $this->designer;
+    }
+
+    /**
      * Orders a designer took in their own name, never an atelier's.
      *
      * @param  Builder<Order>  $query

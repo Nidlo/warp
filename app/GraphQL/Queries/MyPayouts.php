@@ -14,6 +14,7 @@ class MyPayouts
     public function __invoke(mixed $root, array $args): LengthAwarePaginator
     {
         $query = Payout::where('designer_id', Auth::id())
+            ->personal()
             ->orderBy('created_at', 'desc');
 
         if (isset($args['status'])) {

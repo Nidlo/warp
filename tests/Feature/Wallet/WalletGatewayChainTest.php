@@ -121,7 +121,7 @@ it('stores the Moolre-verified name on addAndVerifyWallet, ignoring the client v
         ));
 
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '0557560032',
         accountName: 'TOTALLY FAKE NAME',

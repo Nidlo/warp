@@ -6,6 +6,7 @@ namespace App\Services\Wallet;
 
 use App\Enums\MomoNetwork;
 use App\Enums\WalletType;
+use App\Models\Organization;
 use App\Models\User;
 use App\Models\WalletAccount;
 use App\Services\Payment\MoolreService;
@@ -82,7 +83,7 @@ class WalletService
     }
 
     /**
-     * Add a new wallet account (MoMo payout destination) for a user.
+     * Add a new wallet account (MoMo payout destination) for a user or an atelier.
      * Does NOT verify - call verifyWallet() separately after designer confirmation.
      *
      * The supplied $accountName is IGNORED. The authoritative holder name
@@ -91,14 +92,14 @@ class WalletService
      * holder name, draining funds on the next instant payout.
      */
     public function addWallet(
-        User $user,
+        User|Organization $holder,
         WalletType $type,
         string $accountNumber,
         string $accountName,
         MomoNetwork $network,
     ): WalletAccount {
         // Check for duplicate
-        $exists = $user->walletAccounts()
+        $exists = $holder->walletAccounts()
             ->where('account_number', $accountNumber)
             ->where('type', $type)
             ->exists();
@@ -111,7 +112,7 @@ class WalletService
 
         $resolved = $this->resolveMomoAccount($accountNumber, $network);
 
-        return $user->walletAccounts()->create([
+        return $holder->walletAccounts()->create([
             'type' => $type,
             'account_number' => $resolved['account_number'],
             'account_name' => $resolved['account_name'],
@@ -135,7 +136,7 @@ class WalletService
             ]);
 
             // Auto-set as primary if user has no verified primary
-            $hasPrimary = $wallet->user->walletAccounts()
+            $hasPrimary = $wallet->holder()->walletAccounts()
                 ->where('id', '!=', $wallet->id)
                 ->where('is_primary', true)
                 ->where('is_verified', true)
@@ -151,7 +152,7 @@ class WalletService
         // Pay out any wallet_pending payouts now the designer has a verified
         // account. Done after the commit so no gateway transfer runs while
         // the transaction holds its locks.
-        $this->triggerPendingPayouts($wallet->user);
+        $this->triggerPendingPayouts($wallet->holder());
 
         return $wallet;
     }
@@ -161,13 +162,13 @@ class WalletService
      * Used when designer confirms the resolved account name in a single step.
      */
     public function addAndVerifyWallet(
-        User $user,
+        User|Organization $holder,
         WalletType $type,
         string $accountNumber,
         string $accountName,
         MomoNetwork $network,
     ): WalletAccount {
-        $wallet = $this->addWallet($user, $type, $accountNumber, $accountName, $network);
+        $wallet = $this->addWallet($holder, $type, $accountNumber, $accountName, $network);
 
         return $this->verifyWallet($wallet);
     }
@@ -192,8 +193,8 @@ class WalletService
             ]);
         }
 
-        $userId = $wallet->user_id;
-        $cooldownKey = "wallet:set_primary_cooldown:{$userId}";
+        $holderId = $wallet->user_id ?? $wallet->organization_id;
+        $cooldownKey = "wallet:set_primary_cooldown:{$holderId}";
         $cooldownSeconds = 24 * 60 * 60;
 
         $remainingTtl = (int) Redis::ttl($cooldownKey);
@@ -206,7 +207,7 @@ class WalletService
 
         return DB::transaction(function () use ($wallet, $cooldownKey, $cooldownSeconds): WalletAccount {
             // Unset current primary
-            $wallet->user->walletAccounts()
+            $wallet->holder()->walletAccounts()
                 ->where('id', '!=', $wallet->id)
                 ->where('is_primary', true)
                 ->update(['is_primary' => false]);
@@ -231,13 +232,15 @@ class WalletService
     public function removeWallet(WalletAccount $wallet): void
     {
         // Check if this is the only verified wallet
-        $verifiedCount = $wallet->user->walletAccounts()
+        $holder = $wallet->holder();
+        $verifiedCount = $holder->walletAccounts()
             ->where('is_verified', true)
             ->count();
 
         if ($verifiedCount <= 1 && $wallet->is_verified) {
             // Check for pending/wallet_pending payouts
-            $hasPendingPayouts = $wallet->user->designerOrders()
+            $orders = $holder instanceof Organization ? $holder->orders() : $holder->designerOrders()->whereNull('organization_id');
+            $hasPendingPayouts = $orders
                 ->whereHas('payouts', fn ($q) => $q->whereIn('status', ['pending', 'processing', 'wallet_pending']))
                 ->exists();
 
@@ -249,13 +252,12 @@ class WalletService
         }
 
         $wasPrimary = $wallet->is_primary;
-        $user = $wallet->user;
 
         $wallet->delete();
 
         // If deleted wallet was primary, promote another verified wallet
         if ($wasPrimary) {
-            $nextWallet = $user->walletAccounts()
+            $nextWallet = $holder->walletAccounts()
                 ->where('is_verified', true)
                 ->first();
 
@@ -265,23 +267,23 @@ class WalletService
         }
 
         Log::info('Wallet account removed', [
-            'user_id' => $user->id,
+            'user_id' => $wallet->user_id,
+            'organization_id' => $wallet->organization_id,
             'wallet_type' => $wallet->type->value,
             'account_number' => $wallet->account_number,
         ]);
     }
 
     /**
-     * Trigger processing of any wallet_pending payouts for this user.
-     * Dispatched asynchronously to avoid blocking the wallet verification flow.
+     * Trigger processing of any wallet_pending payouts for this user or atelier.
      */
-    private function triggerPendingPayouts(User $user): void
+    private function triggerPendingPayouts(User|Organization $holder): void
     {
         try {
-            $this->payoutService->processWalletPendingPayouts($user->id);
+            $this->payoutService->processWalletPendingPayouts($holder);
         } catch (\Throwable $e) {
             Log::error('Failed to process wallet_pending payouts after verification', [
-                'user_id' => $user->id,
+                'payee_id' => $holder->id,
                 'error' => $e->getMessage(),
             ]);
         }
