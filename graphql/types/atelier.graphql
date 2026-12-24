@@ -76,3 +76,54 @@ extend type Mutation {
         @feature(key: "ateliers", atelierArg: "id")
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@close")
 }
+
+"An atelier's public page. Only what anyone may see: no contact details, no member who is not a designer."
+type AtelierShowroom {
+    id: ID!
+    name: String!
+    slug: String!
+    description: String
+    logoUrl: String
+    city: String
+    countryCode: String!
+    "True when the atelier takes new orders."
+    isAcceptingOrders: Boolean!
+    "The owner first, then the other members who have a public designer profile."
+    members: [ShowroomMember!]!
+    "Public portfolio images of the members, up to twelve."
+    portfolio: [ShowroomImage!]!
+    "Average rating of the atelier's reviews, 0 when there are none."
+    ratingAvg: Float!
+    totalReviews: Int!
+    "The ten newest reviews of the atelier's orders."
+    reviews: [ReviewType!]!
+}
+
+type ShowroomMember {
+    displayName: String!
+    avatarUrl: String
+    "Links to the member's own designer page."
+    designerSlug: String!
+    isOwner: Boolean!
+}
+
+type ShowroomImage {
+    url: String!
+    thumbnailUrl: String
+    caption: String
+}
+
+type AtelierSlugEntry {
+    slug: String!
+    updatedAt: DateTime!
+}
+
+extend type Query {
+    "An atelier's public page by its slug; null when it doesn't exist, is closed or ateliers are off."
+    atelierShowroom(slug: String!): AtelierShowroom
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierShowroom")
+
+    "Slugs of every open atelier, for the sitemap. Empty while ateliers are not on for everyone."
+    atelierSlugs: [AtelierSlugEntry!]!
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierShowroom@slugs")
+}
