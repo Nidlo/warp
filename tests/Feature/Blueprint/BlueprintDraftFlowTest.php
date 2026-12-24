@@ -194,7 +194,7 @@ it('blocks conversion when the client and designer are the same person', functio
     ]);
 
     expect(fn () => $this->service->convert($draft, $designer))
-        ->toThrow(ValidationException::class, 'cannot place an order with yourself');
+        ->toThrow(ValidationException::class, Order::SELF_ORDER_MESSAGE);
 });
 
 it('treats a converted draft as immutable', function (): void {

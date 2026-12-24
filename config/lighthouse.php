@@ -51,6 +51,9 @@ return [
             // suspended accounts before any field resolves.
             \App\Http\Middleware\EnsureSessionIsValid::class,
 
+            // Binds the checked client, designer or atelier context.
+            \App\Http\Middleware\ResolveActiveContext::class,
+
             // Logs every incoming GraphQL query.
             // Nuwave\Lighthouse\Http\Middleware\LogGraphQLQueries::class,
         ],

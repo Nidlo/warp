@@ -1,0 +1,25 @@
+"A context the user can act in: as a client, as a designer or inside one atelier."
+type ContextOption {
+    "client, designer or organization."
+    kind: String!
+    "The atelier id; null for client and designer."
+    id: ID
+    "Client, Designer or the atelier name."
+    name: String!
+    "The atelier logo; null for client and designer."
+    logoUrl: String
+}
+
+extend type Query {
+    "Every context the signed-in user may switch to, personal ones first."
+    myContexts: [ContextOption!]! @guard @feature(key: "account_switcher") @field(resolver: "App\\GraphQL\\Queries\\MyContexts")
+}
+
+extend type Mutation {
+    "Act as another context for the rest of the session. Returns the new active context."
+    switchContext(kind: String!, id: ID): String!
+        @guard
+        @feature(key: "account_switcher")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\SwitchContext")
+}
