@@ -204,7 +204,10 @@ type OrderConnection {
 }
 
 input CreateOrderInput {
-    designerId: ID!
+    "The designer's slug or user id. Leave out when ordering from an atelier."
+    designerId: ID
+    "Order from this atelier instead of a designer; the order belongs to the atelier."
+    atelierId: ID
     measurementId: ID
     blueprint: JSON!
     budgetMin: Int!

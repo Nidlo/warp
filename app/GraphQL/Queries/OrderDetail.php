@@ -29,7 +29,8 @@ final readonly class OrderDetail
 
         $user = auth()->user();
 
-        if ($order->client_id !== $user->id && $order->designer_id !== $user->id) {
+        $isParty = $order->client_id === $user->id || $order->designer_id === $user->id;
+        if (! $isParty && ! $order->organization?->hasMember($user)) {
             throw ValidationException::withMessages([
                 'authorization' => ['You do not have access to this order.'],
             ]);

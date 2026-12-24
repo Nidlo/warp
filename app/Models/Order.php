@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentScheduleStage;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -27,6 +28,7 @@ class Order extends Model
     protected $fillable = [
         'client_id',
         'designer_id',
+        'organization_id',
         'measurement_id',
         'blueprint',
         'status',
@@ -166,6 +168,27 @@ class Order extends Model
     public function designer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'designer_id');
+    }
+
+    /**
+     * The atelier that took this order; null for a designer's personal order.
+     *
+     * @return BelongsTo<Organization, $this>
+     */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /**
+     * Orders a designer took in their own name, never an atelier's.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopePersonal(Builder $query): Builder
+    {
+        return $query->whereNull('organization_id');
     }
 
     public function measurement(): BelongsTo
