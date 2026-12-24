@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\DesignerInvitation;
 use App\Models\Order;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,11 +12,9 @@ it('keeps a client\'s orders and client profile after they become a designer', f
     $client = User::factory()->client()->create();
     $client->clientProfile()->create();
     $order = Order::factory()->create(['client_id' => $client->id]);
-    $code = DesignerInvitation::issue(null)['code'];
 
     $this->actingAs($client, 'sanctum')->postJson('/graphql', [
-        'query' => 'mutation ($code: String) { becomeDesigner(inviteCode: $code) { isDesigner } }',
-        'variables' => ['code' => $code],
+        'query' => 'mutation { becomeDesigner { isDesigner } }',
     ])->assertJsonPath('data.becomeDesigner.isDesigner', true);
 
     $client->refresh();

@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Testing;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Testing\TestingLoginRequest;
-use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\PhoneValidationService;
@@ -42,7 +41,7 @@ class TestingAuthController extends Controller
             : $this->authService->findOrCreateByEmail($request->validated('email'))['user'];
 
         if ($request->validated('role') === 'designer' && ! $user->isDesigner()) {
-            $this->authService->becomeDesigner($user, DesignerInvitation::issue(null, 'e2e')['code']);
+            $this->authService->becomeDesigner($user);
         }
 
         if ($request->boolean('onboarded')) {
@@ -59,14 +58,6 @@ class TestingAuthController extends Controller
             'isDesigner' => $user->isDesigner(),
             'isOnboarded' => $user->onboarded_at !== null,
         ]);
-    }
-
-    /**
-     * Issue a one-time designer invite code for an e2e signup.
-     */
-    public function designerInvite(): JsonResponse
-    {
-        return response()->json(['code' => DesignerInvitation::issue(null, 'e2e')['code']]);
     }
 
     /**
