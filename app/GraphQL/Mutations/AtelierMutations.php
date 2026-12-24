@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Enums\DefaultAtelierRole;
+use App\Http\Middleware\ResolveActiveContext;
 use App\Models\AtelierRole;
+use App\Models\DesignerProfile;
 use App\Models\Organization;
+use App\Models\OrganizationMember;
 use App\Models\User;
 use App\Services\Atelier\AtelierService;
 use GraphQL\Error\Error;
@@ -107,6 +110,72 @@ final readonly class AtelierMutations
         $user = Auth::user();
 
         return $user;
+    }
+
+    /**
+     * @param  array{atelierId: string}  $args
+     * @return list<array<string, mixed>>
+     */
+    public function members(mixed $root, array $args): array
+    {
+        $atelier = $this->memberAtelier($args['atelierId']);
+        $viewer = $this->viewer();
+
+        return $atelier->members()
+            ->with(['user.designerProfile', 'atelierRole'])
+            ->orderBy('joined_at')
+            ->get()
+            ->filter(fn (OrganizationMember $member): bool => $member->user instanceof User)
+            ->sortBy(fn (OrganizationMember $member): int => $member->user_id === $atelier->owner_id ? 0 : 1)
+            ->map(function (OrganizationMember $member) use ($atelier, $viewer): array {
+                /** @var User $user */
+                $user = $member->user;
+                /** @var DesignerProfile|null $profile */
+                $profile = $user->designerProfile;
+                /** @var AtelierRole|null $role */
+                $role = $member->atelierRole;
+
+                return [
+                    'userId' => $user->id,
+                    'name' => $profile?->display_name ?? $user->first_name ?? 'Member',
+                    'avatarUrl' => $user->avatar_url,
+                    'roleName' => $role?->name,
+                    'isOwner' => $user->id === $atelier->owner_id,
+                    'isYou' => $user->id === $viewer->id,
+                    'joinedAt' => $member->joined_at,
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Leaving also drops the atelier from the session, so the next page
+     * opens in the member's own context instead of an access error.
+     *
+     * @param  array{atelierId: string}  $args
+     */
+    public function leave(mixed $root, array $args): bool
+    {
+        $atelier = $this->memberAtelier($args['atelierId']);
+        $this->ateliers->leave($atelier, $this->viewer());
+
+        $session = request()->hasSession() ? request()->session() : null;
+        if ($session?->get(ResolveActiveContext::SESSION_KEY) === 'organization:'.$atelier->id) {
+            $session->forget(ResolveActiveContext::SESSION_KEY);
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array{atelierId: string, userId: string}  $args
+     */
+    public function removeMember(mixed $root, array $args): bool
+    {
+        $this->ateliers->removeMember($this->memberAtelier($args['atelierId']), $this->viewer(), $args['userId']);
+
+        return true;
     }
 
     private function memberAtelier(string $id): Organization

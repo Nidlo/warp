@@ -187,3 +187,37 @@ extend type Mutation {
         @throttle(maxAttempts: 10, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@accept")
 }
+
+"A person in an atelier, as the other members see them. No contact details."
+type AtelierMember {
+    userId: ID!
+    name: String!
+    avatarUrl: String
+    roleName: String
+    isOwner: Boolean!
+    "True for the viewer's own row."
+    isYou: Boolean!
+    joinedAt: DateTime
+}
+
+extend type Query {
+    "The people in an atelier the viewer belongs to: the owner first, then by joining date."
+    atelierMembers(atelierId: ID!): [AtelierMember!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@members")
+}
+
+extend type Mutation {
+    "Leave an atelier. The owner gives it to another member first."
+    leaveAtelier(atelierId: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@leave")
+
+    "Remove a member at once. Owner and members who manage members."
+    removeAtelierMember(atelierId: ID!, userId: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@removeMember")
+}

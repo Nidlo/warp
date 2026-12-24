@@ -126,6 +126,34 @@ class AtelierService
         return $atelier->refresh();
     }
 
+    public const OWNER_CANNOT_LEAVE = 'Give the atelier to another member before you leave';
+
+    public function leave(Organization $atelier, User $member): void
+    {
+        if ($atelier->isOwnedBy($member)) {
+            throw new Error(self::OWNER_CANNOT_LEAVE);
+        }
+
+        $atelier->members()->where('user_id', $member->id)->delete();
+        $this->log('atelier.member_left', $member, $atelier, ['user_id' => $member->id]);
+    }
+
+    /** Remove a member; the owner can't be removed. Needs the manage-members permission. */
+    public function removeMember(Organization $atelier, User $actor, string $userId): void
+    {
+        if (! $atelier->allows($actor, AtelierPermission::ManageMembers)) {
+            throw new Error(AtelierInvitationService::NO_PERMISSION);
+        }
+        if ((string) $atelier->owner_id === $userId) {
+            throw new Error("The owner can't be removed");
+        }
+
+        $removed = $atelier->members()->where('user_id', $userId)->delete();
+        if ($removed > 0) {
+            $this->log('atelier.member_removed', $actor, $atelier, ['user_id' => $userId]);
+        }
+    }
+
     public function close(Organization $atelier, User $actor): void
     {
         $this->ensureOwner($atelier, $actor);
