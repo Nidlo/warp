@@ -18,7 +18,7 @@ class OrganizationMember extends Model
     protected $fillable = [
         'organization_id',
         'user_id',
-        'role',
+        'atelier_role_id',
         'joined_at',
     ];
 
@@ -32,6 +32,11 @@ class OrganizationMember extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
+    }
+
+    public function atelierRole(): BelongsTo
+    {
+        return $this->belongsTo(AtelierRole::class);
     }
 
     public function user(): BelongsTo

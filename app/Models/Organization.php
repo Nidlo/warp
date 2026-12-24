@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DefaultAtelierRole;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -43,6 +44,16 @@ class Organization extends Model
     public function members(): HasMany
     {
         return $this->hasMany(OrganizationMember::class);
+    }
+
+    public function roles(): HasMany
+    {
+        return $this->hasMany(AtelierRole::class);
+    }
+
+    public function defaultRole(DefaultAtelierRole $key): AtelierRole
+    {
+        return $this->roles()->where('default_key', $key->value)->firstOrFail();
     }
 
     public function isOwnedBy(User $user): bool

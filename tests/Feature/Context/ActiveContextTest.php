@@ -27,7 +27,7 @@ beforeEach(function (): void {
     $this->atelier = Organization::create(['name' => 'Kente House', 'owner_id' => $this->owner->id]);
     $this->member = User::factory()->create();
     $this->member->clientProfile()->create();
-    OrganizationMember::create(['organization_id' => $this->atelier->id, 'user_id' => $this->member->id, 'role' => 'member', 'joined_at' => now()]);
+    OrganizationMember::create(['organization_id' => $this->atelier->id, 'user_id' => $this->member->id, 'joined_at' => now()]);
     app(FeatureSwitches::class)->update(FeatureKey::Ateliers, true);
 });
 

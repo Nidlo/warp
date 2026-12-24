@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\DefaultAtelierRole;
 use App\Http\Middleware\ResolveActiveContext;
+use App\Models\AtelierRole;
 use App\Models\Organization;
 use App\Models\User;
 use App\Services\Atelier\AtelierService;
@@ -70,6 +72,27 @@ final readonly class AtelierMutations
         $this->ateliers->close($this->memberAtelier($args['id']), $this->viewer());
 
         return true;
+    }
+
+    /**
+     * @param  array{atelierId: string}  $args
+     * @return list<AtelierRole>
+     */
+    public function roles(mixed $root, array $args): array
+    {
+        $order = array_flip(array_map(fn (DefaultAtelierRole $role): string => $role->value, DefaultAtelierRole::cases()));
+
+        return $this->memberAtelier($args['atelierId'])->roles()->get()
+            ->sortBy(fn (AtelierRole $role): string => $role->default_key !== null
+                ? sprintf('0%02d', $order[$role->default_key->value])
+                : '1'.mb_strtolower($role->name))
+            ->values()
+            ->all();
+    }
+
+    public function isDefaultRole(AtelierRole $role): bool
+    {
+        return $role->default_key !== null;
     }
 
     public function isOwner(Organization $atelier): bool

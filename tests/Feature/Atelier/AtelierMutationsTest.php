@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DefaultAtelierRole;
 use App\Enums\FeatureKey;
 use App\Filament\Resources\OrganizationResource;
 use App\Filament\Resources\OrganizationResource\Pages\ListOrganizations;
@@ -38,6 +39,11 @@ function makeAtelier(User $owner, string $name = 'Kente House'): Organization
     return app(AtelierService::class)->create($owner, ['name' => $name]);
 }
 
+function roleOf(Organization $atelier, User $user): ?DefaultAtelierRole
+{
+    return $atelier->members()->where('user_id', $user->id)->with('atelierRole')->first()?->atelierRole?->default_key;
+}
+
 const CREATE_ATELIER = 'mutation ($input: AtelierInput!) { createAtelier(input: $input) { id name city isOwner } }';
 
 it('creates an atelier owned by the designer, with an owner membership', function (): void {
@@ -48,7 +54,7 @@ it('creates an atelier owned by the designer, with an owner membership', functio
 
     $atelier = Organization::query()->findOrFail($response->json('data.createAtelier.id'));
     expect($atelier->owner_id)->toBe($this->designer->id)
-        ->and($atelier->members()->where('user_id', $this->designer->id)->value('role'))->toBe('owner')
+        ->and(roleOf($atelier, $this->designer))->toBe(DefaultAtelierRole::Owner)
         ->and(AuditLog::query()->where('action', 'atelier.created')->where('subject_id', $atelier->id)->exists())->toBeTrue();
 });
 
@@ -80,7 +86,7 @@ it('rejects a name that is too short and a country Nidlo does not work in', func
 it('lets only the owner edit the atelier', function (): void {
     $atelier = makeAtelier($this->designer);
     $member = User::factory()->create();
-    OrganizationMember::create(['organization_id' => $atelier->id, 'user_id' => $member->id, 'role' => 'member', 'joined_at' => now()]);
+    OrganizationMember::create(['organization_id' => $atelier->id, 'user_id' => $member->id, 'joined_at' => now()]);
     $query = 'mutation ($id: ID!, $input: AtelierInput!) { updateAtelier(id: $id, input: $input) { name } }';
 
     atelierGql($member, $query, ['id' => $atelier->id, 'input' => ['name' => 'Taken over']])
@@ -102,7 +108,7 @@ it('answers the same for a foreign atelier as for a missing one', function (stri
 it('transfers ownership to a member with a designer profile only', function (): void {
     $atelier = makeAtelier($this->designer);
     $member = User::factory()->designer()->create();
-    OrganizationMember::create(['organization_id' => $atelier->id, 'user_id' => $member->id, 'role' => 'member', 'joined_at' => now()]);
+    OrganizationMember::create(['organization_id' => $atelier->id, 'user_id' => $member->id, 'joined_at' => now()]);
     $query = 'mutation ($id: ID!, $to: ID!) { transferAtelier(id: $id, newOwnerId: $to) { isOwner } }';
 
     atelierGql($this->designer, $query, ['id' => $atelier->id, 'to' => $member->id])
@@ -113,7 +119,8 @@ it('transfers ownership to a member with a designer profile only', function (): 
         ->assertJsonPath('data.transferAtelier.isOwner', false);
 
     expect($atelier->fresh()->owner_id)->toBe($member->id)
-        ->and($atelier->members()->where('user_id', $this->designer->id)->value('role'))->toBe('admin');
+        ->and(roleOf($atelier, $this->designer))->toBe(DefaultAtelierRole::Admin)
+        ->and(roleOf($atelier, $member))->toBe(DefaultAtelierRole::Owner);
 });
 
 it('refuses to transfer to someone outside the atelier', function (): void {

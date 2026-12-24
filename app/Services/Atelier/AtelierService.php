@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Atelier;
 
+use App\Enums\AtelierPermission;
+use App\Enums\DefaultAtelierRole;
 use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
@@ -46,10 +48,17 @@ class AtelierService
 
         return DB::transaction(function () use ($owner, $attributes): Organization {
             $atelier = Organization::create([...$attributes, 'owner_id' => $owner->id]);
+            foreach (DefaultAtelierRole::cases() as $role) {
+                $atelier->roles()->create([
+                    'name' => $role->label(),
+                    'permissions' => array_map(fn (AtelierPermission $permission): string => $permission->value, $role->permissions()),
+                    'default_key' => $role,
+                ]);
+            }
             OrganizationMember::create([
                 'organization_id' => $atelier->id,
                 'user_id' => $owner->id,
-                'role' => 'owner',
+                'atelier_role_id' => $atelier->defaultRole(DefaultAtelierRole::Owner)->id,
                 'joined_at' => now(),
             ]);
             $this->log('atelier.created', $owner, $atelier, ['after' => $attributes]);
@@ -105,8 +114,10 @@ class AtelierService
 
         DB::transaction(function () use ($atelier, $actor, $newOwner): void {
             $atelier->update(['owner_id' => $newOwner->id]);
-            $atelier->members()->where('user_id', $newOwner->id)->update(['role' => 'owner']);
-            $atelier->members()->where('user_id', $actor->id)->update(['role' => 'admin']);
+            $atelier->members()->where('user_id', $newOwner->id)
+                ->update(['atelier_role_id' => $atelier->defaultRole(DefaultAtelierRole::Owner)->id]);
+            $atelier->members()->where('user_id', $actor->id)
+                ->update(['atelier_role_id' => $atelier->defaultRole(DefaultAtelierRole::Admin)->id]);
             $this->log('atelier.ownership_transferred', $actor, $atelier, ['before' => $actor->id, 'after' => $newOwner->id]);
         });
 
