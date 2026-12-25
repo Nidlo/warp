@@ -10,20 +10,20 @@ type OrderType {
     measurementId: ID @rename(attribute: "measurement_id")
     blueprint: JSON!
     status: String! @rename(attribute: "status_value")
-    budgetMin: Int! @rename(attribute: "budget_min")
-    budgetMax: Int! @rename(attribute: "budget_max")
-    counterPrice: Int @rename(attribute: "counter_price")
+    budgetMin: Int @rename(attribute: "budget_min") @orderVisible(permission: "see_price")
+    budgetMax: Int @rename(attribute: "budget_max") @orderVisible(permission: "see_price")
+    counterPrice: Int @rename(attribute: "counter_price") @orderVisible(permission: "see_price")
     counterMessage: String @rename(attribute: "counter_message")
     "Party (client or designer) who put the outstanding proposal on the table. Null when there's no pending proposal. The FE uses this to decide whether to render Accept vs Counter."
     counterPriceBy: User @belongsTo(relation: "counterPriceBy")
     "When the outstanding proposal was made. Null when no pending proposal."
     counterPriceAt: DateTime @rename(attribute: "counter_price_at")
     declineReason: String @rename(attribute: "decline_reason")
-    confirmedPrice: Int @rename(attribute: "confirmed_price")
+    confirmedPrice: Int @rename(attribute: "confirmed_price") @orderVisible(permission: "see_price")
     deadline: DateTime!
     deadlineStart: DateTime @rename(attribute: "deadline_start")
     isRush: Boolean! @rename(attribute: "is_rush")
-    notes: String
+    notes: String @orderVisible(permission: "see_comments")
     deliveredAt: DateTime @rename(attribute: "delivered_at")
     cancelledAt: DateTime @rename(attribute: "cancelled_at")
     cancelReason: String @rename(attribute: "cancel_reason")
@@ -35,20 +35,40 @@ type OrderType {
     measurement: MeasurementType @belongsTo
     updates: [OrderUpdateType!]! @hasMany
     "Cost-book entries (formerly `materials`)."
-    items: [OrderItemType!]! @hasMany
+    items: [OrderItemType!]! @hasMany @orderVisible(permission: "see_materials")
     "Deprecated alias for `items` - kept for one release."
-    materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.")
+    materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.") @orderVisible(permission: "see_materials")
     garmentEases: [OrderGarmentEaseType!]! @hasMany(relation: "garmentEases")
-    conversation: ConversationType @hasOne
-    payments: [PaymentType!]! @hasMany
-    payouts: [PayoutType!]! @hasMany
-    externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments")
-    paymentSummary: PaymentSummary @rename(attribute: "payment_summary")
+    conversation: ConversationType @hasOne @orderVisible(permission: "see_comments")
+    payments: [PaymentType!]! @hasMany @orderVisible(permission: "see_price")
+    payouts: [PayoutType!]! @hasMany @orderVisible(permission: "see_price")
+    externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments") @orderVisible(permission: "see_price")
+    paymentSummary: PaymentSummary @rename(attribute: "payment_summary") @orderVisible(permission: "see_price")
     "Designer-defined installments per production stage. Empty when the designer hasn't set a custom schedule - the legacy 50/50 deposit/balance split is derived inside paymentSummary in that case."
-    paymentSchedule: [PaymentScheduleItemType!]! @hasMany(relation: "paymentScheduleItems")
+    paymentSchedule: [PaymentScheduleItemType!]! @hasMany(relation: "paymentScheduleItems") @orderVisible(permission: "see_price")
     "Designer-issued shareable payment links for this order. Newest first. Designers see this; clients see only the link they were given via the receiving page."
-    paymentLinks: [PaymentLinkType!]! @hasMany(relation: "paymentLinks")
+    paymentLinks: [PaymentLinkType!]! @hasMany(relation: "paymentLinks") @orderVisible(permission: "see_price")
     review: ReviewType @hasOne
+    "Which of see_price, see_cost_book, see_materials and see_comments the viewer holds on this order. All four outside an atelier."
+    viewerCan: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@viewerCan")
+    "What each atelier member may see on this order. Only for the atelier owner and members who manage roles; empty otherwise."
+    memberAccess: [OrderMemberAccess!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@memberAccess")
+}
+
+"One atelier member's access to an order."
+type OrderMemberAccess {
+    userId: ID!
+    name: String!
+    roleName: String
+    "The per-order keys they hold now, after any override."
+    permissions: [String!]!
+    "Keys the owner set on this order over the member's role."
+    overrides: [OrderAccessOverride!]!
+}
+
+type OrderAccessOverride {
+    permission: String!
+    allowed: Boolean!
 }
 
 """
@@ -131,7 +151,7 @@ type OrderUpdateType {
     orderId: ID! @rename(attribute: "order_id")
     fromStatus: String! @rename(attribute: "from_status_value")
     toStatus: String! @rename(attribute: "to_status_value")
-    notes: String
+    notes: String @orderVisible(permission: "see_comments")
     photos: [String!]
     updatedBy: User! @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
@@ -152,9 +172,9 @@ type OrderItemType {
     description: String
     "Free-form list of {label, value} detail pairs. Max 10 entries per item."
     metadata: [OrderItemMetadata!]
-    unitCost: Int! @rename(attribute: "unit_cost")
+    unitCost: Int @rename(attribute: "unit_cost") @orderVisible(permission: "see_cost_book")
     quantity: Int!
-    totalCost: Int! @rename(attribute: "total_cost")
+    totalCost: Int @rename(attribute: "total_cost") @orderVisible(permission: "see_cost_book")
     isPurchased: Boolean! @rename(attribute: "is_purchased")
     createdAt: DateTime! @rename(attribute: "created_at")
 }

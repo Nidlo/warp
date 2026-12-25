@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DefaultAtelierRole;
 use App\Enums\FeatureKey;
 use App\GraphQL\Directives\FeatureDirective;
 use App\Http\Middleware\ResolveActiveContext;
@@ -30,7 +31,12 @@ beforeEach(function (): void {
 
     $this->member = User::factory()->designer()->create();
     DesignerProfile::factory()->create(['user_id' => $this->member->id]);
-    OrganizationMember::create(['organization_id' => $this->atelier->id, 'user_id' => $this->member->id, 'joined_at' => now()]);
+    OrganizationMember::create([
+        'organization_id' => $this->atelier->id,
+        'user_id' => $this->member->id,
+        'atelier_role_id' => $this->atelier->defaultRole(DefaultAtelierRole::Designer)->id,
+        'joined_at' => now(),
+    ]);
 
     $this->client = User::factory()->client()->create();
 });

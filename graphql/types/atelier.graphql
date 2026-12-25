@@ -260,3 +260,12 @@ extend type Mutation {
         @feature(key: "ateliers", atelierArg: "atelierId")
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@removeMember")
 }
+
+extend type Mutation {
+    "Let one member see, or not see, one part of one atelier order over their role. Pass allowed: null to go back to the role."
+    setOrderMemberPermission(orderId: ID!, userId: ID!, permission: String!, allowed: Boolean): Boolean!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@set")
+}

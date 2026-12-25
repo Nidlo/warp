@@ -225,6 +225,12 @@ class Order extends Model
         return $this->belongsTo(User::class, 'counter_price_by');
     }
 
+    /** Per-order access an atelier owner set for members, over their role. */
+    public function memberPermissions(): HasMany
+    {
+        return $this->hasMany(OrderMemberPermission::class);
+    }
+
     public function updates(): HasMany
     {
         return $this->hasMany(OrderUpdate::class)->orderBy('created_at');

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Queries;
 
+use App\Enums\AtelierPermission;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Services\Context\ActiveContext;
@@ -12,7 +13,8 @@ use Illuminate\Database\Eloquent\Builder;
 final readonly class MyOrders
 {
     /**
-     * Inside an atelier: the atelier's orders. Anywhere else: orders the
+     * Inside an atelier: the atelier's orders, for members whose role can
+     * see orders. Anywhere else: orders the
      * user placed, plus orders they took in their own name.
      *
      * @param  array{status?: string, first?: int, page?: int}  $args
@@ -28,7 +30,9 @@ final readonly class MyOrders
         $query = Order::query()
             ->when(
                 $context?->atelier !== null,
-                fn (Builder $q) => $q->where('organization_id', $context->atelier->id),
+                fn (Builder $q) => $context->atelier->allows($user, AtelierPermission::ViewOrders)
+                    ? $q->where('organization_id', $context->atelier->id)
+                    : $q->whereKey([]),
                 fn (Builder $q) => $q->where(fn (Builder $mine) => $mine
                     ->where('client_id', $user->id)
                     ->orWhere(fn (Builder $designed) => $designed->where('designer_id', $user->id)->personal())),
