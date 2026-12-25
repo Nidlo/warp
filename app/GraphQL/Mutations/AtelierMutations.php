@@ -139,6 +139,7 @@ final readonly class AtelierMutations
                     'userId' => $user->id,
                     'name' => $profile?->display_name ?? $user->first_name ?? 'Member',
                     'avatarUrl' => $user->avatar_url,
+                    'roleId' => $role?->id,
                     'roleName' => $role?->name,
                     'isOwner' => $user->id === $atelier->owner_id,
                     'isYou' => $user->id === $viewer->id,

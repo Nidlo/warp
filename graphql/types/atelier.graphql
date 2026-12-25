@@ -9,6 +9,8 @@ type Atelier {
     countryCode: String! @rename(attribute: "country_code")
     "True when the viewer owns this atelier."
     isOwner: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@isOwner")
+    "Permission keys the viewer holds here; the owner holds every key."
+    viewerPermissions: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@viewerPermissions")
 }
 
 type AtelierRole {
@@ -18,6 +20,12 @@ type AtelierRole {
     permissions: [String!]!
     "True for the five roles every atelier starts with."
     isDefault: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@isDefaultRole")
+}
+
+input AtelierRoleInput {
+    name: String!
+    "Permission keys, as in the AtelierPermission enum."
+    permissions: [String!]!
 }
 
 input AtelierInput {
@@ -41,6 +49,36 @@ extend type Query {
         @guard
         @feature(key: "ateliers", atelierArg: "atelierId")
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@roles")
+}
+
+extend type Mutation {
+    "Create a custom role. Needs the manage-roles permission; a non-owner can only give permissions they hold."
+    createAtelierRole(atelierId: ID!, input: AtelierRoleInput!): AtelierRole!
+        @guard
+        @feature(key: "atelier_roles", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@create")
+
+    "Rename a custom role or change its permissions. Every member with it is affected at once."
+    updateAtelierRole(id: ID!, input: AtelierRoleInput!): AtelierRole!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@update")
+
+    "Delete a custom role that no member or pending invite holds."
+    deleteAtelierRole(id: ID!): Boolean!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@delete")
+
+    "Give a member another role. Needs the manage-members permission; not for the owner or yourself."
+    setAtelierMemberRole(atelierId: ID!, userId: ID!, roleId: ID!): Boolean!
+        @guard
+        @feature(key: "atelier_roles", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@setMemberRole")
 }
 
 extend type Mutation {
@@ -193,6 +231,7 @@ type AtelierMember {
     userId: ID!
     name: String!
     avatarUrl: String
+    roleId: ID
     roleName: String
     isOwner: Boolean!
     "True for the viewer's own row."
