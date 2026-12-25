@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Auth\AdminVerificationService;
 use App\Services\Auth\TwoFactorService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 
 uses(RefreshDatabase::class);
@@ -142,4 +143,32 @@ it('generates and verifies an SMS OTP', function (): void {
 
 it('returns false when verifyCode is called with TOTP (handled by TwoFactorService instead)', function (): void {
     expect($this->service->verifyCode($this->user, AdminVerificationMethod::Totp, '123456'))->toBeFalse();
+});
+
+it('logs the admin email code when running locally', function (): void {
+    Log::spy();
+    app()['env'] = 'local';
+
+    try {
+        $code = $this->service->sendCode($this->user, AdminVerificationMethod::Email);
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    Log::shouldHaveReceived('info')
+        ->with("Local admin email code for admin@example.test: {$code}")
+        ->once();
+});
+
+it('never logs the admin code outside local', function (): void {
+    Log::spy();
+    app()['env'] = 'production';
+
+    try {
+        $code = $this->service->sendCode($this->user, AdminVerificationMethod::Email);
+    } finally {
+        app()['env'] = 'testing';
+    }
+
+    Log::shouldNotHaveReceived('info', ["Local admin email code for admin@example.test: {$code}"]);
 });

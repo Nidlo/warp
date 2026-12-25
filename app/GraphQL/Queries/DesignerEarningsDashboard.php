@@ -56,17 +56,19 @@ class DesignerEarningsDashboard
 
         $payouts = Payout::query()
             ->where('designer_id', $designerId)
+            ->personal()
             ->orderByDesc('created_at')
             ->get();
 
         $externals = ExternalPayment::query()
-            ->whereHas('order', fn ($q) => $q->where('designer_id', $designerId))
+            ->whereHas('order', fn ($q) => $q->where('designer_id', $designerId)->whereNull('organization_id'))
             ->where('status', '!=', ExternalPaymentStatus::Rejected->value)
             ->orderByDesc('created_at')
             ->get();
 
         $orders = Order::query()
             ->where('designer_id', $designerId)
+            ->personal()
             ->whereIn('status', array_map(fn (OrderStatus $s) => $s->value, self::COUNTABLE_ORDER_STATUSES))
             ->whereNotNull('confirmed_price')
             ->with(['payments', 'externalPayments'])

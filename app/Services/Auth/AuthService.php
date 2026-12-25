@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
-use App\Models\DesignerInvitation;
 use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\User;
@@ -385,37 +384,16 @@ class AuthService
     }
 
     /**
-     * Make a user a designer by creating their designer profile (idempotent).
+     * Make a user a designer by creating their designer profile. Signup is
+     * open; admins review designers afterwards. Calling it again is a no-op.
      */
-    /**
-     * Designer signup is invite-only: a new designer must present an unused,
-     * unexpired code. It is consumed in the same transaction that creates
-     * the profile, under a row lock, so one code makes exactly one designer.
-     */
-    public function becomeDesigner(User $user, ?string $inviteCode): User
+    public function becomeDesigner(User $user): User
     {
         if ($user->isDesigner()) {
             return $user;
         }
 
-        DB::transaction(function () use ($user, $inviteCode): void {
-            $invitation = $inviteCode === null || trim($inviteCode) === ''
-                ? null
-                : DesignerInvitation::query()
-                    ->where('code_hash', DesignerInvitation::hashCode($inviteCode))
-                    ->lockForUpdate()
-                    ->first();
-
-            if ($invitation === null || ! $invitation->isUsable()) {
-                throw ValidationException::withMessages([
-                    'inviteCode' => ['That invite code isn\'t valid or has already been used.'],
-                ]);
-            }
-
-            $invitation->update(['used_by' => $user->id, 'used_at' => now()]);
-
-            $this->createDesignerProfile($user);
-        });
+        $this->createDesignerProfile($user);
 
         return $user->refresh();
     }

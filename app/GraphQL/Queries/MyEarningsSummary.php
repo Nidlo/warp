@@ -48,6 +48,7 @@ class MyEarningsSummary
 
         $payouts = Payout::query()
             ->where('designer_id', $designerId)
+            ->personal()
             ->whereBetween('created_at', [$from, $to])
             ->orderByDesc('created_at')
             ->get();
@@ -57,7 +58,7 @@ class MyEarningsSummary
         // gross/net. The dashboard panel surfaces pendings in its own
         // bucket (Slice 1).
         $externals = ExternalPayment::query()
-            ->whereHas('order', fn ($q) => $q->where('designer_id', $designerId))
+            ->whereHas('order', fn ($q) => $q->where('designer_id', $designerId)->whereNull('organization_id'))
             ->where('status', ExternalPaymentStatus::Confirmed)
             ->whereBetween('created_at', [$from, $to])
             ->with('order:id,designer_id')

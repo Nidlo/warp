@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PaymentScheduleStage;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -27,6 +28,7 @@ class Order extends Model
     protected $fillable = [
         'client_id',
         'designer_id',
+        'organization_id',
         'measurement_id',
         'blueprint',
         'status',
@@ -168,6 +170,40 @@ class Order extends Model
         return $this->belongsTo(User::class, 'designer_id');
     }
 
+    /**
+     * The atelier that took this order; null for a designer's personal order.
+     *
+     * @return BelongsTo<Organization, $this>
+     */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /**
+     * Whose wallet this order's money is paid into: the atelier that took
+     * it, even after the atelier closed, else the designer.
+     */
+    public function payee(): User|Organization|null
+    {
+        if ($this->organization_id !== null) {
+            return Organization::withTrashed()->find($this->organization_id);
+        }
+
+        return $this->designer;
+    }
+
+    /**
+     * Orders a designer took in their own name, never an atelier's.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopePersonal(Builder $query): Builder
+    {
+        return $query->whereNull('organization_id');
+    }
+
     public function measurement(): BelongsTo
     {
         return $this->belongsTo(Measurement::class);
@@ -187,6 +223,12 @@ class Order extends Model
     public function counterPriceBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'counter_price_by');
+    }
+
+    /** Per-order access an atelier owner set for members, over their role. */
+    public function memberPermissions(): HasMany
+    {
+        return $this->hasMany(OrderMemberPermission::class);
     }
 
     public function updates(): HasMany

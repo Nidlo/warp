@@ -1,0 +1,271 @@
+"A team workspace (stored as an organization)."
+type Atelier {
+    id: ID!
+    name: String!
+    slug: String!
+    description: String
+    logoUrl: String @rename(attribute: "logo_url")
+    city: String
+    countryCode: String! @rename(attribute: "country_code")
+    "True when the viewer owns this atelier."
+    isOwner: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@isOwner")
+    "Permission keys the viewer holds here; the owner holds every key."
+    viewerPermissions: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@viewerPermissions")
+}
+
+type AtelierRole {
+    id: ID!
+    name: String!
+    "Permission keys, as in the AtelierPermission enum."
+    permissions: [String!]!
+    "True for the five roles every atelier starts with."
+    isDefault: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@isDefaultRole")
+}
+
+input AtelierRoleInput {
+    name: String!
+    "Permission keys, as in the AtelierPermission enum."
+    permissions: [String!]!
+}
+
+input AtelierInput {
+    name: String!
+    description: String
+    city: String
+    countryCode: String
+}
+
+extend type Query {
+    "An atelier the viewer owns or belongs to."
+    atelier(id: ID!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@find")
+}
+
+extend type Query {
+    "The roles of an atelier the viewer belongs to: the defaults first, then custom roles by name."
+    atelierRoles(atelierId: ID!): [AtelierRole!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@roles")
+}
+
+extend type Mutation {
+    "Create a custom role. Needs the manage-roles permission; a non-owner can only give permissions they hold."
+    createAtelierRole(atelierId: ID!, input: AtelierRoleInput!): AtelierRole!
+        @guard
+        @feature(key: "atelier_roles", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@create")
+
+    "Rename a custom role or change its permissions. Every member with it is affected at once."
+    updateAtelierRole(id: ID!, input: AtelierRoleInput!): AtelierRole!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@update")
+
+    "Delete a custom role that no member or pending invite holds."
+    deleteAtelierRole(id: ID!): Boolean!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@delete")
+
+    "Give a member another role. Needs the manage-members permission; not for the owner or yourself."
+    setAtelierMemberRole(atelierId: ID!, userId: ID!, roleId: ID!): Boolean!
+        @guard
+        @feature(key: "atelier_roles", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierRoleMutations@setMemberRole")
+}
+
+extend type Mutation {
+    "Create an atelier owned by the viewer. Needs a designer profile."
+    createAtelier(input: AtelierInput!): Atelier!
+        @guard
+        @feature(key: "ateliers")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@create")
+
+    "Edit an atelier's details. Owner only."
+    updateAtelier(id: ID!, input: AtelierInput!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@update")
+
+    "Replace an atelier's logo. Owner only."
+    updateAtelierLogo(id: ID!, file: Upload!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@logo")
+
+    "Hand the atelier to another member with a designer profile. Owner only."
+    transferAtelier(id: ID!, newOwnerId: ID!): Atelier!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@transfer")
+
+    "Close the atelier for every member. Owner only."
+    closeAtelier(id: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "id")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@close")
+}
+
+"An atelier's public page. Only what anyone may see: no contact details, no member who is not a designer."
+type AtelierShowroom {
+    id: ID!
+    name: String!
+    slug: String!
+    description: String
+    logoUrl: String
+    city: String
+    countryCode: String!
+    "True when the atelier takes new orders."
+    isAcceptingOrders: Boolean!
+    "The owner first, then the other members who have a public designer profile."
+    members: [ShowroomMember!]!
+    "Public portfolio images of the members, up to twelve."
+    portfolio: [ShowroomImage!]!
+    "Average rating of the atelier's reviews, 0 when there are none."
+    ratingAvg: Float!
+    totalReviews: Int!
+    "The ten newest reviews of the atelier's orders."
+    reviews: [ReviewType!]!
+}
+
+type ShowroomMember {
+    displayName: String!
+    avatarUrl: String
+    "Links to the member's own designer page."
+    designerSlug: String!
+    isOwner: Boolean!
+}
+
+type ShowroomImage {
+    url: String!
+    thumbnailUrl: String
+    caption: String
+}
+
+type AtelierSlugEntry {
+    slug: String!
+    updatedAt: DateTime!
+}
+
+extend type Query {
+    "An atelier's public page by its slug; null when it doesn't exist, is closed or ateliers are off."
+    atelierShowroom(slug: String!): AtelierShowroom
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierShowroom")
+
+    "Slugs of every open atelier, for the sitemap. Empty while ateliers are not on for everyone."
+    atelierSlugs: [AtelierSlugEntry!]!
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierShowroom@slugs")
+}
+
+"An invitation to join an atelier, as its owner and admins see it."
+type AtelierInvitation {
+    id: ID!
+    "The email or phone it was sent to; null for an open link."
+    contact: String
+    roleName: String!
+    "pending, used, revoked or expired."
+    status: String!
+    createdAt: DateTime!
+    expiresAt: DateTime!
+}
+
+type AtelierInviteLink {
+    invitation: AtelierInvitation!
+    "The path that opens the invite, with its token. Shown this once."
+    link: String!
+}
+
+"What someone sees before joining through an invite."
+type AtelierInvitePreview {
+    atelierName: String!
+    atelierLogoUrl: String
+    roleName: String!
+}
+
+extend type Query {
+    "Invitations of an atelier, newest first. Owner and members who manage members."
+    atelierInvitations(atelierId: ID!): [AtelierInvitation!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@list")
+
+    "Preview an invite by its token; null when it can't be used."
+    atelierInvite(token: String!): AtelierInvitePreview
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@preview")
+}
+
+extend type Mutation {
+    "Invite someone with a role, by email, phone or an open link."
+    inviteToAtelier(atelierId: ID!, roleId: ID!, contact: String): AtelierInviteLink!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@invite")
+
+    "Stop a pending invite from being used."
+    revokeAtelierInvitation(id: ID!): AtelierInvitation!
+        @guard
+        @feature(key: "ateliers")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@revoke")
+
+    "Join the atelier an invite is for."
+    acceptAtelierInvite(token: String!): Atelier!
+        @guard
+        @feature(key: "ateliers")
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierInvitationMutations@accept")
+}
+
+"A person in an atelier, as the other members see them. No contact details."
+type AtelierMember {
+    userId: ID!
+    name: String!
+    avatarUrl: String
+    roleId: ID
+    roleName: String
+    isOwner: Boolean!
+    "True for the viewer's own row."
+    isYou: Boolean!
+    joinedAt: DateTime
+}
+
+extend type Query {
+    "The people in an atelier the viewer belongs to: the owner first, then by joining date."
+    atelierMembers(atelierId: ID!): [AtelierMember!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@members")
+}
+
+extend type Mutation {
+    "Leave an atelier. The owner gives it to another member first."
+    leaveAtelier(atelierId: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@leave")
+
+    "Remove a member at once. Owner and members who manage members."
+    removeAtelierMember(atelierId: ID!, userId: ID!): Boolean!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@removeMember")
+}
+
+extend type Mutation {
+    "Let one member see, or not see, one part of one atelier order over their role. Pass allowed: null to go back to the role."
+    setOrderMemberPermission(orderId: ID!, userId: ID!, permission: String!, allowed: Boolean): Boolean!
+        @guard
+        @feature(key: "atelier_roles")
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@set")
+}

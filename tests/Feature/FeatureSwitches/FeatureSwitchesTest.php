@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\FeatureSwitches;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 
@@ -80,6 +81,32 @@ describe('admin page', function (): void {
         foreach (FeatureKey::cases() as $feature) {
             $page->assertSee($feature->label());
         }
+    });
+
+    it('records the admin as actor when only the admin guard is signed in', function (): void {
+        $this->actingAs($this->admin);
+        $page = Livewire::test(FeatureSwitchesPage::class);
+
+        Auth::guard('web')->forgetUser();
+        Auth::guard('admin')->setUser($this->admin);
+
+        $page->set('data.ateliers.everyone', true)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        expect(AuditLog::query()->where('action', 'system.feature_switches_updated')->sole()->actor_id)
+            ->toBe($this->admin->id);
+    });
+
+    it('leaves every switch unchanged when the audit log cannot be written', function (): void {
+        $this->actingAs($this->admin);
+        AuditLog::creating(fn (): never => throw new RuntimeException('audit store down'));
+
+        expect(fn () => Livewire::test(FeatureSwitchesPage::class)
+            ->set('data.ateliers.everyone', true)
+            ->call('save'))->toThrow(RuntimeException::class);
+
+        expect($this->switches->isOn(FeatureKey::Ateliers))->toBeFalse();
     });
 
     it('saves a switch for one atelier and audit-logs the change', function (): void {

@@ -53,7 +53,7 @@ final readonly class CreatePaymentLink
             ]);
         }
 
-        if ($user->primaryWalletAccount === null) {
+        if ($order->payee()?->primaryWalletAccount === null) {
             throw ValidationException::withMessages([
                 'wallet' => [
                     'Add a payout wallet (MoMo number) before sharing payment links. We route the money to that wallet when the client pays.',

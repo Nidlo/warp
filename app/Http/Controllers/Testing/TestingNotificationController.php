@@ -6,7 +6,6 @@ namespace App\Http\Controllers\Testing;
 
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
-use App\Models\DesignerInvitation;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\User;
@@ -70,7 +69,7 @@ class TestingNotificationController extends Controller
         $designer = $this->authService->findOrCreateByEmail('e2e-designer@'.$domain)['user'];
 
         if (! $designer->isDesigner()) {
-            $this->authService->becomeDesigner($designer, DesignerInvitation::issue(null, 'e2e')['code']);
+            $this->authService->becomeDesigner($designer);
         }
 
         return $designer;

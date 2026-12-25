@@ -22,6 +22,7 @@ final readonly class DesignerReviews
         // (BE-NIDLO-REVIEW-07)
         $reviews = Review::where('designer_id', $args['designerId'])
             ->visible()
+            ->personal()
             ->with('reviewer')
             ->orderBy('created_at', 'desc')
             ->skip($offset)
