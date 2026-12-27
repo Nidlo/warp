@@ -30,7 +30,7 @@ class OrderNotificationService
     public function notifyOrderCreated(Order $order): void
     {
         $garmentType = $order->blueprint['garment_type'] ?? 'garment';
-        $designerName = $order->designer?->full_name ?? 'your designer';
+        $designerName = $order->organization?->name ?? $order->designer?->full_name ?? 'your designer';
 
         // SMS to client (existing behavior)
         if ($this->shouldNotify($order)) {
