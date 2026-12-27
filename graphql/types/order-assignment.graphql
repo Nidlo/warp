@@ -1,0 +1,38 @@
+"A member given an atelier order to work on. Names only, no contact details."
+type OrderAssignment {
+    id: ID!
+    assigneeId: ID!
+    assigneeName: String!
+    "Null when the member who assigned it has left Nidlo."
+    assignedByName: String
+    instructions: String!
+    createdAt: DateTime!
+    "Null while the member still has the order."
+    releasedAt: DateTime
+    order: OrderType!
+}
+
+extend type Query {
+    "The viewer's open assignments in the active atelier, newest first. Empty outside an atelier or while team production is off for it."
+    myWork: [OrderAssignment!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@myWork")
+}
+
+extend type Mutation {
+    "Give an atelier order to a member with a designer profile. Whoever had it is released. Needs the assign-work permission."
+    assignOrder(
+        orderId: ID!
+        userId: ID!
+        instructions: String! @rules(apply: ["max:500"])
+    ): OrderAssignment!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@assign")
+
+    "Take an atelier order back from whoever has it. Needs the assign-work permission."
+    releaseOrderAssignment(orderId: ID!): Boolean!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@release")
+}

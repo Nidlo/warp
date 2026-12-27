@@ -31,7 +31,9 @@ final readonly class OrderDetail
         $user = auth()->user();
 
         $isParty = $order->client_id === $user->id || $order->designer_id === $user->id;
-        if (! $isParty && ! $order->organization?->allows($user, AtelierPermission::ViewOrders)) {
+        if (! $isParty
+            && ! $order->organization?->allows($user, AtelierPermission::ViewOrders)
+            && ! $order->assignments()->open()->where('user_id', $user->id)->exists()) {
             throw ValidationException::withMessages([
                 'authorization' => ['You do not have access to this order.'],
             ]);

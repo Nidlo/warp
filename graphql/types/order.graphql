@@ -56,6 +56,8 @@ type OrderType {
     viewerCan: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@viewerCan")
     "What each atelier member may see on this order. Only for the atelier owner and members who manage roles; empty otherwise."
     memberAccess: [OrderMemberAccess!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@memberAccess")
+    "Who has worked on this atelier order, oldest first; the row with no releasedAt is the current one. Null for anyone outside the atelier."
+    assignments: [OrderAssignment!] @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@forOrder")
 }
 
 "One atelier member's access to an order."

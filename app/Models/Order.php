@@ -238,6 +238,12 @@ class Order extends Model
         return $this->hasMany(OrderStep::class)->orderBy('position');
     }
 
+    /** @return HasMany<OrderAssignment, $this> */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(OrderAssignment::class)->orderBy('created_at');
+    }
+
     /** @return BelongsTo<OrderStep, $this> */
     public function currentStep(): BelongsTo
     {

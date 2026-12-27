@@ -84,6 +84,7 @@ class NotificationEmailComposer
             NotificationType::DisputeResolved => 'Your dispute has been resolved',
             NotificationType::ReviewReminder => 'How did your order turn out?',
             NotificationType::AtelierInvite => "You're invited to join an atelier",
+            NotificationType::OrderAssigned => 'You have new work on Nidlo',
         };
     }
 
@@ -91,7 +92,8 @@ class NotificationEmailComposer
     {
         return match ($type) {
             NotificationType::MessageReceived => 'Open conversation',
-            NotificationType::OrderCreated, NotificationType::OrderStatusChanged => 'View order',
+            NotificationType::OrderCreated, NotificationType::OrderStatusChanged,
+            NotificationType::OrderAssigned => 'View order',
             NotificationType::PaymentReceived, NotificationType::PaymentConfirmed,
             NotificationType::ExternalPaymentRecorded => 'View payment',
             NotificationType::PayoutProcessed => 'View payout',
