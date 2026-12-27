@@ -30,7 +30,7 @@ class OrderAssignmentService
 
     public const CLOSED = 'This order is closed';
 
-    public const NOBODY = 'Nobody has this order';
+    public const NO_LONGER_ON = 'That person is no longer on this order';
 
     public const NEEDS_DESIGNER_PROFILE = 'NEEDS_DESIGNER_PROFILE';
 
@@ -56,8 +56,8 @@ class OrderAssignmentService
     }
 
     /**
-     * Give an atelier order to a member. Whoever had it is released, so an
-     * order has at most one open assignment.
+     * Put a member on an atelier order with their task. Several members can
+     * be on one order; each member once at a time.
      */
     public function assign(string $orderId, User $actor, string $userId, string $instructions): OrderAssignment
     {
@@ -72,11 +72,9 @@ class OrderAssignmentService
         $assignment = DB::transaction(function () use ($order, $atelier, $actor, $assignee, $instructions): OrderAssignment {
             Order::query()->whereKey($order->id)->lockForUpdate()->first();
 
-            $open = $order->assignments()->open()->first();
-            if ($open?->user_id === $assignee->id) {
+            if ($order->assignments()->open()->where('user_id', $assignee->id)->exists()) {
                 throw new Error(self::nameOf($assignee).' already has this order');
             }
-            $open?->update(['released_at' => now()]);
 
             $assignment = $order->assignments()->create([
                 'user_id' => $assignee->id,
@@ -84,16 +82,10 @@ class OrderAssignmentService
                 'instructions' => trim($instructions),
             ]);
 
-            $this->ateliers->log(
-                $open === null ? 'atelier.order_assigned' : 'atelier.order_reassigned',
-                $actor,
-                $atelier,
-                array_filter([
-                    'order_id' => $order->id,
-                    'user_id' => $assignee->id,
-                    'previous_user_id' => $open?->user_id,
-                ]),
-            );
+            $this->ateliers->log('atelier.order_assigned', $actor, $atelier, [
+                'order_id' => $order->id,
+                'user_id' => $assignee->id,
+            ]);
 
             return $assignment;
         });
@@ -111,17 +103,21 @@ class OrderAssignmentService
         return $assignment;
     }
 
-    /** Take the order back from whoever has it. */
-    public function release(string $orderId, User $actor): void
+    /** Take one member off an order; the others stay on it. */
+    public function release(string $assignmentId, User $actor): void
     {
-        [$order, $atelier] = $this->authorize($orderId, $actor);
+        $assignment = Str::isUuid($assignmentId) ? OrderAssignment::query()->find($assignmentId) : null;
+        if ($assignment === null) {
+            throw new Error(self::NOT_FOUND);
+        }
+        [$order, $atelier] = $this->authorize($assignment->order_id, $actor);
 
-        DB::transaction(function () use ($order, $atelier, $actor): void {
+        DB::transaction(function () use ($order, $atelier, $actor, $assignment): void {
             Order::query()->whereKey($order->id)->lockForUpdate()->first();
 
-            $open = $order->assignments()->open()->first();
+            $open = OrderAssignment::query()->open()->whereKey($assignment->id)->first();
             if ($open === null) {
-                throw new Error(self::NOBODY);
+                throw new Error(self::NO_LONGER_ON);
             }
             $open->update(['released_at' => now()]);
 

@@ -20,7 +20,7 @@ extend type Query {
 }
 
 extend type Mutation {
-    "Give an atelier order to a member with a designer profile. Whoever had it is released. Needs the assign-work permission."
+    "Put a member with a designer profile on an atelier order with their task. Several members can be on one order. Needs the assign-work permission."
     assignOrder(
         orderId: ID!
         userId: ID!
@@ -30,8 +30,8 @@ extend type Mutation {
         @throttle(maxAttempts: 30, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@assign")
 
-    "Take an atelier order back from whoever has it. Needs the assign-work permission."
-    releaseOrderAssignment(orderId: ID!): Boolean!
+    "Take one member off an atelier order; the others stay on it. Needs the assign-work permission."
+    releaseOrderAssignment(id: ID!): Boolean!
         @guard
         @throttle(maxAttempts: 30, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@release")

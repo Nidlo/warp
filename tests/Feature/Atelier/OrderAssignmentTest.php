@@ -24,7 +24,7 @@ use Illuminate\Testing\TestResponse;
 uses(RefreshDatabase::class);
 
 const ASSIGN_ORDER = 'mutation ($orderId: ID!, $userId: ID!, $instructions: String!) { assignOrder(orderId: $orderId, userId: $userId, instructions: $instructions) { id assigneeId assigneeName assignedByName instructions releasedAt } }';
-const RELEASE_ORDER = 'mutation ($orderId: ID!) { releaseOrderAssignment(orderId: $orderId) }';
+const RELEASE_ORDER = 'mutation ($id: ID!) { releaseOrderAssignment(id: $id) }';
 const MY_WORK = '{ myWork { assigneeId instructions order { id } } }';
 
 beforeEach(function (): void {
@@ -73,20 +73,32 @@ it('assigns an order, notifies the member and lists it under their work', functi
         ->and($work[0]['order']['id'])->toBe($this->order->id);
 });
 
-it('reassigns an order from one member to another', function (): void {
-    assignOrder($this->owner, $this->order->id, $this->ama->id, 'Cut and sew the skirt', $this->context);
-    assignOrder($this->owner, $this->order->id, $this->kofi->id, 'Finish the hem', $this->context)
+it('puts several members on one order, each with their own task', function (): void {
+    assignOrder($this->owner, $this->order->id, $this->ama->id, 'Sewing', $this->context);
+    assignOrder($this->owner, $this->order->id, $this->kofi->id, 'Beading', $this->context)
         ->assertJsonMissingPath('errors');
 
-    $rows = OrderAssignment::query()->where('order_id', $this->order->id)->get();
-    expect($rows)->toHaveCount(2)
-        ->and($rows->firstWhere('user_id', $this->ama->id)->released_at)->not->toBeNull()
-        ->and($rows->firstWhere('user_id', $this->kofi->id)->released_at)->toBeNull()
-        ->and($this->kofi->notifications()->count())->toBe(1);
+    expect(OrderAssignment::query()->open()->where('order_id', $this->order->id)->count())->toBe(2)
+        ->and($this->ama->notifications()->count())->toBe(1)
+        ->and($this->kofi->notifications()->count())->toBe(1)
+        ->and(AuditLog::query()->where('action', 'atelier.order_assigned')->count())->toBe(2);
 
-    expect(AuditLog::query()->where('action', 'atelier.order_reassigned')->sole()->metadata)
-        ->toMatchArray(['user_id' => $this->kofi->id, 'previous_user_id' => $this->ama->id]);
-    expect(assignmentGql($this->ama, MY_WORK, [], $this->context)->json('data.myWork'))->toBe([]);
+    $query = 'query ($id: ID!) { order(id: $id) { assignments { assigneeName instructions releasedAt } } }';
+    expect(assignmentGql($this->owner, $query, ['id' => $this->order->id], $this->context)->json('data.order.assignments'))
+        ->toEqualCanonicalizing([
+            ['assigneeName' => 'Ama', 'instructions' => 'Sewing', 'releasedAt' => null],
+            ['assigneeName' => 'Kofi', 'instructions' => 'Beading', 'releasedAt' => null],
+        ]);
+    expect(assignmentGql($this->ama, MY_WORK, [], $this->context)->json('data.myWork.0.instructions'))->toBe('Sewing');
+    expect(assignmentGql($this->kofi, MY_WORK, [], $this->context)->json('data.myWork.0.instructions'))->toBe('Beading');
+});
+
+it('shows an assignee only the fields their role allows', function (): void {
+    assignOrder($this->owner, $this->order->id, $this->kofi->id, 'Beading', $this->context);
+
+    $can = assignmentGql($this->kofi, 'query ($id: ID!) { order(id: $id) { viewerCan } }', ['id' => $this->order->id], $this->context)
+        ->json('data.order.viewerCan');
+    expect($can)->not->toContain('see_price');
 });
 
 it('refuses to assign the order again to the member who has it', function (): void {
@@ -96,24 +108,38 @@ it('refuses to assign the order again to the member who has it', function (): vo
         ->toBe('Ama already has this order');
 });
 
-it('releases an order', function (): void {
-    assignOrder($this->owner, $this->order->id, $this->ama->id, 'Cut and sew the skirt', $this->context);
+it('releases one member and keeps the others on the order', function (): void {
+    $amaRow = assignOrder($this->owner, $this->order->id, $this->ama->id, 'Sewing', $this->context)->json('data.assignOrder.id');
+    assignOrder($this->owner, $this->order->id, $this->kofi->id, 'Beading', $this->context);
 
-    assignmentGql($this->owner, RELEASE_ORDER, ['orderId' => $this->order->id], $this->context)
+    assignmentGql($this->owner, RELEASE_ORDER, ['id' => $amaRow], $this->context)
         ->assertJsonPath('data.releaseOrderAssignment', true);
 
-    expect(OrderAssignment::query()->sole()->released_at)->not->toBeNull()
-        ->and(AuditLog::query()->where('action', 'atelier.order_released')->exists())->toBeTrue()
+    expect(OrderAssignment::query()->findOrFail($amaRow)->released_at)->not->toBeNull()
+        ->and(OrderAssignment::query()->open()->sole()->user_id)->toBe($this->kofi->id)
+        ->and(AuditLog::query()->where('action', 'atelier.order_released')->sole()->metadata)
+        ->toMatchArray(['order_id' => $this->order->id, 'user_id' => $this->ama->id])
         ->and(assignmentGql($this->ama, MY_WORK, [], $this->context)->json('data.myWork'))->toBe([]);
 
-    expect(assignmentGql($this->owner, RELEASE_ORDER, ['orderId' => $this->order->id], $this->context)->json('errors.0.message'))
-        ->toBe(OrderAssignmentService::NOBODY);
+    expect(assignmentGql($this->owner, RELEASE_ORDER, ['id' => $amaRow], $this->context)->json('errors.0.message'))
+        ->toBe(OrderAssignmentService::NO_LONGER_ON);
+});
+
+it('refuses a release from someone outside the atelier', function (): void {
+    $row = assignOrder($this->owner, $this->order->id, $this->ama->id, 'Sewing', $this->context)->json('data.assignOrder.id');
+    $stranger = assignmentDesigner('Yaw');
+
+    expect(assignmentGql($stranger, RELEASE_ORDER, ['id' => $row], 'designer')->json('errors.0.message'))
+        ->toBe(ResolveActiveContext::NO_ACCESS);
+    expect(OrderAssignment::query()->findOrFail($row)->released_at)->toBeNull();
 });
 
 it('refuses a member whose role cannot assign work', function (): void {
+    $row = assignOrder($this->owner, $this->order->id, $this->kofi->id, 'Beading', $this->context)->json('data.assignOrder.id');
+
     expect(assignOrder($this->ama, $this->order->id, $this->kofi->id, 'Sew it', $this->context)->json('errors.0.message'))
         ->toBe(OrderAssignmentService::NO_PERMISSION);
-    expect(assignmentGql($this->ama, RELEASE_ORDER, ['orderId' => $this->order->id], $this->context)->json('errors.0.message'))
+    expect(assignmentGql($this->ama, RELEASE_ORDER, ['id' => $row], $this->context)->json('errors.0.message'))
         ->toBe(OrderAssignmentService::NO_PERMISSION);
 });
 

@@ -34,11 +34,11 @@ final readonly class OrderAssignmentMutations
     }
 
     /**
-     * @param  array{orderId: string}  $args
+     * @param  array{id: string}  $args
      */
     public function release(mixed $root, array $args): bool
     {
-        $this->assignments->release($args['orderId'], $this->viewer());
+        $this->assignments->release($args['id'], $this->viewer());
 
         return true;
     }
