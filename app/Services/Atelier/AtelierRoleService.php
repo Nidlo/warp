@@ -138,12 +138,16 @@ final readonly class AtelierRoleService
             return;
         }
 
-        DB::transaction(function () use ($atelier, $actor, $member, $role, $userId, $before): void {
+        $beforeName = $before !== null ? $atelier->roles()->whereKey($before)->value('name') : null;
+
+        DB::transaction(function () use ($atelier, $actor, $member, $role, $userId, $before, $beforeName): void {
             $member->update(['atelier_role_id' => $role->id]);
             $this->ateliers->log('atelier.member_role_changed', $actor, $atelier, [
                 'user_id' => $userId,
                 'before' => $before,
+                'before_name' => $beforeName,
                 'after' => $role->id,
+                'after_name' => $role->name,
             ]);
         });
     }

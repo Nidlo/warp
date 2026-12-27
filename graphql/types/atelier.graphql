@@ -51,6 +51,35 @@ extend type Query {
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@roles")
 }
 
+"One change to roles, permissions or membership in an atelier. Read-only."
+type AtelierActivity {
+    id: ID!
+    "The audit action without its atelier prefix, e.g. member_role_changed."
+    action: String!
+    actorName: String
+    "The member the change was about, when there is one."
+    memberName: String
+    oldRole: String
+    "The member's new role, or the role an invite offers."
+    newRole: String
+    "The role created, edited or deleted."
+    roleName: String
+    "For a per-order override: the visibility key."
+    permission: String
+    "For a per-order override: true shown, false hidden, null back to the role default."
+    allowed: Boolean
+    orderId: ID
+    createdAt: DateTime!
+}
+
+extend type Query {
+    "The latest access changes of an atelier, newest first. Owner, or members who manage members or roles."
+    atelierActivity(atelierId: ID!): [AtelierActivity!]!
+        @guard
+        @feature(key: "atelier_roles", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierActivity")
+}
+
 extend type Mutation {
     "Create a custom role. Needs the manage-roles permission; a non-owner can only give permissions they hold."
     createAtelierRole(atelierId: ID!, input: AtelierRoleInput!): AtelierRole!
