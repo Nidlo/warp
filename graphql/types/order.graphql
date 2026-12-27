@@ -34,6 +34,9 @@ type OrderType {
     designer: User! @belongsTo(relation: "designer")
     measurement: MeasurementType @belongsTo
     updates: [OrderUpdateType!]! @hasMany
+    "The order's own production stages, copied from a stage template when it was confirmed. Empty for orders on Nidlo's stages."
+    steps: [OrderStep!]! @hasMany
+    currentStepId: ID @rename(attribute: "current_step_id")
     "Cost-book entries (formerly `materials`)."
     items: [OrderItemType!]! @hasMany @orderVisible(permission: "see_materials")
     "Deprecated alias for `items` - kept for one release."
@@ -146,6 +149,14 @@ input CreatePaymentLinkInput {
     label: String
 }
 
+type OrderStep {
+    id: ID!
+    name: String!
+    position: Int!
+    "The production status this stage counts as."
+    mapsTo: String! @rename(attribute: "maps_to_value")
+}
+
 type OrderUpdateType {
     id: ID!
     orderId: ID! @rename(attribute: "order_id")
@@ -153,6 +164,8 @@ type OrderUpdateType {
     toStatus: String! @rename(attribute: "to_status_value")
     notes: String @orderVisible(permission: "see_comments")
     photos: [String!]
+    "The stage this update moved to, for orders on their own stages."
+    step: OrderStep @belongsTo
     updatedBy: User! @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
 }
@@ -275,6 +288,8 @@ input UpdateOrderStatusInput {
     photos: [Upload!]
     "Designer acknowledges that the deposit has not been recorded but still wants to advance the order (e.g. paid offline, extending credit). When false (default) and a deposit is required, the mutation returns a DEPOSIT_NOT_PAID error the client surfaces as a confirmation dialog."
     acceptUnpaidDeposit: Boolean = false
+    "For an order on its own stages: the stage being moved to. It must be the next one; the status comes from it."
+    stepId: ID
 }
 
 "One ad-hoc detail pair when adding/updating a cost-book item."

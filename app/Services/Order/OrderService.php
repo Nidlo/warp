@@ -11,6 +11,7 @@ use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
 use App\Models\BlueprintDraft;
 use App\Models\Order;
+use App\Models\OrderStep;
 use App\Models\User;
 use App\Services\Blueprint\BlueprintDraftService;
 use App\Services\Media\ImageKitService;
@@ -80,6 +81,7 @@ class OrderService
         private readonly OrderNotificationService $notifications,
         private readonly BlueprintDraftService $draftService,
         private readonly OrderRefundClawbackService $refundClawback,
+        private readonly StageTemplateService $stageTemplates,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -101,6 +103,7 @@ class OrderService
         ?string $notes = null,
         ?array $photos = null,
         bool $acceptUnpaidDeposit = false,
+        ?OrderStep $step = null,
     ): Order {
         $from = $order->status;
 
@@ -136,8 +139,11 @@ class OrderService
             $proceededWithoutDeposit = ! $depositPaid;
         }
 
-        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit) {
+        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit, $step) {
             $updates = ['status' => $to];
+            if ($step !== null) {
+                $updates['current_step_id'] = $step->id;
+            }
             // Stamp the designer-complete moment. Drives onTimeRate
             // (ready_at vs deadline) and lets stats credit the designer
             // for finishing the work even before the client confirms.
@@ -153,7 +159,12 @@ class OrderService
                 'photos' => $photos,
                 'updated_by' => $actor->id,
                 'proceeded_without_deposit' => $proceededWithoutDeposit,
+                'step_id' => $step?->id,
             ]);
+
+            if ($from === OrderStatus::Pending && $to === OrderStatus::Confirmed) {
+                $this->stageTemplates->attachDefault($order);
+            }
 
             return $order->refresh();
         });
@@ -357,8 +368,14 @@ class OrderService
         ?string $notes = null,
         ?array $photoFiles = null,
         bool $acceptUnpaidDeposit = false,
+        ?string $stepId = null,
     ): Order {
         $this->assertDesigner($order, $designer);
+
+        $step = $this->nextStep($order, $stepId);
+        if ($step !== null) {
+            $newStatus = $step->maps_to;
+        }
 
         if (! in_array($newStatus, self::DESIGNER_PROGRESS_STATUSES, true)) {
             throw ValidationException::withMessages([
@@ -374,7 +391,63 @@ class OrderService
             );
         }
 
-        return $this->transition($order, $newStatus, $designer, $notes, $photos, $acceptUnpaidDeposit);
+        if ($step !== null && $step->maps_to === $order->status) {
+            return $this->moveWithinStatus($order, $step, $designer, $notes, $photos);
+        }
+
+        return $this->transition($order, $newStatus, $designer, $notes, $photos, $acceptUnpaidDeposit, $step);
+    }
+
+    public const STALE_STEP = 'This order has moved on. Refresh and try again.';
+
+    /**
+     * For an order on its own stages, the stage the designer is moving to.
+     * It must be the one right after the current stage, so a double tap or a
+     * stale screen can't skip a stage. Null for orders on Nidlo's stages.
+     *
+     * @throws ValidationException
+     */
+    private function nextStep(Order $order, ?string $stepId): ?OrderStep
+    {
+        $steps = $order->steps()->get();
+        if ($steps->isEmpty()) {
+            return null;
+        }
+
+        $current = $steps->firstWhere('id', $order->current_step_id);
+        $next = $current === null
+            ? $steps->first()
+            : $steps->first(fn (OrderStep $step): bool => $step->position > $current->position);
+
+        if ($next === null || $stepId === null || (string) $next->id !== $stepId) {
+            throw ValidationException::withMessages(['stepId' => [self::STALE_STEP]]);
+        }
+
+        return $next;
+    }
+
+    /**
+     * Move to the next stage when it shares the current status, such as
+     * Bead then Press under Finishing: the status, the payment schedule and
+     * the texts stay as they are, and the timeline records the stage.
+     *
+     * @param  list<string>|null  $photos
+     */
+    private function moveWithinStatus(Order $order, OrderStep $step, User $actor, ?string $notes, ?array $photos): Order
+    {
+        return DB::transaction(function () use ($order, $step, $actor, $notes, $photos): Order {
+            $order->update(['current_step_id' => $step->id]);
+            $order->updates()->create([
+                'from_status' => $order->status,
+                'to_status' => $order->status,
+                'notes' => $notes,
+                'photos' => $photos,
+                'updated_by' => $actor->id,
+                'step_id' => $step->id,
+            ]);
+
+            return $order->refresh();
+        });
     }
 
     /**
@@ -531,6 +604,7 @@ class OrderService
         return DB::transaction(function () use ($order, $actor, $deadline, $blueprint, $budgetMin, $budgetMax, $note, $draft): Order {
             $updates = [
                 'status' => OrderStatus::Confirmed,
+                'current_step_id' => null,
                 'deadline' => $deadline,
             ];
 

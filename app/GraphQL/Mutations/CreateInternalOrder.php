@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Order\OrderNotificationService;
+use App\Services\Order\StageTemplateService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -22,6 +23,7 @@ final readonly class CreateInternalOrder
         private OrderNotificationService $notifications,
         private MeasurementAccessGuard $measurementAccess,
         private PhoneValidationService $phoneValidation,
+        private StageTemplateService $stageTemplates,
     ) {}
 
     /**
@@ -216,6 +218,7 @@ final readonly class CreateInternalOrder
                     'notes' => 'Internal order created by designer.',
                     'updated_by' => $user->id,
                 ]);
+                $this->stageTemplates->attachDefault($order);
 
                 // Send SMS notification if client phone is set
                 $this->notifications->notifyOrderCreated($order);

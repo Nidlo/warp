@@ -23,6 +23,7 @@ class OrderUpdate extends Model
         'photos',
         'updated_by',
         'proceeded_without_deposit',
+        'step_id',
     ];
 
     protected function casts(): array
@@ -48,6 +49,12 @@ class OrderUpdate extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /** @return BelongsTo<OrderStep, $this> */
+    public function step(): BelongsTo
+    {
+        return $this->belongsTo(OrderStep::class, 'step_id');
     }
 
     public function updatedBy(): BelongsTo

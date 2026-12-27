@@ -1,0 +1,65 @@
+"A designer's or an atelier's own production stages."
+type StageTemplate {
+    id: ID!
+    name: String!
+    "True when new orders use this template."
+    isDefault: Boolean! @rename(attribute: "is_default")
+    steps: [StageTemplateStep!]!
+}
+
+type StageTemplateStep {
+    id: ID!
+    name: String!
+    position: Int!
+    "The production status this stage counts as: fabric_ready, cutting, sewing, finishing or ready."
+    mapsTo: String! @rename(attribute: "maps_to_value")
+}
+
+input StageTemplateStepInput {
+    name: String!
+    mapsTo: String!
+}
+
+input StageTemplateInput {
+    name: String!
+    "In order. Every production status needs at least one stage."
+    steps: [StageTemplateStepInput!]!
+}
+
+extend type Query {
+    "The viewer's own stage templates, or an atelier's when atelierId is given."
+    stageTemplates(atelierId: ID): [StageTemplate!]!
+        @guard
+        @feature(key: "team_production", atelierArg: "atelierId")
+        @field(resolver: "App\\GraphQL\\Mutations\\StageTemplateMutations@list")
+}
+
+extend type Mutation {
+    "Create a stage template: the viewer's own, or an atelier's (needs manage_templates)."
+    createStageTemplate(atelierId: ID, input: StageTemplateInput!): StageTemplate!
+        @guard
+        @feature(key: "team_production", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StageTemplateMutations@create")
+
+    "Rename a stage template and replace its stages. Running orders keep their own copy."
+    updateStageTemplate(id: ID!, input: StageTemplateInput!): StageTemplate!
+        @guard
+        @feature(key: "team_production")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StageTemplateMutations@update")
+
+    "Delete a stage template. Running orders keep their own copy."
+    deleteStageTemplate(id: ID!): Boolean!
+        @guard
+        @feature(key: "team_production")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StageTemplateMutations@delete")
+
+    "Choose the template new orders use; a null templateId goes back to Nidlo's stages."
+    setDefaultStageTemplate(atelierId: ID, templateId: ID): Boolean!
+        @guard
+        @feature(key: "team_production", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\StageTemplateMutations@setDefault")
+}

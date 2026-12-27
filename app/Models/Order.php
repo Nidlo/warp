@@ -54,6 +54,7 @@ class Order extends Model
         'is_internal',
         'deadline_start',
         'client_request_id',
+        'current_step_id',
     ];
 
     protected function casts(): array
@@ -229,6 +230,18 @@ class Order extends Model
     public function memberPermissions(): HasMany
     {
         return $this->hasMany(OrderMemberPermission::class);
+    }
+
+    /** @return HasMany<OrderStep, $this> */
+    public function steps(): HasMany
+    {
+        return $this->hasMany(OrderStep::class)->orderBy('position');
+    }
+
+    /** @return BelongsTo<OrderStep, $this> */
+    public function currentStep(): BelongsTo
+    {
+        return $this->belongsTo(OrderStep::class, 'current_step_id');
     }
 
     public function updates(): HasMany
