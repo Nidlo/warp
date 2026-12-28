@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\HasInviteToken;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,7 @@ use Illuminate\Support\Carbon;
  */
 class OrganizationInvitation extends Model
 {
+    use HasInviteToken;
     use HasUuids;
 
     protected $fillable = [
@@ -50,22 +52,6 @@ class OrganizationInvitation extends Model
             'used_at' => 'datetime',
             'revoked_at' => 'datetime',
         ];
-    }
-
-    public static function hashToken(string $token): string
-    {
-        return hash('sha256', $token);
-    }
-
-    /** pending, used, revoked or expired. */
-    public function status(): string
-    {
-        return match (true) {
-            $this->used_at !== null => 'used',
-            $this->revoked_at !== null => 'revoked',
-            $this->expires_at->isPast() => 'expired',
-            default => 'pending',
-        };
     }
 
     /** @return BelongsTo<Organization, $this> */

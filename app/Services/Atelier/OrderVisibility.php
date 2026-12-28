@@ -12,10 +12,11 @@ use App\Models\Organization;
 use App\Models\User;
 
 /**
- * Which parts of an atelier order a viewer may read. The client, the
- * order's designer and the atelier owner see everything; any other member
- * sees what the owner set on that order, else what their role allows.
- * Orders outside an atelier are not limited here.
+ * Which parts of an order a viewer may read. The client, the order's
+ * designer and the atelier owner see everything; any other member sees
+ * what the owner set on that order, else what their role allows. Someone
+ * from outside the atelier, or anyone else on an order outside one, sees
+ * what was set on that order, else materials and comments only.
  *
  * Lookups are kept on the current request, so a list of orders costs a
  * fixed number of queries per atelier and viewer, not per order.
@@ -32,9 +33,15 @@ final class OrderVisibility
         AtelierPermission::SeeComments,
     ];
 
+    /** What someone from outside sees on an order when nothing was set for them. */
+    public const EXTERNAL_KEYS = [
+        AtelierPermission::SeeMaterials,
+        AtelierPermission::SeeComments,
+    ];
+
     public function allows(Order $order, User $viewer, AtelierPermission $permission): bool
     {
-        if ($order->organization_id === null || $this->seesEverything($order, $viewer)) {
+        if ($this->seesEverything($order, $viewer)) {
             return true;
         }
 
@@ -43,7 +50,12 @@ final class OrderVisibility
             return $override;
         }
 
-        return in_array($permission->value, $this->rolePermissions((string) $order->organization_id, $viewer), true);
+        $atelier = $order->organization_id !== null ? $this->atelier((string) $order->organization_id) : null;
+        if ($atelier === null || ! $this->isMember($atelier, $viewer)) {
+            return in_array($permission, self::EXTERNAL_KEYS, true);
+        }
+
+        return in_array($permission->value, $this->rolePermissions($atelier->id, $viewer), true);
     }
 
     /**
@@ -108,6 +120,11 @@ final class OrderVisibility
 
             return $byOrder;
         });
+    }
+
+    private function isMember(Organization $atelier, User $viewer): bool
+    {
+        return $this->cached('member:'.$atelier->id.':'.$viewer->id, fn (): bool => $atelier->hasMember($viewer));
     }
 
     /**

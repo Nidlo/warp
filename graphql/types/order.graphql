@@ -52,15 +52,19 @@ type OrderType {
     "Designer-issued shareable payment links for this order. Newest first. Designers see this; clients see only the link they were given via the receiving page."
     paymentLinks: [PaymentLinkType!]! @hasMany(relation: "paymentLinks") @orderVisible(permission: "see_price")
     review: ReviewType @hasOne
-    "Which of see_price, see_cost_book, see_materials and see_comments the viewer holds on this order. All four outside an atelier."
+    "Which of see_price, see_cost_book, see_materials and see_comments the viewer holds on this order. All four for the client and the designer; materials and comments for someone from outside unless the owner set otherwise."
     viewerCan: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@viewerCan")
     "What each atelier member may see on this order. Only for the atelier owner and members who manage roles; empty otherwise."
     memberAccess: [OrderMemberAccess!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@memberAccess")
-    "Who has worked on this atelier order, oldest first; rows with no releasedAt are still on it. Null for anyone outside the atelier."
+    "Who has worked on this order, oldest first; rows with no releasedAt are still on it. For the atelier's members, or the designer of an order outside an atelier; null for anyone else."
     assignments: [OrderAssignment!] @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@forOrder")
+    "True when the viewer may put people on this order or take them off."
+    viewerCanAssign: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@viewerCanAssign")
+    "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
+    collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
 }
 
-"One atelier member's access to an order."
+"One atelier member's, or outside collaborator's, access to an order."
 type OrderMemberAccess {
     userId: ID!
     name: String!

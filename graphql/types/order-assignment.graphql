@@ -1,4 +1,4 @@
-"A member given an atelier order to work on. Names only, no contact details."
+"Someone given an order to work on. Names only, no contact details."
 type OrderAssignment {
     id: ID!
     assigneeId: ID!
@@ -9,11 +9,13 @@ type OrderAssignment {
     createdAt: DateTime!
     "Null while the member still has the order."
     releasedAt: DateTime
+    "True for someone from outside the order's atelier, or on an order outside any atelier."
+    external: Boolean!
     order: OrderType!
 }
 
 extend type Query {
-    "The viewer's open assignments in the active atelier, newest first. Empty outside an atelier or while team production is off for it."
+    "The viewer's open assignments, newest first: in the active atelier, or outside any atelier the orders they were invited onto. Empty while team production is off."
     myWork: [OrderAssignment!]!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@myWork")
@@ -30,7 +32,7 @@ extend type Mutation {
         @throttle(maxAttempts: 30, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@assign")
 
-    "Take one member off an atelier order; the others stay on it. Needs the assign-work permission."
+    "Take one person off an order; the others stay on it. Needs the assign-work permission, or being the designer of an order outside an atelier."
     releaseOrderAssignment(id: ID!): Boolean!
         @guard
         @throttle(maxAttempts: 30, decayMinutes: 1)

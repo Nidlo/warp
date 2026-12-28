@@ -157,9 +157,11 @@ it('refuses while team production is off for the atelier', function (): void {
         ->toBe(FeatureDirective::UNAVAILABLE);
 });
 
-it('refuses a personal order and a closed order', function (): void {
+it('refuses a member on a personal order, someone else\'s personal order and a closed order', function (): void {
     $personal = Order::factory()->create(['designer_id' => $this->owner->id, 'status' => 'confirmed']);
     expect(assignOrder($this->owner, $personal->id, $this->ama->id, 'Sew it', $this->context)->json('errors.0.message'))
+        ->toBe(OrderAssignmentService::NOT_MEMBER);
+    expect(assignOrder($this->ama, $personal->id, $this->kofi->id, 'Sew it', $this->context)->json('errors.0.message'))
         ->toBe(OrderAssignmentService::NOT_FOUND);
 
     $this->order->update(['status' => 'delivered']);

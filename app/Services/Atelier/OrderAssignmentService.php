@@ -64,7 +64,7 @@ class OrderAssignmentService
         [$order, $atelier] = $this->authorize($orderId, $actor);
 
         $assignee = Str::isUuid($userId) ? User::query()->with('designerProfile')->find($userId) : null;
-        if ($assignee === null || ! $atelier->hasMember($assignee)) {
+        if ($atelier === null || $assignee === null || ! $atelier->hasMember($assignee)) {
             throw new Error(self::NOT_MEMBER);
         }
         $this->ensureCanTakeWork($assignee);
@@ -103,7 +103,7 @@ class OrderAssignmentService
         return $assignment;
     }
 
-    /** Take one member off an order; the others stay on it. */
+    /** Take one person off an order; the others stay on it. */
     public function release(string $assignmentId, User $actor): void
     {
         $assignment = Str::isUuid($assignmentId) ? OrderAssignment::query()->find($assignmentId) : null;
@@ -121,10 +121,12 @@ class OrderAssignmentService
             }
             $open->update(['released_at' => now()]);
 
-            $this->ateliers->log('atelier.order_released', $actor, $atelier, [
-                'order_id' => $order->id,
-                'user_id' => $open->user_id,
-            ]);
+            if ($atelier !== null) {
+                $this->ateliers->log('atelier.order_released', $actor, $atelier, [
+                    'order_id' => $order->id,
+                    'user_id' => $open->user_id,
+                ]);
+            }
         });
     }
 
@@ -140,21 +142,66 @@ class OrderAssignmentService
     }
 
     /**
-     * @return array{Order, Organization}
+     * Whether the viewer may put people on this order or take them off:
+     * assign-work in its atelier, or the designer of an order outside one.
      */
-    private function authorize(string $orderId, User $actor): array
+    public function canAssign(Order $order, User $viewer): bool
+    {
+        if (in_array($order->status, self::CLOSED_STATUSES, true)) {
+            return false;
+        }
+        if ($order->organization_id === null) {
+            return $order->designer_id === $viewer->id && $this->features->isOn(FeatureKey::TeamProduction, $viewer);
+        }
+        $atelier = Organization::query()->find($order->organization_id);
+
+        return $atelier !== null
+            && $atelier->allows($viewer, AtelierPermission::AssignWork)
+            && $this->features->isOn(FeatureKey::TeamProduction, $viewer, $atelier);
+    }
+
+    /** Someone on the order from outside its atelier, or on an order outside any atelier. */
+    public function isExternal(Order $order, User $assignee): bool
+    {
+        if ($order->organization_id === null) {
+            return true;
+        }
+        $atelier = Organization::query()->find($order->organization_id);
+
+        return $atelier === null || ! $atelier->hasMember($assignee);
+    }
+
+    /**
+     * The order the actor may put people on, with its atelier. An order
+     * outside an atelier is managed by its designer alone.
+     *
+     * @return array{Order, Organization|null}
+     */
+    public function authorize(string $orderId, User $actor): array
     {
         $order = Str::isUuid($orderId) ? Order::query()->find($orderId) : null;
-        if ($order === null || $order->organization_id === null) {
+        if ($order === null) {
             throw new Error(self::NOT_FOUND);
         }
-        $atelier = $this->ateliers->forMember((string) $order->organization_id, $actor);
-        if (! $this->features->isOn(FeatureKey::TeamProduction, $actor, $atelier)) {
-            throw new Error(FeatureDirective::UNAVAILABLE);
+
+        if ($order->organization_id === null) {
+            if ($order->designer_id !== $actor->id) {
+                throw new Error(self::NOT_FOUND);
+            }
+            if (! $this->features->isOn(FeatureKey::TeamProduction, $actor)) {
+                throw new Error(FeatureDirective::UNAVAILABLE);
+            }
+            $atelier = null;
+        } else {
+            $atelier = $this->ateliers->forMember((string) $order->organization_id, $actor);
+            if (! $this->features->isOn(FeatureKey::TeamProduction, $actor, $atelier)) {
+                throw new Error(FeatureDirective::UNAVAILABLE);
+            }
+            if (! $atelier->allows($actor, AtelierPermission::AssignWork)) {
+                throw new Error(self::NO_PERMISSION);
+            }
         }
-        if (! $atelier->allows($actor, AtelierPermission::AssignWork)) {
-            throw new Error(self::NO_PERMISSION);
-        }
+
         if (in_array($order->status, self::CLOSED_STATUSES, true)) {
             throw new Error(self::CLOSED);
         }

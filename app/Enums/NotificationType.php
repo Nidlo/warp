@@ -21,6 +21,7 @@ enum NotificationType: string
     case ReviewReminder = 'review_reminder';
     case AtelierInvite = 'atelier_invite';
     case OrderAssigned = 'order_assigned';
+    case OrderInvite = 'order_invite';
 
     /**
      * The category whose channel choices apply to this type.
@@ -34,7 +35,8 @@ enum NotificationType: string
             self::VerificationRejected,
             self::DisputeResolved,
             self::AtelierInvite,
-            self::OrderAssigned => NotificationCategory::Orders,
+            self::OrderAssigned,
+            self::OrderInvite => NotificationCategory::Orders,
             self::PaymentReceived,
             self::PaymentConfirmed,
             self::PayoutProcessed,
@@ -64,13 +66,14 @@ enum NotificationType: string
             self::ReviewReminder => 'Share your review',
             self::AtelierInvite => 'Atelier Invite',
             self::OrderAssigned => 'New Work',
+            self::OrderInvite => 'Work Invite',
         };
     }
 
     public function icon(): string
     {
         return match ($this) {
-            self::OrderCreated, self::OrderStatusChanged, self::OrderAssigned => 'package',
+            self::OrderCreated, self::OrderStatusChanged, self::OrderAssigned, self::OrderInvite => 'package',
             self::MessageReceived => 'message-square',
             self::PaymentReceived, self::PaymentConfirmed => 'credit-card',
             self::ReviewReceived => 'star',

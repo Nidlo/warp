@@ -1,0 +1,50 @@
+"An invite for a designer from outside to work on one order."
+type OrderCollaboratorInvite {
+    id: ID!
+    "The email or phone it was sent to."
+    contact: String!
+    instructions: String!
+    expiresAt: DateTime!
+    "The path that opens the invite, with its token. Only in the reply that creates it."
+    link: String
+}
+
+"What the invitee sees before accepting. No contact, price or client details."
+type OrderCollaboratorInvitePreview {
+    inviterName: String!
+    garment: String!
+    instructions: String!
+    "Null when the order is outside an atelier."
+    atelierName: String
+}
+
+extend type Query {
+    "Preview an order invite by its token; null when it can't be used."
+    orderCollaboratorInvite(token: String!): OrderCollaboratorInvitePreview
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@preview")
+}
+
+extend type Mutation {
+    "Invite a designer from outside onto one order with their task, by email or phone. Needs the assign-work permission, or being the designer of an order outside an atelier."
+    inviteOrderCollaborator(
+        orderId: ID!
+        contact: String! @rules(apply: ["max:255"])
+        instructions: String! @rules(apply: ["max:500"])
+    ): OrderCollaboratorInvite!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@invite")
+
+    "Stop a pending order invite from being used."
+    revokeOrderCollaboratorInvite(id: ID!): Boolean!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@revoke")
+
+    "Join the order an invite is for. Needs a designer profile and the account the invite was sent to."
+    acceptOrderCollaboratorInvite(token: String!): OrderAssignment!
+        @guard
+        @throttle(maxAttempts: 10, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@accept")
+}

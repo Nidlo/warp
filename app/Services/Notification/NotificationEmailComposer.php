@@ -85,6 +85,7 @@ class NotificationEmailComposer
             NotificationType::ReviewReminder => 'How did your order turn out?',
             NotificationType::AtelierInvite => "You're invited to join an atelier",
             NotificationType::OrderAssigned => 'You have new work on Nidlo',
+            NotificationType::OrderInvite => "You're invited to work on an order",
         };
     }
 
@@ -102,7 +103,7 @@ class NotificationEmailComposer
             NotificationType::WalletSetupRequired => 'Set up wallet',
             NotificationType::DisputeResolved => 'View resolution',
             NotificationType::ReviewReminder => 'Leave a review',
-            NotificationType::AtelierInvite => 'See the invite',
+            NotificationType::AtelierInvite, NotificationType::OrderInvite => 'See the invite',
         };
     }
 }

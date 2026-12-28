@@ -30,7 +30,7 @@ final readonly class OrderAssignmentMutations
     {
         $assignment = $this->assignments->assign($args['orderId'], $this->viewer(), $args['userId'], $args['instructions']);
 
-        return self::present($assignment->load(['assignee.designerProfile', 'assigner.designerProfile', 'order']));
+        return $this->present($assignment->load(['assignee.designerProfile', 'assigner.designerProfile', 'order']));
     }
 
     /**
@@ -44,7 +44,9 @@ final readonly class OrderAssignmentMutations
     }
 
     /**
-     * The viewer's open assignments in the active atelier, on orders still in progress.
+     * The viewer's open assignments on orders still in progress: in the
+     * active atelier, or, outside any atelier, the orders they were
+     * invited onto from outside.
      *
      * @return list<array<string, mixed>>
      */
@@ -52,7 +54,7 @@ final readonly class OrderAssignmentMutations
     {
         $atelier = app()->bound(ActiveContext::class) ? app(ActiveContext::class)->atelier : null;
         $viewer = $this->viewer();
-        if ($atelier === null || ! $this->features->isOn(FeatureKey::TeamProduction, $viewer, $atelier)) {
+        if ($atelier !== null && ! $this->features->isOn(FeatureKey::TeamProduction, $viewer, $atelier)) {
             return [];
         }
 
@@ -60,27 +62,33 @@ final readonly class OrderAssignmentMutations
             ->open()
             ->where('user_id', $viewer->id)
             ->whereHas('order', fn (Builder $q) => $q
-                ->where('organization_id', $atelier->id)
+                ->when($atelier !== null, fn (Builder $q) => $q->where('organization_id', $atelier?->id))
                 ->whereNotIn('status', OrderAssignmentService::CLOSED_STATUSES))
-            ->with(['assignee.designerProfile', 'assigner.designerProfile', 'order'])
+            ->with(['assignee.designerProfile', 'assigner.designerProfile', 'order.designer', 'order.organization'])
             ->latest()
             ->get()
-            ->map(fn (OrderAssignment $assignment): array => self::present($assignment))
+            ->filter(fn (OrderAssignment $assignment): bool => $atelier !== null || $this->isLiveOutsideWork($assignment))
+            ->map(fn (OrderAssignment $assignment): array => $this->present($assignment))
             ->values()
             ->all();
     }
 
     /**
-     * Every assignment of an atelier order, oldest first. Null for anyone
-     * outside the atelier, so clients never see the team.
+     * Every assignment of an order, oldest first, for its atelier's members
+     * or, outside an atelier, its designer. Null for anyone else, so clients
+     * and outside collaborators never see the team.
      *
      * @return list<array<string, mixed>>|null
      */
     public function forOrder(Order $order): ?array
     {
         $viewer = Auth::user();
+        if (! $viewer instanceof User) {
+            return null;
+        }
         $atelier = $order->organization_id !== null ? Organization::query()->find($order->organization_id) : null;
-        if (! $viewer instanceof User || $atelier === null || ! $atelier->hasMember($viewer)) {
+        $seesTeam = $atelier !== null ? $atelier->hasMember($viewer) : $order->designer_id === $viewer->id;
+        if (! $seesTeam) {
             return null;
         }
 
@@ -88,15 +96,23 @@ final readonly class OrderAssignmentMutations
             ->with(['assignee.designerProfile', 'assigner.designerProfile'])
             ->get()
             ->each(fn (OrderAssignment $assignment) => $assignment->setRelation('order', $order))
-            ->map(fn (OrderAssignment $assignment): array => self::present($assignment))
+            ->map(fn (OrderAssignment $assignment): array => $this->present($assignment))
             ->values()
             ->all();
+    }
+
+    /** Whether the viewer may put people on this order. */
+    public function viewerCanAssign(Order $order): bool
+    {
+        $viewer = Auth::user();
+
+        return $viewer instanceof User && $this->assignments->canAssign($order, $viewer);
     }
 
     /**
      * @return array<string, mixed>
      */
-    private static function present(OrderAssignment $assignment): array
+    public function present(OrderAssignment $assignment): array
     {
         /** @var User|null $assignee */
         $assignee = $assignment->assignee;
@@ -111,8 +127,24 @@ final readonly class OrderAssignmentMutations
             'instructions' => $assignment->instructions,
             'createdAt' => $assignment->created_at,
             'releasedAt' => $assignment->released_at,
+            'external' => $assignee !== null && $assignment->order !== null
+                && $this->assignments->isExternal($assignment->order, $assignee),
             'order' => $assignment->order,
         ];
+    }
+
+    /** Outside work whose order is not in one of the viewer's ateliers, with team production on for it. */
+    private function isLiveOutsideWork(OrderAssignment $assignment): bool
+    {
+        /** @var Order $order */
+        $order = $assignment->order;
+        /** @var Organization|null $atelier */
+        $atelier = $order->organization;
+        /** @var User|null $designer */
+        $designer = $order->designer;
+
+        return $this->assignments->isExternal($order, $this->viewer())
+            && $this->features->isOn(FeatureKey::TeamProduction, $designer, $atelier);
     }
 
     private function viewer(): User

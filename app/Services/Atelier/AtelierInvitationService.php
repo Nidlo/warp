@@ -12,7 +12,6 @@ use App\Models\Organization;
 use App\Models\OrganizationInvitation;
 use App\Models\OrganizationMember;
 use App\Models\User;
-use App\Services\Auth\OtpService;
 use App\Services\Notification\NotificationService;
 use GraphQL\Error\Error;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +36,7 @@ final readonly class AtelierInvitationService
     public function __construct(
         private AtelierService $ateliers,
         private NotificationService $notifications,
-        private OtpService $otp,
+        private InviteContact $contacts,
     ) {}
 
     /**
@@ -52,8 +51,8 @@ final readonly class AtelierInvitationService
             throw ValidationException::withMessages(['roleId' => ['Choose a role for this person.']]);
         }
 
-        $contact = $this->normalizeContact($contact);
-        $invitee = $contact !== null ? $this->userFor($contact) : null;
+        $contact = $this->contacts->normalize($contact);
+        $invitee = $contact !== null ? $this->contacts->userFor($contact) : null;
         if ($invitee !== null && $atelier->hasMember($invitee)) {
             throw ValidationException::withMessages(['contact' => ['This person is already in the atelier.']]);
         }
@@ -126,7 +125,7 @@ final readonly class AtelierInvitationService
                 throw new Error(self::INVALID);
             }
 
-            if (! $this->isFor($invitation, $user)) {
+            if (! $this->contacts->isFor($invitation->invitee_id, $invitation->contact, $user)) {
                 throw new Error(self::NOT_FOR_YOU);
             }
 
@@ -160,49 +159,5 @@ final readonly class AtelierInvitationService
     public static function link(string $token): string
     {
         return '/join/'.$token;
-    }
-
-    private function isFor(OrganizationInvitation $invitation, User $user): bool
-    {
-        if ($invitation->invitee_id !== null) {
-            return $invitation->invitee_id === $user->id;
-        }
-        if ($invitation->contact === null) {
-            return true;
-        }
-
-        return str_contains($invitation->contact, '@')
-            ? strtolower((string) $user->email) === $invitation->contact
-            : $user->phone === $invitation->contact;
-    }
-
-    private function normalizeContact(?string $contact): ?string
-    {
-        $contact = trim((string) $contact);
-        if ($contact === '') {
-            return null;
-        }
-
-        if (str_contains($contact, '@')) {
-            if (filter_var($contact, FILTER_VALIDATE_EMAIL) === false) {
-                throw ValidationException::withMessages(['contact' => ['Enter a valid email or phone number.']]);
-            }
-
-            return strtolower($contact);
-        }
-
-        $phone = $this->otp->normalizePhone($contact);
-        if (preg_match('/^\+\d{9,15}$/', $phone) !== 1) {
-            throw ValidationException::withMessages(['contact' => ['Enter a valid email or phone number.']]);
-        }
-
-        return $phone;
-    }
-
-    private function userFor(string $contact): ?User
-    {
-        return str_contains($contact, '@')
-            ? User::query()->where('email', $contact)->first()
-            : User::query()->where('phone', $contact)->first();
     }
 }
