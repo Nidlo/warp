@@ -61,13 +61,23 @@ class OrderService
     ];
 
     /**
-     * Allowed state transitions for the order lifecycle.
+     * Allowed state transitions for the order lifecycle. Production may
+     * start at any stage, for work picked up from someone else; after that
+     * it moves one stage at a time.
      *
      * @var array<string, OrderStatus[]>
      */
     private const ALLOWED_TRANSITIONS = [
         'pending' => [OrderStatus::Confirmed, OrderStatus::Declined, OrderStatus::Cancelled],
-        'confirmed' => [OrderStatus::FabricReady, OrderStatus::Cancelled, OrderStatus::Paused],
+        'confirmed' => [
+            OrderStatus::FabricReady,
+            OrderStatus::Cutting,
+            OrderStatus::Sewing,
+            OrderStatus::Finishing,
+            OrderStatus::Ready,
+            OrderStatus::Cancelled,
+            OrderStatus::Paused,
+        ],
         'fabric_ready' => [OrderStatus::Cutting, OrderStatus::Cancelled, OrderStatus::Paused],
         'cutting' => [OrderStatus::Sewing, OrderStatus::Cancelled],
         'sewing' => [OrderStatus::Finishing, OrderStatus::Cancelled],
@@ -120,7 +130,7 @@ class OrderService
         // when the designer acknowledges the risk we proceed and persist
         // an audit flag on the order_updates row.
         $proceededWithoutDeposit = false;
-        if ($from === OrderStatus::Confirmed && $to === OrderStatus::FabricReady) {
+        if ($from === OrderStatus::Confirmed && in_array($to, StageTemplateService::PRODUCTION, true)) {
             $depositPaid = $order->payments()
                 ->where('type', PaymentType::Deposit)
                 ->where('status', PaymentStatus::Success)
@@ -402,8 +412,9 @@ class OrderService
 
     /**
      * For an order on its own stages, the stage the designer is moving to.
-     * It must be the one right after the current stage, so a double tap or a
-     * stale screen can't skip a stage. Null for orders on Nidlo's stages.
+     * Production may start at any stage; after that it must be the one right
+     * after the current stage, so a double tap or a stale screen can't skip
+     * a stage. Null for orders on Nidlo's stages.
      *
      * @throws ValidationException
      */
@@ -412,6 +423,15 @@ class OrderService
         $steps = $order->steps()->get();
         if ($steps->isEmpty()) {
             return null;
+        }
+
+        if ($order->status === OrderStatus::Confirmed) {
+            $start = $stepId !== null ? $steps->firstWhere('id', $stepId) : null;
+            if ($start === null) {
+                throw ValidationException::withMessages(['stepId' => [self::STALE_STEP]]);
+            }
+
+            return $start;
         }
 
         $current = $steps->firstWhere('id', $order->current_step_id);

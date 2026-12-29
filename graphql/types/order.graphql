@@ -172,6 +172,8 @@ type OrderUpdateType {
     photos: [String!]
     "The stage this update moved to, for orders on their own stages."
     step: OrderStep @belongsTo
+    "Stages this update jumped over when production started past the first stage: status values on Nidlo's stages, step ids on the order's own stages. Empty otherwise."
+    skipped: [String!]! @method
     updatedBy: User! @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
 }
@@ -289,12 +291,13 @@ input ProposeOrderPriceInput {
 
 input UpdateOrderStatusInput {
     orderId: ID!
+    "The status to move to. From Confirmed it may be any production status, and the ones in between are recorded as skipped; after that it must be the next one."
     status: String!
     notes: String
     photos: [Upload!]
     "Designer acknowledges that the deposit has not been recorded but still wants to advance the order (e.g. paid offline, extending credit). When false (default) and a deposit is required, the mutation returns a DEPOSIT_NOT_PAID error the client surfaces as a confirmation dialog."
     acceptUnpaidDeposit: Boolean = false
-    "For an order on its own stages: the stage being moved to. It must be the next one; the status comes from it."
+    "For an order on its own stages: the stage being moved to; the status comes from it. From Confirmed it may be any stage, and the stages before it are recorded as skipped; after that it must be the next one."
     stepId: ID
 }
 

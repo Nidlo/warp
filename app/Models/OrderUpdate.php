@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Services\Order\StageTemplateService;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -44,6 +45,46 @@ class OrderUpdate extends Model
     protected function toStatusValue(): Attribute
     {
         return Attribute::get(fn (): string => $this->to_status->value);
+    }
+
+    /**
+     * The stages a production start jumped over: status values on Nidlo's
+     * stages, step ids on the order's own stages. Empty for any other update.
+     *
+     * @return list<string>
+     */
+    public function skipped(): array
+    {
+        if ($this->from_status !== OrderStatus::Confirmed) {
+            return [];
+        }
+
+        if ($this->step_id !== null) {
+            /** @var OrderStep|null $step */
+            $step = $this->relationLoaded('step') ? $this->step : OrderStep::query()->find($this->step_id);
+            if ($step === null) {
+                return [];
+            }
+
+            return OrderStep::query()
+                ->where('order_id', $this->order_id)
+                ->where('position', '<', $step->position)
+                ->orderBy('position')
+                ->pluck('id')
+                ->map(fn (mixed $id): string => (string) $id)
+                ->values()
+                ->all();
+        }
+
+        $reached = array_search($this->to_status, StageTemplateService::PRODUCTION, true);
+        if ($reached === false) {
+            return [];
+        }
+
+        return array_map(
+            fn (OrderStatus $status): string => $status->value,
+            array_slice(StageTemplateService::PRODUCTION, 0, (int) $reached),
+        );
     }
 
     public function order(): BelongsTo

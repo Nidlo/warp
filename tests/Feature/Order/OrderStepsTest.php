@@ -133,15 +133,16 @@ it('still asks about the deposit on the first stage', function (): void {
     expect($this->order->refresh()->status)->toBe(OrderStatus::Confirmed);
 });
 
-it('refuses a stage that is not the next one', function (): void {
+it('refuses a stage that is not the next one once production has started', function (): void {
     beadingDefault($this->designer);
     stepsAccept($this->designer, $this->order);
-    $third = $this->order->steps()->get()[2];
+    $steps = $this->order->steps()->get();
+    stepsAdvance($this->designer, ['orderId' => $this->order->id, 'status' => 'fabric_ready', 'stepId' => $steps[0]->id, 'acceptUnpaidDeposit' => true]);
 
-    stepsAdvance($this->designer, ['orderId' => $this->order->id, 'status' => 'sewing', 'stepId' => $third->id, 'acceptUnpaidDeposit' => true])
+    stepsAdvance($this->designer, ['orderId' => $this->order->id, 'status' => 'sewing', 'stepId' => $steps[2]->id])
         ->assertJsonPath('errors.0.extensions.validation.stepId.0', 'This order has moved on. Refresh and try again.');
 
-    expect($this->order->refresh()->status)->toBe(OrderStatus::Confirmed);
+    expect($this->order->refresh()->status)->toBe(OrderStatus::FabricReady);
 });
 
 it('starts the stages again when a paused order resumes', function (): void {
