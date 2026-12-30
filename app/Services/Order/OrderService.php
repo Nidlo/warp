@@ -6,6 +6,7 @@ namespace App\Services\Order;
 
 use App\Enums\BlueprintDraftStatus;
 use App\Enums\ExternalPaymentStatus;
+use App\Enums\OrderActivityKind;
 use App\Enums\OrderStatus;
 use App\Enums\OrderUpdateKind;
 use App\Enums\PaymentStatus;
@@ -94,6 +95,7 @@ class OrderService
         private readonly BlueprintDraftService $draftService,
         private readonly OrderRefundClawbackService $refundClawback,
         private readonly StageTemplateService $stageTemplates,
+        private readonly OrderActivityService $activities,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -309,6 +311,9 @@ class OrderService
 
         $result = DB::transaction(function () use ($order, $actor) {
             $acceptedAmount = (int) $order->counter_price;
+            if ($order->confirmed_price !== $acceptedAmount) {
+                $this->activities->record($order, $actor, OrderActivityKind::PriceChanged, before: $order->confirmed_price, after: $acceptedAmount);
+            }
 
             $order->update([
                 'confirmed_price' => $acceptedAmount,

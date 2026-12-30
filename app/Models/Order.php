@@ -248,6 +248,13 @@ class Order extends Model
     }
 
     /** @return HasMany<OrderStep, $this> */
+    /** @return HasMany<OrderActivity, $this> */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(OrderActivity::class);
+    }
+
+    /** @return HasMany<OrderStep, $this> */
     public function steps(): HasMany
     {
         return $this->hasMany(OrderStep::class)->orderBy('position');

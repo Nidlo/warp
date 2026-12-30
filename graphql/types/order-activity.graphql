@@ -1,0 +1,26 @@
+"One line of an order's team timeline. Amounts, item names and notes the viewer's permissions keep from them are null."
+type OrderActivityEntry {
+    id: ID!
+    "stage_moved, check_in, approval, change_request, assigned, released, handed_off, blueprint_edited, price_changed, budget_changed, deadline_changed, start_changed, client_changed, item_added, item_removed, item_purchased or call_logged."
+    kind: String!
+    "Null when the person has left Nidlo, or for a release."
+    actorName: String
+    createdAt: DateTime!
+    "The stage, person, cost-book item or field the entry is about."
+    subject: String
+    "The value before the change. Money is in pesewas; a budget is 'min, max'; dates are YYYY-MM-DD."
+    before: String
+    "The value after the change, in the same form as before. For a cost-book item, its total cost or whether it is bought."
+    after: String
+    note: String
+    "True when amounts or names were left out because of the viewer's permissions."
+    hidden: Boolean!
+}
+
+extend type Mutation {
+    "Note a call or other contact made outside the app on an order's timeline. For anyone on the order. Entries can't be edited or deleted."
+    logOrderCall(orderId: ID!, note: String! @rules(apply: ["required", "max:1000"])): OrderActivityEntry!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderActivityMutations@logCall")
+}

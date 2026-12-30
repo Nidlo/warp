@@ -67,6 +67,8 @@ type OrderType {
     pendingCheckIn: OrderUpdateType @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@pendingCheckIn")
     "True when the viewer is on the order and may post a check-in on its current stage."
     viewerCanCheckIn: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@viewerCanCheckIn")
+    "Every change to the order and every call logged against it, newest first, for its team. Null for anyone else."
+    activity: [OrderActivityEntry!] @field(resolver: "App\\GraphQL\\Mutations\\OrderActivityMutations@feed")
     "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
     collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
 }
