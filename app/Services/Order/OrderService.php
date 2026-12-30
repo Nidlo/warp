@@ -382,6 +382,27 @@ class OrderService
     ): Order {
         $this->assertDesigner($order, $designer);
 
+        return $this->moveToStage($order, $designer, $newStatus, $notes, $photoFiles, $acceptUnpaidDeposit, $stepId);
+    }
+
+    /**
+     * Move the order to a production stage on behalf of an actor the caller
+     * has already authorized: the designer, or the member handing off the
+     * current stage.
+     *
+     * @param  UploadedFile[]|null  $photoFiles
+     *
+     * @throws ValidationException
+     */
+    public function moveToStage(
+        Order $order,
+        User $actor,
+        OrderStatus $newStatus,
+        ?string $notes = null,
+        ?array $photoFiles = null,
+        bool $acceptUnpaidDeposit = false,
+        ?string $stepId = null,
+    ): Order {
         $step = $this->nextStep($order, $stepId);
         if ($step !== null) {
             $newStatus = $step->maps_to;
@@ -402,10 +423,52 @@ class OrderService
         }
 
         if ($step !== null && $step->maps_to === $order->status) {
-            return $this->moveWithinStatus($order, $step, $designer, $notes, $photos);
+            return $this->moveWithinStatus($order, $step, $actor, $notes, $photos);
         }
 
-        return $this->transition($order, $newStatus, $designer, $notes, $photos, $acceptUnpaidDeposit, $step);
+        return $this->transition($order, $newStatus, $actor, $notes, $photos, $acceptUnpaidDeposit, $step);
+    }
+
+    /**
+     * The stage after the order's current one: the next of its own steps, or
+     * the next of Nidlo's production statuses. Null outside production and at
+     * the last stage.
+     *
+     * @return array{OrderStatus, OrderStep|null}|null
+     */
+    public function nextStage(Order $order): ?array
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return null;
+        }
+
+        $steps = $order->steps()->get();
+        if ($steps->isNotEmpty()) {
+            $current = $steps->firstWhere('id', $order->current_step_id);
+            $next = $current === null
+                ? null
+                : $steps->first(fn (OrderStep $step): bool => $step->position > $current->position);
+
+            return $next === null ? null : [$next->maps_to, $next];
+        }
+
+        $index = array_search($order->status, StageTemplateService::PRODUCTION, true);
+        $next = StageTemplateService::PRODUCTION[$index + 1] ?? null;
+
+        return $next === null ? null : [$next, null];
+    }
+
+    /** Whether a stage, given as one of the order's steps or as a status, is the one the order is at. */
+    public function isCurrentStage(Order $order, ?string $stepId, ?OrderStatus $stage): bool
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return false;
+        }
+        if ($stepId !== null) {
+            return (string) $order->current_step_id === $stepId;
+        }
+
+        return $stage !== null && $order->current_step_id === null && $order->status === $stage;
     }
 
     public const STALE_STEP = 'This order has moved on. Refresh and try again.';

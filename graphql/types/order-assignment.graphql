@@ -11,7 +11,19 @@ type OrderAssignment {
     releasedAt: DateTime
     "True for someone from outside the order's atelier, or on an order outside any atelier."
     external: Boolean!
+    "The order's own stage this assignment covers. Null with a null stage: the whole order."
+    stepId: ID
+    "The production status this assignment covers, on an order using Nidlo's stages."
+    stage: String
+    "The assignment this one was handed off from; its instructions are the hand-off note."
+    handedFromId: ID
     order: OrderType!
+}
+
+"A member the viewer can hand the next stage to. Names only, no contact details."
+type HandOffCandidate {
+    userId: ID!
+    name: String!
 }
 
 extend type Query {
@@ -27,6 +39,10 @@ extend type Mutation {
         orderId: ID!
         userId: ID!
         instructions: String! @rules(apply: ["max:500"])
+        "One of the order's own stages. Leave out, with stage, to give the whole order."
+        stepId: ID
+        "A production status, for an order using Nidlo's stages."
+        stage: String @rules(apply: ["nullable", "in:fabric_ready,cutting,sewing,finishing,ready"])
     ): OrderAssignment!
         @guard
         @throttle(maxAttempts: 30, decayMinutes: 1)
@@ -37,4 +53,14 @@ extend type Mutation {
         @guard
         @throttle(maxAttempts: 30, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@release")
+
+    "Finish the current stage and hand the next one to another member of the order's atelier with a note. Moves the order one stage on. Only the person on the current stage may do it."
+    handOffOrderAssignment(
+        id: ID!
+        toUserId: ID!
+        note: String! @rules(apply: ["required", "max:500"])
+    ): OrderAssignment!
+        @guard
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@handOff")
 }

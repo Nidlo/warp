@@ -12,10 +12,14 @@ use App\GraphQL\Directives\FeatureDirective;
 use App\Models\DesignerProfile;
 use App\Models\Order;
 use App\Models\OrderAssignment;
+use App\Models\OrderStep;
 use App\Models\Organization;
+use App\Models\OrganizationMember;
 use App\Models\User;
 use App\Services\FeatureSwitches;
 use App\Services\Notification\NotificationService;
+use App\Services\Order\OrderService;
+use App\Services\Order\StageTemplateService;
 use GraphQL\Error\Error;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,12 +38,21 @@ class OrderAssignmentService
 
     public const NEEDS_DESIGNER_PROFILE = 'NEEDS_DESIGNER_PROFILE';
 
+    public const PICK_ONE_STAGE = 'Pick one stage';
+
+    public const UNKNOWN_STAGE = "That stage isn't on this order";
+
+    public const NOT_ON_STAGE = 'Only the person on the current stage can hand it off.';
+
+    public const LAST_STAGE = 'This is the last stage. The designer marks the order delivered.';
+
     public const CLOSED_STATUSES = [OrderStatus::Delivered, OrderStatus::Cancelled, OrderStatus::Declined];
 
     public function __construct(
         private readonly AtelierService $ateliers,
         private readonly FeatureSwitches $features,
         private readonly NotificationService $notifications,
+        private readonly OrderService $orders,
     ) {}
 
     /**
@@ -59,27 +72,29 @@ class OrderAssignmentService
      * Put a member on an atelier order with their task. Several members can
      * be on one order; each member once at a time.
      */
-    public function assign(string $orderId, User $actor, string $userId, string $instructions): OrderAssignment
-    {
+    public function assign(
+        string $orderId,
+        User $actor,
+        string $userId,
+        string $instructions,
+        ?string $stepId = null,
+        ?OrderStatus $stage = null,
+    ): OrderAssignment {
         [$order, $atelier] = $this->authorize($orderId, $actor);
+        $step = $this->stageOf($order, $stepId, $stage);
 
-        $assignee = Str::isUuid($userId) ? User::query()->with('designerProfile')->find($userId) : null;
-        if ($atelier === null || $assignee === null || ! $atelier->hasMember($assignee)) {
-            throw new Error(self::NOT_MEMBER);
-        }
-        $this->ensureCanTakeWork($assignee);
+        $assignee = $this->receiver($atelier, $userId);
 
-        $assignment = DB::transaction(function () use ($order, $atelier, $actor, $assignee, $instructions): OrderAssignment {
+        $assignment = DB::transaction(function () use ($order, $atelier, $actor, $assignee, $instructions, $step, $stage): OrderAssignment {
             Order::query()->whereKey($order->id)->lockForUpdate()->first();
-
-            if ($order->assignments()->open()->where('user_id', $assignee->id)->exists()) {
-                throw new Error(self::nameOf($assignee).' already has this order');
-            }
+            $this->ensureNotOnOrder($order, $assignee);
 
             $assignment = $order->assignments()->create([
                 'user_id' => $assignee->id,
                 'assigned_by' => $actor->id,
                 'instructions' => trim($instructions),
+                'step_id' => $step?->id,
+                'stage' => $step === null ? $stage : null,
             ]);
 
             $this->ateliers->log('atelier.order_assigned', $actor, $atelier, [
@@ -101,6 +116,112 @@ class OrderAssignmentService
         );
 
         return $assignment;
+    }
+
+    /**
+     * The member on the order's current stage finishes it and hands the next
+     * stage to another member with a note: their assignment closes, the
+     * order moves one stage on, and the receiver's assignment opens.
+     */
+    public function handOff(string $assignmentId, User $actor, string $toUserId, string $note): OrderAssignment
+    {
+        $from = Str::isUuid($assignmentId) ? OrderAssignment::query()->with('order')->find($assignmentId) : null;
+        /** @var Order|null $order */
+        $order = $from?->order;
+        if ($from === null || $order === null || $from->user_id !== $actor->id) {
+            throw new Error(self::NOT_ON_STAGE);
+        }
+        if (in_array($order->status, self::CLOSED_STATUSES, true)) {
+            throw new Error(self::CLOSED);
+        }
+        $atelier = $order->organization_id !== null ? Organization::query()->find($order->organization_id) : null;
+        if ($atelier === null) {
+            throw new Error(self::NOT_MEMBER);
+        }
+        if (! $this->features->isOn(FeatureKey::TeamProduction, $actor, $atelier)) {
+            throw new Error(FeatureDirective::UNAVAILABLE);
+        }
+        $receiver = $this->receiver($atelier, $toUserId);
+        $note = trim($note);
+
+        [$assignment, $next] = DB::transaction(function () use ($from, $order, $atelier, $actor, $receiver, $note): array {
+            $order = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $open = OrderAssignment::query()->open()->whereKey($from->id)->first();
+            if ($open === null || ! $this->orders->isCurrentStage($order, $open->step_id, $open->stage)) {
+                throw new Error(self::NOT_ON_STAGE);
+            }
+            $next = $this->orders->nextStage($order);
+            if ($next === null) {
+                throw new Error(self::LAST_STAGE);
+            }
+            $this->ensureNotOnOrder($order, $receiver);
+            [$status, $step] = $next;
+
+            $open->update(['released_at' => now()]);
+            $assignment = $order->assignments()->create([
+                'user_id' => $receiver->id,
+                'assigned_by' => $actor->id,
+                'instructions' => $note,
+                'step_id' => $step?->id,
+                'stage' => $step === null ? $status : null,
+                'handed_from_id' => $open->id,
+            ]);
+            $this->orders->moveToStage($order, $actor, $status, stepId: $step?->id);
+
+            $this->ateliers->log('atelier.order_handed_off', $actor, $atelier, [
+                'order_id' => $order->id,
+                'from_user_id' => $actor->id,
+                'user_id' => $receiver->id,
+            ]);
+
+            return [$assignment, $next];
+        });
+
+        $stageName = $next[1]?->name ?? Str::headline($next[0]->value);
+        $this->notifications->send(
+            $receiver,
+            NotificationType::OrderAssigned,
+            "{$stageName} handed to you",
+            self::nameOf($actor).": {$note}",
+            ['order_id' => $order->id, 'organization_id' => $atelier->id],
+            "/orders/{$order->id}",
+        );
+
+        return $assignment;
+    }
+
+    /**
+     * Who the viewer may hand the next stage to: members of the order's
+     * atelier with a designer profile who aren't on it yet. Empty unless the
+     * viewer holds the order's current stage and there is a stage after it.
+     *
+     * @return list<array{userId: string, name: string}>
+     */
+    public function handOffCandidates(Order $order, User $viewer): array
+    {
+        if ($order->organization_id === null || $this->orders->nextStage($order) === null) {
+            return [];
+        }
+        $holdsStage = $order->assignments()->open()->where('user_id', $viewer->id)->get()
+            ->contains(fn (OrderAssignment $a): bool => $this->orders->isCurrentStage($order, $a->step_id, $a->stage));
+        if (! $holdsStage) {
+            return [];
+        }
+        $onOrder = $order->assignments()->open()->pluck('user_id')->all();
+
+        return OrganizationMember::query()
+            ->where('organization_id', $order->organization_id)
+            ->whereNotIn('user_id', $onOrder)
+            ->whereHas('user.designerProfile')
+            ->with('user.designerProfile')
+            ->orderBy('joined_at')
+            ->get()
+            ->map(fn (OrganizationMember $member): array => [
+                'userId' => (string) $member->user_id,
+                'name' => self::nameOf($member->user),
+            ])
+            ->values()
+            ->all();
     }
 
     /** Take one person off an order; the others stay on it. */
@@ -128,6 +249,48 @@ class OrderAssignmentService
                 ]);
             }
         });
+    }
+
+    /**
+     * The order's step or production status an assignment covers; neither for the whole order.
+     */
+    private function stageOf(Order $order, ?string $stepId, ?OrderStatus $stage): ?OrderStep
+    {
+        if ($stepId !== null && $stage !== null) {
+            throw new Error(self::PICK_ONE_STAGE);
+        }
+        if ($stepId !== null) {
+            $step = Str::isUuid($stepId) ? $order->steps()->whereKey($stepId)->first() : null;
+            if ($step === null) {
+                throw new Error(self::UNKNOWN_STAGE);
+            }
+
+            return $step;
+        }
+        if ($stage !== null && (! in_array($stage, StageTemplateService::PRODUCTION, true) || $order->steps()->exists())) {
+            throw new Error(self::UNKNOWN_STAGE);
+        }
+
+        return null;
+    }
+
+    /** A member of the atelier who can take production work. */
+    private function receiver(?Organization $atelier, string $userId): User
+    {
+        $user = Str::isUuid($userId) ? User::query()->with('designerProfile')->find($userId) : null;
+        if ($atelier === null || $user === null || ! $atelier->hasMember($user)) {
+            throw new Error(self::NOT_MEMBER);
+        }
+        $this->ensureCanTakeWork($user);
+
+        return $user;
+    }
+
+    private function ensureNotOnOrder(Order $order, User $user): void
+    {
+        if ($order->assignments()->open()->where('user_id', $user->id)->exists()) {
+            throw new Error(self::nameOf($user).' already has this order');
+        }
     }
 
     /**

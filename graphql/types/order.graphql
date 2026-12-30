@@ -60,6 +60,8 @@ type OrderType {
     assignments: [OrderAssignment!] @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@forOrder")
     "True when the viewer may put people on this order or take them off."
     viewerCanAssign: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@viewerCanAssign")
+    "Who the viewer may hand the next stage to. Empty unless the viewer is on the order's current stage and a stage follows it."
+    handOffTo: [HandOffCandidate!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@handOffTo")
     "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
     collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
 }

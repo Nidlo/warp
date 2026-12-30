@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Enums\FeatureKey;
+use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderAssignment;
 use App\Models\Organization;
@@ -23,14 +24,43 @@ final readonly class OrderAssignmentMutations
     ) {}
 
     /**
-     * @param  array{orderId: string, userId: string, instructions: string}  $args
+     * @param  array{orderId: string, userId: string, instructions: string, stepId?: string|null, stage?: string|null}  $args
      * @return array<string, mixed>
      */
     public function assign(mixed $root, array $args): array
     {
-        $assignment = $this->assignments->assign($args['orderId'], $this->viewer(), $args['userId'], $args['instructions']);
+        $stage = isset($args['stage']) ? OrderStatus::from($args['stage']) : null;
+        $assignment = $this->assignments->assign(
+            $args['orderId'],
+            $this->viewer(),
+            $args['userId'],
+            $args['instructions'],
+            $args['stepId'] ?? null,
+            $stage,
+        );
 
         return $this->present($assignment->load(['assignee.designerProfile', 'assigner.designerProfile', 'order']));
+    }
+
+    /**
+     * @param  array{id: string, toUserId: string, note: string}  $args
+     * @return array<string, mixed>
+     */
+    public function handOff(mixed $root, array $args): array
+    {
+        $assignment = $this->assignments->handOff($args['id'], $this->viewer(), $args['toUserId'], $args['note']);
+
+        return $this->present($assignment->load(['assignee.designerProfile', 'assigner.designerProfile', 'order']));
+    }
+
+    /**
+     * @return list<array{userId: string, name: string}>
+     */
+    public function handOffTo(Order $order): array
+    {
+        $viewer = Auth::user();
+
+        return $viewer instanceof User ? $this->assignments->handOffCandidates($order, $viewer) : [];
     }
 
     /**
@@ -125,6 +155,9 @@ final readonly class OrderAssignmentMutations
             'assigneeName' => $assignee !== null ? OrderAssignmentService::nameOf($assignee) : 'Member',
             'assignedByName' => $assigner !== null ? OrderAssignmentService::nameOf($assigner) : null,
             'instructions' => $assignment->instructions,
+            'stepId' => $assignment->step_id,
+            'stage' => $assignment->stage?->value,
+            'handedFromId' => $assignment->handed_from_id,
             'createdAt' => $assignment->created_at,
             'releasedAt' => $assignment->released_at,
             'external' => $assignee !== null && $assignment->order !== null
