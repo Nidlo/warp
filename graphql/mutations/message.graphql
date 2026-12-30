@@ -13,4 +13,9 @@ extend type Mutation {
     startConversation(orderId: ID!): ConversationType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\StartConversation")
+
+    "Get or create the order's team-only thread. Only people on the order's team can open it."
+    startTeamConversation(orderId: ID!): ConversationType!
+        @guard
+        @field(resolver: "App\\GraphQL\\Mutations\\StartTeamConversation")
 }

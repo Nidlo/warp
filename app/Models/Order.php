@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ConversationKind;
 use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentScheduleStage;
@@ -220,6 +221,36 @@ class Order extends Model
             ->orWhereIn('id', OrderAssignment::query()->select('order_id')->where('user_id', $user->id)));
     }
 
+    /**
+     * Orders whose team thread the user is in: the order's designer, a
+     * current member of its atelier, or someone with an open assignment.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeTeamOf(Builder $query, string $userId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('designer_id', $userId)
+            ->orWhereIn('organization_id', OrganizationMember::query()->select('organization_id')->where('user_id', $userId))
+            ->orWhereIn('id', OrderAssignment::query()->open()->select('order_id')->where('user_id', $userId)));
+    }
+
+    /**
+     * Everyone in the order's team thread right now.
+     *
+     * @return list<string>
+     */
+    public function teamMemberIds(): array
+    {
+        $members = $this->organization_id === null
+            ? []
+            : OrganizationMember::query()->where('organization_id', $this->organization_id)->pluck('user_id')->all();
+        $assignees = OrderAssignment::query()->open()->where('order_id', $this->id)->pluck('user_id')->all();
+
+        return array_values(array_unique(array_map('strval', [(string) $this->designer_id, ...$members, ...$assignees])));
+    }
+
     public function measurement(): BelongsTo
     {
         return $this->belongsTo(Measurement::class);
@@ -299,7 +330,7 @@ class Order extends Model
 
     public function conversation(): HasOne
     {
-        return $this->hasOne(Conversation::class);
+        return $this->hasOne(Conversation::class)->where('kind', ConversationKind::Client->value);
     }
 
     public function payments(): HasMany

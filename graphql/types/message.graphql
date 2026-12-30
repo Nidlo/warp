@@ -1,12 +1,14 @@
 type ConversationType {
     id: ID!
     orderId: ID! @rename(attribute: "order_id")
+    "client: designer and client. team: the order's team, without the client."
+    kind: String! @rename(attribute: "kind_value")
     designerId: ID! @rename(attribute: "designer_id")
-    clientId: ID! @rename(attribute: "client_id")
+    clientId: ID @rename(attribute: "client_id")
     lastMessageAt: DateTime @rename(attribute: "last_message_at")
     order: OrderType! @belongsTo
     designer: User! @belongsTo(relation: "designer")
-    client: User! @belongsTo(relation: "client")
+    client: User @belongsTo(relation: "client")
     latestMessage: MessageType @hasOne
     unreadCount: Int! @field(resolver: "App\\GraphQL\\Types\\ConversationUnreadCount")
 }

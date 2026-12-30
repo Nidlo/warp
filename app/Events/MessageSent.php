@@ -17,18 +17,26 @@ class MessageSent implements ShouldBroadcast
 
     public function __construct(
         public readonly Message $message,
-        public readonly string $recipientId,
+        /** @var list<string> */
+        public readonly array $recipientIds,
+        public readonly bool $teamOnly = false,
     ) {}
 
     /**
+     * A team message goes only to the user channels of the people on the
+     * team when it is sent, so someone removed from the team gets nothing.
+     *
      * @return array<PrivateChannel>
      */
     public function broadcastOn(): array
     {
-        return [
-            new PrivateChannel('conversation.'.$this->message->conversation_id),
-            new PrivateChannel('user.'.$this->recipientId),
-        ];
+        $channels = array_map(fn (string $id) => new PrivateChannel('user.'.$id), $this->recipientIds);
+
+        if ($this->teamOnly) {
+            return $channels;
+        }
+
+        return [new PrivateChannel('conversation.'.$this->message->conversation_id), ...$channels];
     }
 
     public function broadcastAs(): string

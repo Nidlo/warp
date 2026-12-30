@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Profile;
 
+use App\Enums\ConversationKind;
 use App\Enums\OrderStatus;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -243,6 +244,7 @@ final readonly class DesignerStatsService
     {
         $conversationIds = Conversation::query()
             ->where('designer_id', $userId)
+            ->where('kind', ConversationKind::Client->value)
             ->pluck('id');
 
         if ($conversationIds->isEmpty()) {
