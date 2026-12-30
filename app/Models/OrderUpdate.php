@@ -5,13 +5,23 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Enums\OrderUpdateKind;
 use App\Services\Order\StageTemplateService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Auth;
 
+/**
+ * A status move on an order, or, with a kind, one of the team's check-ins
+ * and their reviews, which the client never sees.
+ *
+ * @property OrderUpdateKind|null $kind
+ * @property-read string $to_status_value
+ */
 class OrderUpdate extends Model
 {
     use HasFactory, HasUuids;
@@ -25,6 +35,7 @@ class OrderUpdate extends Model
         'updated_by',
         'proceeded_without_deposit',
         'step_id',
+        'kind',
     ];
 
     protected function casts(): array
@@ -34,7 +45,32 @@ class OrderUpdate extends Model
             'to_status' => OrderStatus::class,
             'photos' => 'array',
             'proceeded_without_deposit' => 'boolean',
+            'kind' => OrderUpdateKind::class,
         ];
+    }
+
+    /**
+     * What the signed-in viewer may see: status moves on any order, and
+     * check-ins with their reviews only on orders they work on.
+     *
+     * @param  Builder<OrderUpdate>  $query
+     * @return Builder<OrderUpdate>
+     */
+    public function scopeVisibleToViewer(Builder $query): Builder
+    {
+        $viewer = Auth::user();
+
+        return $query->where(fn (Builder $q) => $q
+            ->whereNull('kind')
+            ->when($viewer instanceof User, fn (Builder $q) => $q->orWhereIn(
+                'order_id',
+                Order::query()->select('id')->workedOnBy($viewer),
+            )));
+    }
+
+    protected function kindValue(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->kind?->value);
     }
 
     protected function fromStatusValue(): Attribute

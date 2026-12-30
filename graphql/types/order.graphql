@@ -33,7 +33,8 @@ type OrderType {
     client: User @belongsTo(relation: "client")
     designer: User! @belongsTo(relation: "designer")
     measurement: MeasurementType @belongsTo
-    updates: [OrderUpdateType!]! @hasMany
+    "Status moves, oldest first. The order's team also sees check-ins and their reviews."
+    updates: [OrderUpdateType!]! @hasMany(scopes: ["visibleToViewer"])
     "The order's own production stages, copied from a stage template when it was confirmed. Empty for orders on Nidlo's stages."
     steps: [OrderStep!]! @hasMany
     currentStepId: ID @rename(attribute: "current_step_id")
@@ -62,6 +63,10 @@ type OrderType {
     viewerCanAssign: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@viewerCanAssign")
     "Who the viewer may hand the next stage to. Empty unless the viewer is on the order's current stage and a stage follows it."
     handOffTo: [HandOffCandidate!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@handOffTo")
+    "The check-in on the current stage waiting for review, for the order's team. Null when none waits; the order can't move on until it is reviewed."
+    pendingCheckIn: OrderUpdateType @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@pendingCheckIn")
+    "True when the viewer is on the order and may post a check-in on its current stage."
+    viewerCanCheckIn: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@viewerCanCheckIn")
     "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
     collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
 }
@@ -176,6 +181,8 @@ type OrderUpdateType {
     step: OrderStep @belongsTo
     "Stages this update jumped over when production started past the first stage: status values on Nidlo's stages, step ids on the order's own stages. Empty otherwise."
     skipped: [String!]! @method
+    "check_in, approval or change_request for the team's check-ins and their reviews; null for a status move."
+    kind: String @rename(attribute: "kind_value")
     updatedBy: User! @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
 }

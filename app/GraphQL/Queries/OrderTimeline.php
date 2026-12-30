@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\GraphQL\Queries;
 
 use App\Models\Order;
+use App\Models\OrderUpdate;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +25,11 @@ final readonly class OrderTimeline
             ]);
         }
 
-        return $order->updates()->with('updatedBy')->orderBy('created_at')->get();
+        return OrderUpdate::query()
+            ->where('order_id', $order->id)
+            ->visibleToViewer()
+            ->with('updatedBy')
+            ->orderBy('created_at')
+            ->get();
     }
 }

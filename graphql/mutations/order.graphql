@@ -47,6 +47,24 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\AcceptProposedPrice")
 
+    "Show the work on the order's current stage, with a note and up to 5 photos. For anyone on the order. Holds the stage until it is reviewed."
+    postCheckIn(orderId: ID!, note: String! @rules(apply: ["required", "max:1000"]), photos: [Upload!]): OrderUpdateType!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@post")
+
+    "Approve the check-in waiting on the current stage, so the order can move on. Needs the assign-work permission."
+    approveCheckIn(orderId: ID!): OrderUpdateType!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@approve")
+
+    "Send the waiting check-in back with what needs to change. The stage stays open. Needs the assign-work permission."
+    requestCheckInChanges(orderId: ID!, note: String! @rules(apply: ["required", "max:1000"])): OrderUpdateType!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@requestChanges")
+
     "Designer advances order through production stages."
     updateOrderStatus(input: UpdateOrderStatusInput!): OrderType!
         @guard

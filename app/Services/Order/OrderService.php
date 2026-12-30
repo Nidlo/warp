@@ -7,11 +7,13 @@ namespace App\Services\Order;
 use App\Enums\BlueprintDraftStatus;
 use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Enums\OrderUpdateKind;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
 use App\Models\BlueprintDraft;
 use App\Models\Order;
 use App\Models\OrderStep;
+use App\Models\OrderUpdate;
 use App\Models\User;
 use App\Services\Blueprint\BlueprintDraftService;
 use App\Services\Media\ImageKitService;
@@ -403,6 +405,13 @@ class OrderService
         bool $acceptUnpaidDeposit = false,
         ?string $stepId = null,
     ): Order {
+        if ($this->pendingCheckIn($order) !== null) {
+            throw new Error(
+                message: self::CHECK_IN_PENDING,
+                extensions: ['code' => 'CHECK_IN_PENDING'],
+            );
+        }
+
         $step = $this->nextStep($order, $stepId);
         if ($step !== null) {
             $newStatus = $step->maps_to;
@@ -472,6 +481,36 @@ class OrderService
     }
 
     public const STALE_STEP = 'This order has moved on. Refresh and try again.';
+
+    public const CHECK_IN_PENDING = 'A check-in is waiting for review. Approve it or ask for changes first.';
+
+    /**
+     * The check-in on the order's current stage that nobody has approved or
+     * sent back yet. Each check-in gets exactly one review, and a new one
+     * can't be posted while one waits, so the stage waits whenever it has
+     * more check-ins than reviews.
+     */
+    public function pendingCheckIn(Order $order): ?OrderUpdate
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return null;
+        }
+
+        $onStage = $order->updates()
+            ->reorder()
+            ->whereNotNull('kind')
+            ->when(
+                $order->current_step_id !== null,
+                fn ($q) => $q->where('step_id', $order->current_step_id),
+                fn ($q) => $q->whereNull('step_id')->where('to_status', $order->status),
+            )
+            ->latest('created_at')
+            ->get();
+
+        $checkIns = $onStage->where('kind', OrderUpdateKind::CheckIn);
+
+        return $checkIns->count() > $onStage->count() - $checkIns->count() ? $checkIns->first() : null;
+    }
 
     /**
      * For an order on its own stages, the stage the designer is moving to.

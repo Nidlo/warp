@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class UpdateOrderStatus
 {
-    private const MAX_PROGRESS_PHOTOS = 5;
+    public const MAX_PROGRESS_PHOTOS = 5;
 
     public function __construct(
         private OrderService $orderService,

@@ -205,6 +205,21 @@ class Order extends Model
         return $query->whereNull('organization_id');
     }
 
+    /**
+     * Orders the user works on: as their designer, as a member of their
+     * atelier, or as someone ever assigned to them.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeWorkedOnBy(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('designer_id', $user->id)
+            ->orWhereIn('organization_id', OrganizationMember::query()->select('organization_id')->where('user_id', $user->id))
+            ->orWhereIn('id', OrderAssignment::query()->select('order_id')->where('user_id', $user->id)));
+    }
+
     public function measurement(): BelongsTo
     {
         return $this->belongsTo(Measurement::class);
