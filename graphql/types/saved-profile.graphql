@@ -1,0 +1,40 @@
+"An atelier as shown in the saved list."
+type SavedAtelier {
+    id: ID!
+    name: String!
+    slug: String!
+    logoUrl: String @rename(attribute: "logo_url")
+    city: String
+}
+
+"What the viewer saved, newest first. Deleted designers and closed ateliers are left out."
+type SavedProfiles {
+    designers: [DesignerCard!]!
+    ateliers: [SavedAtelier!]!
+}
+
+extend type Query {
+    "The designers and ateliers the viewer saved."
+    savedProfiles: SavedProfiles!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\SavedProfiles")
+
+    "Ids of the designers (user id) and ateliers the viewer saved, to mark them wherever they appear."
+    savedProfileIds: [ID!]!
+        @guard
+        @field(resolver: "App\\GraphQL\\Queries\\SavedProfiles@ids")
+}
+
+extend type Mutation {
+    "Save a designer, or remove them from saved. Returns whether they are saved now."
+    setDesignerSaved(designerId: ID!, saved: Boolean!): Boolean!
+        @guard
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\SavedProfileMutations@setDesigner")
+
+    "Save an atelier, or remove it from saved. Returns whether it is saved now."
+    setAtelierSaved(atelierId: ID!, saved: Boolean!): Boolean!
+        @guard
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\SavedProfileMutations@setAtelier")
+}

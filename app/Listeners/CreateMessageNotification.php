@@ -6,6 +6,7 @@ namespace App\Listeners;
 
 use App\Enums\NotificationType;
 use App\Events\MessageSent;
+use App\Models\Message;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\Notification\NotificationService;
@@ -18,9 +19,13 @@ class CreateMessageNotification
 
     public function handle(MessageSent $event): void
     {
-        $message = $event->message;
-        $recipientId = $event->recipientId;
+        foreach ($event->recipientIds as $recipientId) {
+            $this->notify($event->message, $recipientId);
+        }
+    }
 
+    private function notify(Message $message, string $recipientId): void
+    {
         $recipient = User::find($recipientId);
         if ($recipient === null) {
             return;

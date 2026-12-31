@@ -4,12 +4,21 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\AtelierPermission;
+use App\Enums\FeatureKey;
 use App\Enums\OrderStatus;
+use App\GraphQL\Directives\FeatureDirective;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\User;
+use App\Services\Atelier\AtelierService;
 use App\Services\Auth\PhoneValidationService;
+use App\Services\Context\ActiveContext;
+use App\Services\FeatureSwitches;
 use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Order\OrderNotificationService;
+use App\Services\Order\StageTemplateService;
+use GraphQL\Error\Error;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -22,7 +31,45 @@ final readonly class CreateInternalOrder
         private OrderNotificationService $notifications,
         private MeasurementAccessGuard $measurementAccess,
         private PhoneValidationService $phoneValidation,
+        private StageTemplateService $stageTemplates,
+        private AtelierService $ateliers,
+        private FeatureSwitches $features,
     ) {}
+
+    public const NO_PERMISSION = "You don't have permission to create orders for this atelier";
+
+    /**
+     * The atelier the order goes to when the viewer acts inside one. Members
+     * whose role can create orders may, designer profile or not; the order's
+     * designer is the atelier owner. Inside an atelier only the client's
+     * contact is taken: picking an existing client or their measurements is
+     * scoped to one designer's own clients.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private function atelierFor(User $user, array $input): ?Organization
+    {
+        $context = app()->bound(ActiveContext::class) ? app(ActiveContext::class) : null;
+        if ($context?->atelier === null) {
+            return null;
+        }
+
+        $atelier = $this->ateliers->forMember((string) $context->atelier->id, $user);
+        if (! $this->features->isOn(FeatureKey::TeamProduction, $user, $atelier)) {
+            throw new Error(FeatureDirective::UNAVAILABLE);
+        }
+        if (! $atelier->allows($user, AtelierPermission::CreateOrders)) {
+            throw new Error(self::NO_PERMISSION);
+        }
+        if (! empty($input['clientId'])) {
+            throw ValidationException::withMessages(['clientId' => ["Enter the client's phone or email."]]);
+        }
+        if (! empty($input['measurementId'])) {
+            throw ValidationException::withMessages(['measurementId' => ["Add measurements from the order once it's created."]]);
+        }
+
+        return $atelier;
+    }
 
     /**
      * @param  array{input: array{garmentType: string, clientId?: string, clientPhone?: string, clientName?: string, budgetMin: int, budgetMax: int, deadline: string, deadlineStart?: string, notes?: string, fabricTypes?: string[], additionalDetails?: string[], description?: string, referenceImages?: string[], measurementId?: string, blueprint?: array, clientRequestId?: string}}  $args
@@ -33,11 +80,13 @@ final readonly class CreateInternalOrder
         /** @var User $user */
         $user = Auth::user();
 
-        if (! $user->isDesigner()) {
+        $atelier = $this->atelierFor($user, $input);
+        if ($atelier === null && ! $user->isDesigner()) {
             throw ValidationException::withMessages([
                 'authorization' => ['Only designers can create internal orders.'],
             ]);
         }
+        $designerId = $atelier !== null ? (string) $atelier->owner_id : (string) $user->id;
 
         // Idempotency: if the client supplied a request id and we already
         // persisted an order for this designer with that id, return it
@@ -48,7 +97,7 @@ final readonly class CreateInternalOrder
             : null;
         if ($clientRequestId !== null) {
             $existing = Order::query()
-                ->where('designer_id', $user->id)
+                ->where('designer_id', $designerId)
                 ->where('client_request_id', $clientRequestId)
                 ->first();
             if ($existing !== null) {
@@ -188,10 +237,11 @@ final readonly class CreateInternalOrder
         );
 
         try {
-            return DB::transaction(function () use ($user, $clientId, $clientPhone, $clientEmail, $clientName, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId, $clientRequestId) {
+            return DB::transaction(function () use ($user, $atelier, $designerId, $clientId, $clientPhone, $clientEmail, $clientName, $input, $blueprint, $deadline, $deadlineStart, $isRush, $budgetMin, $budgetMax, $measurementId, $clientRequestId) {
                 $order = Order::create([
                     'client_id' => $clientId,
-                    'designer_id' => $user->id,
+                    'designer_id' => $designerId,
+                    'organization_id' => $atelier?->id,
                     'measurement_id' => $measurementId,
                     'client_phone' => $clientPhone,
                     'client_email' => $clientEmail,
@@ -216,6 +266,7 @@ final readonly class CreateInternalOrder
                     'notes' => 'Internal order created by designer.',
                     'updated_by' => $user->id,
                 ]);
+                $this->stageTemplates->attachDefault($order);
 
                 // Send SMS notification if client phone is set
                 $this->notifications->notifyOrderCreated($order);
@@ -229,7 +280,7 @@ final readonly class CreateInternalOrder
             // the now-committed sibling instead of leaking a 500.
             if ($clientRequestId !== null && $this->isUniqueViolation($e)) {
                 $existing = Order::query()
-                    ->where('designer_id', $user->id)
+                    ->where('designer_id', $designerId)
                     ->where('client_request_id', $clientRequestId)
                     ->first();
                 if ($existing !== null) {

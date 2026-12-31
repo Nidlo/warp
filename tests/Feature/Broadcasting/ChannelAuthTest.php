@@ -249,9 +249,9 @@ it('caches conversation participants - second subscribe is a cache hit', functio
     invokeChannelAuth($client, "conversation.{$conversation->id}");
 
     expect(\Illuminate\Support\Facades\Cache::has("conv-auth:{$conversation->id}"))->toBeTrue();
-    // Cached value is the [client_id, designer_id] tuple, not the full row.
+    // Cached value is the [client_id, designer_id, kind] tuple, not the full row.
     $cached = \Illuminate\Support\Facades\Cache::get("conv-auth:{$conversation->id}");
-    expect($cached)->toBe([$client->id, $designer->id]);
+    expect($cached)->toBe([$client->id, $designer->id, 'client']);
 });
 
 it('caches order participants under order-auth:{id}', function (): void {

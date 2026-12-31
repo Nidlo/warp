@@ -6,10 +6,15 @@ namespace App\Services\Payment;
 
 use App\Enums\MomoNetwork;
 use App\Enums\PayoutStatus;
+use App\Models\Order;
+use App\Models\Organization;
 use App\Models\Payment;
 use App\Models\Payout;
 use App\Models\PlatformAccount;
 use App\Models\User;
+use App\Models\WalletAccount;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -27,9 +32,12 @@ class PayoutService
      *
      * Ledger flow:
      * 1. Deposit gross amount into platform wallet
-     * 2. Transfer net amount from platform → designer virtual wallet (fee stays in platform)
-     * 3. If designer has verified payout account → withdraw from virtual wallet + initiate MoMo transfer
+     * 2. Transfer net amount from platform → payee virtual wallet (fee stays in platform)
+     * 3. If the payee has a verified payout account → withdraw from virtual wallet + initiate MoMo transfer
      * 4. If no payout account → wallet_pending status (money stays in virtual wallet)
+     *
+     * The payee is the atelier for an order placed with an atelier, else
+     * the designer. The fee rate is always the designer's.
      */
     public function processInstantPayout(Payment $payment): ?Payout
     {
@@ -74,6 +82,7 @@ class PayoutService
             $existingPayout->delete();
         }
 
+        /** @var Order|null $order */
         $order = $payment->order;
         if ($order === null) {
             Log::error('Payout: order not found for payment', ['payment_id' => $payment->id]);
@@ -84,6 +93,13 @@ class PayoutService
         $designer = $order->designer;
         if ($designer === null) {
             Log::error('Payout: designer not found for order', ['order_id' => $order->id]);
+
+            return null;
+        }
+
+        $payee = $order->payee();
+        if ($payee === null) {
+            Log::error('Payout: payee not found for order', ['order_id' => $order->id]);
 
             return null;
         }
@@ -110,21 +126,21 @@ class PayoutService
         // these writes idempotent on payment_id so retried jobs don't
         // double-credit; the wallet library's metadata-search picks
         // up the prior entry on subsequent runs.
-        $alreadyCredited = $designer
+        $alreadyCredited = $payee
             ->transactions()
             ->where('meta->payment_id', $payment->id)
             ->where('meta->type', 'designer_payout')
             ->exists();
 
         if (! $alreadyCredited) {
-            DB::transaction(function () use ($payment, $order, $designer, $feeData, $platform) {
+            DB::transaction(function () use ($payment, $order, $payee, $feeData, $platform) {
                 $platform->deposit($payment->amount, [
                     'type' => 'client_payment',
                     'payment_id' => $payment->id,
                     'order_id' => $order->id,
                 ]);
 
-                $platform->transfer($designer, $feeData['net'], [
+                $platform->transfer($payee, $feeData['net'], [
                     'type' => 'designer_payout',
                     'payment_id' => $payment->id,
                     'order_id' => $order->id,
@@ -138,12 +154,13 @@ class PayoutService
         // Phase B (non-transactional): external transfer. May throw
         // on gateway failure - the job catches + retries. The wallet
         // credit from Phase A persists across retries.
-        $walletAccount = $designer->primaryWalletAccount;
+        /** @var WalletAccount|null $walletAccount */
+        $walletAccount = $payee->primaryWalletAccount;
 
         if ($walletAccount !== null) {
             return $this->initiateExternalTransfer(
                 payment: $payment,
-                designer: $designer,
+                payee: $payee,
                 order: $order,
                 feeData: $feeData,
                 reference: $reference,
@@ -153,8 +170,9 @@ class PayoutService
             );
         }
 
-        Log::info('Designer has no payout account, marking wallet_pending', [
+        Log::info('Payee has no payout account, marking wallet_pending', [
             'designer_id' => $designer->id,
+            'organization_id' => $order->organization_id,
             'order_id' => $order->id,
             'net_amount' => $feeData['net'],
         ]);
@@ -167,6 +185,7 @@ class PayoutService
             'platform_fee' => $feeData['fee'],
             'fee_rate' => $feeData['rate'],
             'net_amount' => $feeData['net'],
+            'provider' => $payment->provider,
             'status' => PayoutStatus::WalletPending,
             'reference' => $reference,
             'metadata' => ['reason' => 'no_payout_account'],
@@ -174,25 +193,32 @@ class PayoutService
     }
 
     /**
-     * Process all wallet_pending payouts for a designer after they add a payout account.
+     * Pay out every wallet_pending payout owed to a user or an atelier,
+     * once it has a verified payout account. A designer's own payouts
+     * never include their ateliers' payouts, and the other way round.
      *
      * @return array<Payout> Processed payouts
      */
-    public function processWalletPendingPayouts(int|string $designerId): array
+    public function processWalletPendingPayouts(User|Organization|int|string $holder): array
     {
-        $designer = \App\Models\User::findOrFail($designerId);
-        $walletAccount = $designer->primaryWalletAccount;
+        $payee = $holder instanceof Model ? $holder : User::findOrFail($holder);
+        $walletAccount = $payee->primaryWalletAccount;
 
         if ($walletAccount === null) {
-            Log::warning('processWalletPendingPayouts: designer still has no wallet account', [
-                'designer_id' => $designerId,
+            Log::warning('processWalletPendingPayouts: payee still has no wallet account', [
+                'payee_id' => $payee->id,
             ]);
 
             return [];
         }
 
-        $pendingPayouts = Payout::where('designer_id', $designerId)
+        $pendingPayouts = Payout::query()
             ->where('status', PayoutStatus::WalletPending)
+            ->when(
+                $payee instanceof Organization,
+                fn (Builder $q) => $q->whereIn('order_id', Order::withTrashed()->where('organization_id', $payee->id)->select('id')),
+                fn (Builder $q) => $q->where('designer_id', $payee->id)->personal(),
+            )
             ->get();
 
         $processed = [];
@@ -201,7 +227,7 @@ class PayoutService
             try {
                 $processed[] = $this->processWalletPendingPayout(
                     payout: $payout,
-                    designer: $designer,
+                    payee: $payee,
                     walletAccount: $walletAccount,
                 );
             } catch (\Throwable $e) {
@@ -289,11 +315,10 @@ class PayoutService
             }
 
             // Only a Processing payout has its amount withdrawn from the
-            // designer's wallet; that is the only state with something to give back.
-            /** @var User|null $designer */
-            $designer = $locked->designer;
-            if ($locked->status === PayoutStatus::Processing && $designer !== null) {
-                $designer->deposit($locked->net_amount, [
+            // payee's wallet; that is the only state with something to give back.
+            $payee = $locked->payee();
+            if ($locked->status === PayoutStatus::Processing && $payee !== null) {
+                $payee->deposit($locked->net_amount, [
                     'type' => 'payout_reversal',
                     'payout_id' => $locked->id,
                     'reason' => 'external_transfer_failed',
@@ -331,13 +356,12 @@ class PayoutService
                 return $locked;
             }
 
-            /** @var User|null $designer */
-            $designer = $locked->designer;
+            $payee = $locked->payee();
             $notWithdrawn = in_array($locked->status, [PayoutStatus::Failed, PayoutStatus::WalletPending], true);
-            if ($notWithdrawn && $designer !== null) {
-                // May take the balance below zero if the designer already
+            if ($notWithdrawn && $payee !== null) {
+                // May take the balance below zero if the payee already
                 // spent the reversal; the debt then shows on their wallet.
-                $designer->forceWithdraw($locked->net_amount, [
+                $payee->forceWithdraw($locked->net_amount, [
                     'type' => 'payout_withdrawal',
                     'payout_id' => $locked->id,
                     'reason' => 'paid_after_reversal',
@@ -395,8 +419,9 @@ class PayoutService
             return $payout;
         }
 
-        $designer = $payout->designer;
-        $walletAccount = $designer?->primaryWalletAccount;
+        $payee = $payout->payee();
+        /** @var WalletAccount|null $walletAccount */
+        $walletAccount = $payee?->primaryWalletAccount;
 
         // Use wallet account details if available, fall back to payout record
         $phone = $walletAccount?->account_number ?? $payout->recipient_phone;
@@ -411,9 +436,9 @@ class PayoutService
 
         $newReference = $this->generatePayoutReference($payout->order_id);
 
-        // Withdraw from designer's virtual wallet for the retry
+        // Withdraw from the payee's virtual wallet for the retry
         try {
-            $designer->withdraw($payout->net_amount, [
+            $payee->withdraw($payout->net_amount, [
                 'type' => 'payout_withdrawal',
                 'payout_id' => $payout->id,
                 'retry' => true,
@@ -421,7 +446,7 @@ class PayoutService
         } catch (\Throwable $e) {
             Log::error('Retry payout: insufficient virtual wallet balance', [
                 'payout_id' => $payout->id,
-                'balance' => $designer?->balanceInt ?? 0,
+                'balance' => $payee?->balanceInt ?? 0,
                 'required' => $payout->net_amount,
                 'error' => $e->getMessage(),
             ]);
@@ -481,7 +506,7 @@ class PayoutService
         } else {
             // Reverse the withdrawal since external transfer failed
             try {
-                $designer->deposit($payout->net_amount, [
+                $payee->deposit($payout->net_amount, [
                     'type' => 'payout_reversal',
                     'payout_id' => $payout->id,
                     'reason' => 'retry_transfer_failed',
@@ -509,11 +534,11 @@ class PayoutService
 
     /**
      * Initiate the external MoMo transfer and create the payout record.
-     * Withdraws from designer's virtual wallet first; reverses on failure.
+     * Withdraws from the payee's virtual wallet first; reverses on failure.
      */
     private function initiateExternalTransfer(
         Payment $payment,
-        \App\Models\User $designer,
+        User|Organization $payee,
         \App\Models\Order $order,
         array $feeData,
         string $reference,
@@ -553,8 +578,8 @@ class PayoutService
             }
         }
 
-        // Withdraw from designer's virtual wallet (money leaving the system)
-        $designer->withdraw($feeData['net'], [
+        // Withdraw from the payee's virtual wallet (money leaving the system)
+        $payee->withdraw($feeData['net'], [
             'type' => 'payout_withdrawal',
             'payment_id' => $payment->id,
             'order_id' => $order->id,
@@ -567,7 +592,7 @@ class PayoutService
 
         $payout = Payout::create([
             'payment_id' => $payment->id,
-            'designer_id' => $designer->id,
+            'designer_id' => $order->designer_id,
             'order_id' => $order->id,
             'gross_amount' => $payment->amount,
             'platform_fee' => $feeData['fee'],
@@ -632,7 +657,7 @@ class PayoutService
         ]);
 
         try {
-            $designer->deposit($feeData['net'], [
+            $payee->deposit($feeData['net'], [
                 'type' => 'payout_reversal',
                 'payout_id' => $payout->id,
                 'reason' => 'transfer_failed',
@@ -673,13 +698,13 @@ class PayoutService
      */
     private function processWalletPendingPayout(
         Payout $payout,
-        \App\Models\User $designer,
+        User|Organization $payee,
         \App\Models\WalletAccount $walletAccount,
     ): Payout {
         $newReference = $this->generatePayoutReference($payout->order_id);
 
-        // Withdraw from designer's virtual wallet
-        $designer->withdraw($payout->net_amount, [
+        // Withdraw from the payee's virtual wallet
+        $payee->withdraw($payout->net_amount, [
             'type' => 'payout_withdrawal',
             'payout_id' => $payout->id,
             'triggered_by' => 'wallet_account_added',
@@ -725,7 +750,7 @@ class PayoutService
         } else {
             // Reverse the withdrawal
             try {
-                $designer->deposit($payout->net_amount, [
+                $payee->deposit($payout->net_amount, [
                     'type' => 'payout_reversal',
                     'payout_id' => $payout->id,
                     'reason' => 'wallet_pending_transfer_failed',

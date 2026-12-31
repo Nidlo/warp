@@ -7,10 +7,13 @@ namespace App\Services\Order;
 use App\Enums\BlueprintDraftStatus;
 use App\Enums\ExternalPaymentStatus;
 use App\Enums\OrderStatus;
+use App\Enums\OrderUpdateKind;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
 use App\Models\BlueprintDraft;
 use App\Models\Order;
+use App\Models\OrderStep;
+use App\Models\OrderUpdate;
 use App\Models\User;
 use App\Services\Blueprint\BlueprintDraftService;
 use App\Services\Media\ImageKitService;
@@ -60,13 +63,34 @@ class OrderService
     ];
 
     /**
-     * Allowed state transitions for the order lifecycle.
+     * Statuses that leave nothing to negotiate, so an unanswered offer closes.
+     *
+     * @var OrderStatus[]
+     */
+    private const NEGOTIATION_ENDS_AT = [
+        OrderStatus::Delivered,
+        OrderStatus::Cancelled,
+        OrderStatus::Declined,
+    ];
+
+    /**
+     * Allowed state transitions for the order lifecycle. Production may
+     * start at any stage, for work picked up from someone else; after that
+     * it moves one stage at a time.
      *
      * @var array<string, OrderStatus[]>
      */
     private const ALLOWED_TRANSITIONS = [
         'pending' => [OrderStatus::Confirmed, OrderStatus::Declined, OrderStatus::Cancelled],
-        'confirmed' => [OrderStatus::FabricReady, OrderStatus::Cancelled, OrderStatus::Paused],
+        'confirmed' => [
+            OrderStatus::FabricReady,
+            OrderStatus::Cutting,
+            OrderStatus::Sewing,
+            OrderStatus::Finishing,
+            OrderStatus::Ready,
+            OrderStatus::Cancelled,
+            OrderStatus::Paused,
+        ],
         'fabric_ready' => [OrderStatus::Cutting, OrderStatus::Cancelled, OrderStatus::Paused],
         'cutting' => [OrderStatus::Sewing, OrderStatus::Cancelled],
         'sewing' => [OrderStatus::Finishing, OrderStatus::Cancelled],
@@ -80,6 +104,7 @@ class OrderService
         private readonly OrderNotificationService $notifications,
         private readonly BlueprintDraftService $draftService,
         private readonly OrderRefundClawbackService $refundClawback,
+        private readonly StageTemplateService $stageTemplates,
     ) {}
 
     public function canTransition(OrderStatus $from, OrderStatus $to): bool
@@ -90,17 +115,19 @@ class OrderService
     }
 
     /**
-     * Transition an order to a new status and record the update.
+     * Transition an order to a new status and record the update. No actor
+     * means Nidlo made the change itself.
      *
      * @throws ValidationException
      */
     public function transition(
         Order $order,
         OrderStatus $to,
-        User $actor,
+        ?User $actor,
         ?string $notes = null,
         ?array $photos = null,
         bool $acceptUnpaidDeposit = false,
+        ?OrderStep $step = null,
     ): Order {
         $from = $order->status;
 
@@ -117,7 +144,7 @@ class OrderService
         // when the designer acknowledges the risk we proceed and persist
         // an audit flag on the order_updates row.
         $proceededWithoutDeposit = false;
-        if ($from === OrderStatus::Confirmed && $to === OrderStatus::FabricReady) {
+        if ($from === OrderStatus::Confirmed && in_array($to, StageTemplateService::PRODUCTION, true)) {
             $depositPaid = $order->payments()
                 ->where('type', PaymentType::Deposit)
                 ->where('status', PaymentStatus::Success)
@@ -136,8 +163,11 @@ class OrderService
             $proceededWithoutDeposit = ! $depositPaid;
         }
 
-        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit) {
+        $order = DB::transaction(function () use ($order, $from, $to, $actor, $notes, $photos, $proceededWithoutDeposit, $step) {
             $updates = ['status' => $to];
+            if ($step !== null) {
+                $updates['current_step_id'] = $step->id;
+            }
             // Stamp the designer-complete moment. Drives onTimeRate
             // (ready_at vs deadline) and lets stats credit the designer
             // for finishing the work even before the client confirms.
@@ -151,9 +181,18 @@ class OrderService
                 'to_status' => $to,
                 'notes' => $notes,
                 'photos' => $photos,
-                'updated_by' => $actor->id,
+                'updated_by' => $actor?->id,
                 'proceeded_without_deposit' => $proceededWithoutDeposit,
+                'step_id' => $step?->id,
             ]);
+
+            if (in_array($to, self::NEGOTIATION_ENDS_AT, true)) {
+                $order->closeOpenOffer();
+            }
+
+            if ($from === OrderStatus::Pending && $to === OrderStatus::Confirmed) {
+                $this->stageTemplates->attachDefault($order);
+            }
 
             return $order->refresh();
         });
@@ -170,180 +209,6 @@ class OrderService
     }
 
     /**
-     * Designer responds to a pending order: accept (with an explicit
-     * price), counter (proposes a price for negotiation), or decline.
-     *
-     * `accept` REQUIRES `acceptedPrice` - the old behaviour of silently
-     * taking budget_max stripped the negotiation step the budget range
-     * was supposed to enable.
-     *
-     * @throws ValidationException
-     */
-    public function respondToOrder(
-        Order $order,
-        User $designer,
-        string $action,
-        ?int $counterPrice = null,
-        ?string $counterMessage = null,
-        ?string $declineReason = null,
-        ?int $acceptedPrice = null,
-    ): Order {
-        $this->assertDesigner($order, $designer);
-        $this->assertStatus($order, OrderStatus::Pending);
-
-        return match ($action) {
-            'accept' => $this->acceptOrder($order, $designer, $acceptedPrice),
-            'counter' => $this->counterOrder($order, $designer, $counterPrice, $counterMessage),
-            'decline' => $this->declineOrder($order, $designer, $declineReason),
-            default => throw ValidationException::withMessages([
-                'action' => ["Invalid action '{$action}'. Must be accept, counter, or decline."],
-            ]),
-        };
-    }
-
-    /**
-     * Either party puts a price on the table. Works at any non-terminal
-     * status up through Finishing - so a designer who hits unexpected
-     * material costs at Cutting can propose a higher price, or a client
-     * who scales back the spec at Confirmed can propose a lower one.
-     * Overwrites any prior outstanding proposal (latest wins). Does
-     * NOT change confirmed_price or order status - that only happens
-     * when the OTHER party accepts via acceptProposedPrice().
-     *
-     * @throws ValidationException
-     */
-    public function proposePrice(
-        Order $order,
-        User $actor,
-        int $amount,
-        ?string $message = null,
-    ): Order {
-        $this->assertParticipant($order, $actor);
-        $this->assertProposableStatus($order);
-
-        if ($amount <= 0) {
-            throw ValidationException::withMessages([
-                'amount' => ['Proposed price must be greater than zero.'],
-            ]);
-        }
-
-        $updated = DB::transaction(function () use ($order, $actor, $amount, $message) {
-            $order->update([
-                'counter_price' => $amount,
-                'counter_message' => $message,
-                'counter_price_by' => $actor->id,
-                'counter_price_at' => now(),
-            ]);
-
-            // Audit row stays at the current status (no transition); the
-            // status column doesn't move until someone accepts.
-            $order->updates()->create([
-                'from_status' => $order->status,
-                'to_status' => $order->status,
-                'notes' => $message ?? 'Price proposed: GHS '.number_format($amount / 100, 2).'.',
-                'updated_by' => $actor->id,
-            ]);
-
-            return $order->refresh();
-        });
-
-        $this->notifications->notifyPriceProposed($updated, $actor, $amount);
-
-        return $updated;
-    }
-
-    /**
-     * The OTHER party accepts the outstanding proposal. confirmed_price
-     * flips to counter_price; the proposal columns clear. If the order
-     * was Pending, it advances to Confirmed; for renegotiations from
-     * Confirmed/FabricReady/Cutting/Sewing/Finishing the status stays
-     * put (only the agreed amount changes - the work continues).
-     *
-     * Self-acceptance is rejected: a designer who proposed cannot also
-     * be the one accepting. Legacy proposals with a null counter_price_by
-     * are treated as designer-initiated (the only origin pre-migration),
-     * so the client is the accepting party.
-     *
-     * @throws ValidationException
-     */
-    public function acceptProposedPrice(Order $order, User $actor): Order
-    {
-        $this->assertParticipant($order, $actor);
-        $this->assertProposableStatus($order);
-
-        if ($order->counter_price === null) {
-            throw ValidationException::withMessages([
-                'order' => ['No outstanding price proposal to accept.'],
-            ]);
-        }
-
-        $proposerId = $order->counter_price_by ?? $order->designer_id;
-        if ($proposerId === $actor->id) {
-            throw ValidationException::withMessages([
-                'authorization' => ['You cannot accept your own price proposal.'],
-            ]);
-        }
-
-        $result = DB::transaction(function () use ($order, $actor) {
-            $acceptedAmount = (int) $order->counter_price;
-
-            $order->update([
-                'confirmed_price' => $acceptedAmount,
-                'counter_price' => null,
-                'counter_message' => null,
-                'counter_price_by' => null,
-                'counter_price_at' => null,
-            ]);
-
-            if ($order->status === OrderStatus::Pending) {
-                return [
-                    'amount' => $acceptedAmount,
-                    'order' => $this->transition(
-                        $order,
-                        OrderStatus::Confirmed,
-                        $actor,
-                        'Price agreed at GHS '.number_format($acceptedAmount / 100, 2).'.',
-                    ),
-                ];
-            }
-
-            // Mid-flight renegotiation - status stays where it is; record
-            // the agreement on the audit log so the timeline shows the
-            // new price.
-            $order->updates()->create([
-                'from_status' => $order->status,
-                'to_status' => $order->status,
-                'notes' => 'Price renegotiated to GHS '.number_format($acceptedAmount / 100, 2).'.',
-                'updated_by' => $actor->id,
-            ]);
-
-            return ['amount' => $acceptedAmount, 'order' => $order->refresh()];
-        });
-
-        $this->notifications->notifyPriceAccepted(
-            $result['order'],
-            $actor,
-            $result['amount'],
-        );
-
-        return $result['order'];
-    }
-
-    /**
-     * Back-compat alias: the client accepting the designer's counter is
-     * the same operation as either party accepting any proposal. Kept
-     * so older `confirmOrder(orderId)` callers (and the corresponding
-     * GraphQL mutation) keep working while the FE migrates to
-     * acceptProposedPrice.
-     *
-     * @throws ValidationException
-     */
-    public function confirmOrder(Order $order, User $client): Order
-    {
-        return $this->acceptProposedPrice($order, $client);
-    }
-
-    /**
      * Designer advances the order through production stages.
      *
      * @param  UploadedFile[]|null  $photoFiles
@@ -357,8 +222,42 @@ class OrderService
         ?string $notes = null,
         ?array $photoFiles = null,
         bool $acceptUnpaidDeposit = false,
+        ?string $stepId = null,
     ): Order {
         $this->assertDesigner($order, $designer);
+
+        return $this->moveToStage($order, $designer, $newStatus, $notes, $photoFiles, $acceptUnpaidDeposit, $stepId);
+    }
+
+    /**
+     * Move the order to a production stage on behalf of an actor the caller
+     * has already authorized: the designer, or the member handing off the
+     * current stage.
+     *
+     * @param  UploadedFile[]|null  $photoFiles
+     *
+     * @throws ValidationException
+     */
+    public function moveToStage(
+        Order $order,
+        User $actor,
+        OrderStatus $newStatus,
+        ?string $notes = null,
+        ?array $photoFiles = null,
+        bool $acceptUnpaidDeposit = false,
+        ?string $stepId = null,
+    ): Order {
+        if ($this->pendingCheckIn($order) !== null) {
+            throw new Error(
+                message: self::CHECK_IN_PENDING,
+                extensions: ['code' => 'CHECK_IN_PENDING'],
+            );
+        }
+
+        $step = $this->nextStep($order, $stepId);
+        if ($step !== null) {
+            $newStatus = $step->maps_to;
+        }
 
         if (! in_array($newStatus, self::DESIGNER_PROGRESS_STATUSES, true)) {
             throw ValidationException::withMessages([
@@ -374,7 +273,145 @@ class OrderService
             );
         }
 
-        return $this->transition($order, $newStatus, $designer, $notes, $photos, $acceptUnpaidDeposit);
+        if ($step !== null && $step->maps_to === $order->status) {
+            return $this->moveWithinStatus($order, $step, $actor, $notes, $photos);
+        }
+
+        return $this->transition($order, $newStatus, $actor, $notes, $photos, $acceptUnpaidDeposit, $step);
+    }
+
+    /**
+     * The stage after the order's current one: the next of its own steps, or
+     * the next of Nidlo's production statuses. Null outside production and at
+     * the last stage.
+     *
+     * @return array{OrderStatus, OrderStep|null}|null
+     */
+    public function nextStage(Order $order): ?array
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return null;
+        }
+
+        $steps = $order->steps()->get();
+        if ($steps->isNotEmpty()) {
+            $current = $steps->firstWhere('id', $order->current_step_id);
+            $next = $current === null
+                ? null
+                : $steps->first(fn (OrderStep $step): bool => $step->position > $current->position);
+
+            return $next === null ? null : [$next->maps_to, $next];
+        }
+
+        $index = array_search($order->status, StageTemplateService::PRODUCTION, true);
+        $next = StageTemplateService::PRODUCTION[$index + 1] ?? null;
+
+        return $next === null ? null : [$next, null];
+    }
+
+    /** Whether a stage, given as one of the order's steps or as a status, is the one the order is at. */
+    public function isCurrentStage(Order $order, ?string $stepId, ?OrderStatus $stage): bool
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return false;
+        }
+        if ($stepId !== null) {
+            return (string) $order->current_step_id === $stepId;
+        }
+
+        return $stage !== null && $order->current_step_id === null && $order->status === $stage;
+    }
+
+    public const STALE_STEP = 'This order has moved on. Refresh and try again.';
+
+    public const CHECK_IN_PENDING = 'A check-in is waiting for review. Approve it or ask for changes first.';
+
+    /**
+     * The check-in on the order's current stage that nobody has approved or
+     * sent back yet. Each check-in gets exactly one review, and a new one
+     * can't be posted while one waits, so the stage waits whenever it has
+     * more check-ins than reviews.
+     */
+    public function pendingCheckIn(Order $order): ?OrderUpdate
+    {
+        if (! in_array($order->status, StageTemplateService::PRODUCTION, true)) {
+            return null;
+        }
+
+        $onStage = $order->updates()
+            ->reorder()
+            ->whereNotNull('kind')
+            ->when(
+                $order->current_step_id !== null,
+                fn ($q) => $q->where('step_id', $order->current_step_id),
+                fn ($q) => $q->whereNull('step_id')->where('to_status', $order->status),
+            )
+            ->latest('created_at')
+            ->get();
+
+        $checkIns = $onStage->where('kind', OrderUpdateKind::CheckIn);
+
+        return $checkIns->count() > $onStage->count() - $checkIns->count() ? $checkIns->first() : null;
+    }
+
+    /**
+     * For an order on its own stages, the stage the designer is moving to.
+     * Production may start at any stage; after that it must be the one right
+     * after the current stage, so a double tap or a stale screen can't skip
+     * a stage. Null for orders on Nidlo's stages.
+     *
+     * @throws ValidationException
+     */
+    private function nextStep(Order $order, ?string $stepId): ?OrderStep
+    {
+        $steps = $order->steps()->get();
+        if ($steps->isEmpty()) {
+            return null;
+        }
+
+        if ($order->status === OrderStatus::Confirmed) {
+            $start = $stepId !== null ? $steps->firstWhere('id', $stepId) : null;
+            if ($start === null) {
+                throw ValidationException::withMessages(['stepId' => [self::STALE_STEP]]);
+            }
+
+            return $start;
+        }
+
+        $current = $steps->firstWhere('id', $order->current_step_id);
+        $next = $current === null
+            ? $steps->first()
+            : $steps->first(fn (OrderStep $step): bool => $step->position > $current->position);
+
+        if ($next === null || $stepId === null || (string) $next->id !== $stepId) {
+            throw ValidationException::withMessages(['stepId' => [self::STALE_STEP]]);
+        }
+
+        return $next;
+    }
+
+    /**
+     * Move to the next stage when it shares the current status, such as
+     * Bead then Press under Finishing: the status, the payment schedule and
+     * the texts stay as they are, and the timeline records the stage.
+     *
+     * @param  list<string>|null  $photos
+     */
+    private function moveWithinStatus(Order $order, OrderStep $step, User $actor, ?string $notes, ?array $photos): Order
+    {
+        return DB::transaction(function () use ($order, $step, $actor, $notes, $photos): Order {
+            $order->update(['current_step_id' => $step->id]);
+            $order->updates()->create([
+                'from_status' => $order->status,
+                'to_status' => $order->status,
+                'notes' => $notes,
+                'photos' => $photos,
+                'updated_by' => $actor->id,
+                'step_id' => $step->id,
+            ]);
+
+            return $order->refresh();
+        });
     }
 
     /**
@@ -422,16 +459,94 @@ class OrderService
             }
         }
 
+        $this->refundEverything($order, 'Order cancelled'.($reason !== null ? ': '.$reason : '.'));
+
+        return $order;
+    }
+
+    /**
+     * Give an order placed before the response limit was enforced a full
+     * window, and tell its designer. False when the order no longer waits.
+     */
+    public function startResponseWindow(Order $order): bool
+    {
+        $started = DB::transaction(function () use ($order): bool {
+            $waiting = $this->lockAwaitingDesigner($order);
+            if ($waiting === null || $waiting->respond_by !== null) {
+                return false;
+            }
+
+            return $waiting->update(['respond_by' => Order::newResponseDeadline()]);
+        });
+
+        if ($started) {
+            $this->notifications->notifyResponseNeeded($order);
+        }
+
+        return $started;
+    }
+
+    /**
+     * Decline an order whose designer missed the response window, refund
+     * anything paid and tell both sides. False when the order was answered
+     * or closed in the meantime.
+     */
+    public function declineUnanswered(Order $order): bool
+    {
+        $declined = DB::transaction(function () use ($order): ?Order {
+            $waiting = $this->lockAwaitingDesigner($order);
+            if ($waiting === null || $waiting->respond_by === null || now()->lessThan($waiting->respond_by)) {
+                return null;
+            }
+
+            $reason = 'No response within '.config('orders.response_window_hours').' hours.';
+            $waiting->update(['decline_reason' => $reason]);
+
+            return $this->transition($waiting, OrderStatus::Declined, null, $reason);
+        });
+
+        if ($declined === null) {
+            return false;
+        }
+
+        $refund = $this->refundEverything($declined, 'Order declined: the designer did not respond in time.');
+        $this->notifications->notifyUnansweredDeclined(
+            $declined,
+            refunding: $refund !== null && $refund['refunded_payments'] + $refund['refunds_pending'] > 0,
+        );
+
+        return true;
+    }
+
+    /**
+     * The order, locked, if it still waits for its designer. The lock is
+     * taken first, so an answer saved while waiting for it is seen.
+     */
+    private function lockAwaitingDesigner(Order $order): ?Order
+    {
+        Order::query()->whereKey($order->id)->lockForUpdate()->first();
+
+        return Order::query()->whereKey($order->id)->awaitingDesigner()->first();
+    }
+
+    /**
+     * Refund everything paid on an order that has just closed. The closing
+     * stands even when the refund fails, so a failure is logged for finance.
+     *
+     * @return array{refunded_payments: int, refunds_pending: int, refund_failures: int, clawback_payouts: int, clawback_total_pesewas: int}|null
+     */
+    private function refundEverything(Order $order, string $reason): ?array
+    {
         try {
-            $this->refundClawback->execute($order, 'Order cancelled'.($reason !== null ? ': '.$reason : '.'));
+            return $this->refundClawback->execute($order, $reason);
         } catch (\Throwable $e) {
-            Log::error('Refund failed on order cancellation', [
+            Log::error('Refund failed on a closed order', [
                 'order_id' => $order->id,
                 'error' => $e->getMessage(),
             ]);
-        }
 
-        return $order;
+            return null;
+        }
     }
 
     /**
@@ -531,6 +646,7 @@ class OrderService
         return DB::transaction(function () use ($order, $actor, $deadline, $blueprint, $budgetMin, $budgetMax, $note, $draft): Order {
             $updates = [
                 'status' => OrderStatus::Confirmed,
+                'current_step_id' => null,
                 'deadline' => $deadline,
             ];
 
@@ -579,72 +695,6 @@ class OrderService
 
             return $this->transition($order, OrderStatus::Delivered, $client, 'Client confirmed delivery.');
         });
-    }
-
-    /**
-     * Designer accepts at an explicit price. If the client's outstanding
-     * proposal matches what the designer is accepting, this is also a
-     * one-shot "accept the client's counter" path. The accepted amount
-     * is recorded as-is - it can be inside, below, or above the
-     * original [budget_min, budget_max] envelope; the budget was a
-     * starting point, not a ceiling.
-     *
-     * @throws ValidationException
-     */
-    private function acceptOrder(Order $order, User $designer, ?int $acceptedPrice): Order
-    {
-        if ($acceptedPrice === null || $acceptedPrice <= 0) {
-            throw ValidationException::withMessages([
-                'acceptedPrice' => ['A valid accepted price is required to confirm the order.'],
-            ]);
-        }
-
-        return DB::transaction(function () use ($order, $designer, $acceptedPrice) {
-            $order->update([
-                'confirmed_price' => $acceptedPrice,
-                // Clear any prior outstanding proposal: it is now
-                // superseded by the agreed price.
-                'counter_price' => null,
-                'counter_message' => null,
-                'counter_price_by' => null,
-                'counter_price_at' => null,
-            ]);
-
-            return $this->transition(
-                $order,
-                OrderStatus::Confirmed,
-                $designer,
-                "Designer accepted at {$acceptedPrice} pesewas.",
-            );
-        });
-    }
-
-    /**
-     * Designer-side counter, thin wrapper over proposePrice. Kept so
-     * the existing respondToOrder.counter action keeps its shape; the
-     * Generalised proposal flow lives behind proposePrice().
-     *
-     * @throws ValidationException
-     */
-    private function counterOrder(Order $order, User $designer, ?int $counterPrice, ?string $counterMessage): Order
-    {
-        if ($counterPrice === null || $counterPrice <= 0) {
-            throw ValidationException::withMessages([
-                'counterPrice' => ['A valid counter price is required.'],
-            ]);
-        }
-
-        return $this->proposePrice($order, $designer, $counterPrice, $counterMessage);
-    }
-
-    /**
-     * @throws ValidationException
-     */
-    private function declineOrder(Order $order, User $designer, ?string $reason): Order
-    {
-        $order->update(['decline_reason' => $reason]);
-
-        return $this->transition($order, OrderStatus::Declined, $designer, $reason ?? 'Designer declined the order.');
     }
 
     /**
@@ -700,47 +750,6 @@ class OrderService
         if ($order->status !== $expected) {
             throw ValidationException::withMessages([
                 'status' => ["Order must be in '{$expected->value}' status. Current: '{$order->status->value}'."],
-            ]);
-        }
-    }
-
-    /**
-     * Statuses at which a price proposal is meaningful. Ready and later
-     * are excluded: the work is done, retroactive price changes would
-     * mess with payment reconciliation. Paused/Cancelled/Declined are
-     * also excluded - either the order is on hold (renegotiate via the
-     * draft) or it's terminal.
-     */
-    /**
-     * Statuses at which either party can propose a (new) price. Includes
-     * Ready so a designer who finished the garment can still raise the
-     * agreed amount when the client adds last-minute changes before
-     * confirming delivery; only the genuinely terminal states (Delivered,
-     * Cancelled, Declined) lock the price for good. Paused is excluded
-     * on purpose: a paused order is waiting on payment, not on
-     * renegotiation, and re-opening the price there muddies the resume
-     * flow.
-     */
-    private const PROPOSABLE_STATUSES = [
-        OrderStatus::Pending,
-        OrderStatus::Confirmed,
-        OrderStatus::FabricReady,
-        OrderStatus::Cutting,
-        OrderStatus::Sewing,
-        OrderStatus::Finishing,
-        OrderStatus::Ready,
-    ];
-
-    /**
-     * @throws ValidationException
-     */
-    private function assertProposableStatus(Order $order): void
-    {
-        if (! in_array($order->status, self::PROPOSABLE_STATUSES, true)) {
-            throw ValidationException::withMessages([
-                'status' => [
-                    "Price cannot be (re)negotiated while the order is '{$order->status->value}'.",
-                ],
             ]);
         }
     }

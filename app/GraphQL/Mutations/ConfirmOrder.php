@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Models\Order;
-use App\Services\Order\OrderService;
+use App\Services\Order\OrderOfferService;
 
 final readonly class ConfirmOrder
 {
     public function __construct(
-        private OrderService $orderService,
+        private OrderOfferService $offers,
     ) {}
 
     /**
@@ -21,6 +21,6 @@ final readonly class ConfirmOrder
         $order = Order::findOrFail($args['orderId']);
         $client = auth()->user();
 
-        return $this->orderService->confirmOrder($order, $client);
+        return $this->offers->acceptProposedPrice($order, $client);
     }
 }

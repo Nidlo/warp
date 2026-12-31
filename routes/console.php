@@ -140,3 +140,17 @@ Schedule::command('reviews:remind-unreviewed')
     ->dailyAt('09:00')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/review-reminders.log'));
+
+// Daily, once per person per order: the team hears when an order with open
+// production work passes its deadline.
+Schedule::command('orders:notify-late')
+    ->dailyAt('08:00')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/late-orders.log'));
+
+// Decline new orders whose designer never answered within the response
+// window, and refund and tell the client.
+Schedule::command('orders:decline-unanswered')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/unanswered-orders.log'));

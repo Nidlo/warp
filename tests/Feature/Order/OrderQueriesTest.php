@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Models\DesignerProfile;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -283,4 +285,56 @@ it('order(id:) does not N+1 on payments / externalPayments via paymentSummary', 
     // Single order detail = single SELECT per relation, no fan-out.
     expect(count($paymentsSelects))->toBeLessThanOrEqual(1);
     expect(count($externalPaymentsSelects))->toBeLessThanOrEqual(1);
+});
+
+it('names the atelier an order belongs to until it closes', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $atelier = Organization::create(['name' => 'Kente House', 'owner_id' => $designer->id, 'country_code' => 'GH']);
+    $ofAtelier = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id, 'organization_id' => $atelier->id]);
+    $personal = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
+    $atelierId = fn (Order $order) => $this->actingAs($client, 'sanctum')
+        ->postJson('/graphql', ['query' => 'query ($id: ID!) { order(id: $id) { atelierId } }', 'variables' => ['id' => $order->id]])
+        ->assertJsonMissingPath('errors')
+        ->json('data.order.atelierId');
+
+    expect($atelierId($ofAtelier))->toBe($atelier->id)
+        ->and($atelierId($personal))->toBeNull();
+
+    $atelier->delete();
+    expect($atelierId($ofAtelier))->toBeNull();
+});
+
+it('says when the designer has to answer by until they do', function () {
+    $this->freezeSecond();
+    $order = Order::factory()->create();
+    $respondBy = fn () => $this->actingAs($order->client, 'sanctum')
+        ->postJson('/graphql', ['query' => 'query ($id: ID!) { order(id: $id) { respondBy } }', 'variables' => ['id' => $order->id]])
+        ->assertJsonMissingPath('errors')
+        ->json('data.order.respondBy');
+
+    expect(Carbon::parse($respondBy())->equalTo(now()->addDay()))->toBeTrue();
+
+    $offer = $order->offers()->create(['author_id' => $order->client_id, 'amount' => 20_000, 'state' => 'closed']);
+    expect($respondBy())->not->toBeNull();
+
+    $offer->update(['author_id' => $order->designer_id]);
+    expect($respondBy())->toBeNull();
+
+    $offer->delete();
+    $order->update(['status' => 'confirmed']);
+    expect($respondBy())->toBeNull();
+});
+
+it('loads a timeline entry that nobody made', function () {
+    $order = Order::factory()->create();
+    $order->updates()->create(['from_status' => 'pending', 'to_status' => 'declined', 'updated_by' => null]);
+
+    $this->actingAs($order->client, 'sanctum')
+        ->postJson('/graphql', [
+            'query' => 'query ($id: ID!) { order(id: $id) { updates { toStatus updatedBy { id } } } }',
+            'variables' => ['id' => $order->id],
+        ])
+        ->assertJsonMissingPath('errors')
+        ->assertJsonPath('data.order.updates', [['toStatus' => 'declined', 'updatedBy' => null]]);
 });

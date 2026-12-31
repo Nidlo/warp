@@ -21,7 +21,7 @@ beforeEach(function (): void {
     $this->owned = Organization::create(['name' => 'Kente House', 'owner_id' => $this->user->id]);
     $other = User::factory()->create();
     $this->joined = Organization::create(['name' => 'Batik Lane', 'owner_id' => $other->id]);
-    OrganizationMember::create(['organization_id' => $this->joined->id, 'user_id' => $this->user->id, 'role' => 'member', 'joined_at' => now()]);
+    OrganizationMember::create(['organization_id' => $this->joined->id, 'user_id' => $this->user->id, 'joined_at' => now()]);
     $this->stranger = Organization::create(['name' => 'Adinkra Co', 'owner_id' => $other->id]);
     app(FeatureSwitches::class)->update(FeatureKey::Ateliers, true);
     app(FeatureSwitches::class)->update(FeatureKey::AccountSwitcher, true);

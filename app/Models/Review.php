@@ -50,6 +50,15 @@ class Review extends Model
 
     // ── Relationships ──────────────────────────────────────────
 
+    /**
+     * Reviews of orders a designer took in their own name. Reviews of
+     * atelier orders count for the atelier, not the designer's profile.
+     */
+    public function scopePersonal(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->whereDoesntHave('order', fn (\Illuminate\Database\Eloquent\Builder $order) => $order->whereNotNull('organization_id'));
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

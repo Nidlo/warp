@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Profile;
 
+use App\Enums\ConversationKind;
 use App\Enums\OrderStatus;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -63,6 +64,7 @@ final readonly class DesignerStatsService
     {
         return Order::query()
             ->where('designer_id', $userId)
+            ->personal()
             ->whereIn('status', array_map(
                 fn (OrderStatus $s) => $s->value,
                 self::COMPLETED_STATUSES,
@@ -74,6 +76,7 @@ final readonly class DesignerStatsService
     {
         return Order::query()
             ->where('designer_id', $userId)
+            ->personal()
             ->whereIn('status', array_map(
                 fn (OrderStatus $s) => $s->value,
                 self::IN_PROGRESS_STATUSES,
@@ -120,6 +123,7 @@ final readonly class DesignerStatsService
     {
         $finished = Order::query()
             ->where('designer_id', $userId)
+            ->personal()
             ->whereIn('status', array_map(
                 fn (OrderStatus $s) => $s->value,
                 self::COMPLETED_STATUSES,
@@ -188,6 +192,7 @@ final readonly class DesignerStatsService
     {
         $finished = Order::query()
             ->where('designer_id', $userId)
+            ->personal()
             ->whereIn('status', array_map(
                 fn (OrderStatus $s) => $s->value,
                 self::COMPLETED_STATUSES,
@@ -217,6 +222,7 @@ final readonly class DesignerStatsService
     {
         $avg = Review::query()
             ->where('designer_id', $userId)
+            ->personal()
             ->avg('rating');
 
         return $avg === null ? 0.0 : round((float) $avg, 2);
@@ -224,7 +230,7 @@ final readonly class DesignerStatsService
 
     private function totalReviews(string $userId): int
     {
-        return Review::query()->where('designer_id', $userId)->count();
+        return Review::query()->where('designer_id', $userId)->personal()->count();
     }
 
     /**
@@ -238,6 +244,7 @@ final readonly class DesignerStatsService
     {
         $conversationIds = Conversation::query()
             ->where('designer_id', $userId)
+            ->where('kind', ConversationKind::Client->value)
             ->pluck('id');
 
         if ($conversationIds->isEmpty()) {

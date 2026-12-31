@@ -83,6 +83,14 @@ class NotificationEmailComposer
             NotificationType::WalletSetupRequired => 'Set up your payout wallet',
             NotificationType::DisputeResolved => 'Your dispute has been resolved',
             NotificationType::ReviewReminder => 'How did your order turn out?',
+            NotificationType::AtelierInvite => "You're invited to join an atelier",
+            NotificationType::OrderAssigned => 'You have new work on Nidlo',
+            NotificationType::OrderInvite => "You're invited to work on an order",
+            NotificationType::OrderCheckIn => 'A check-in is waiting for you',
+            NotificationType::CheckInApproved => 'Your check-in was approved',
+            NotificationType::ChangesRequested => 'Changes requested on your check-in',
+            NotificationType::StageFinished => 'A stage was finished',
+            NotificationType::OrderLate => 'An order is past its deadline',
         };
     }
 
@@ -90,7 +98,9 @@ class NotificationEmailComposer
     {
         return match ($type) {
             NotificationType::MessageReceived => 'Open conversation',
-            NotificationType::OrderCreated, NotificationType::OrderStatusChanged => 'View order',
+            NotificationType::OrderCreated, NotificationType::OrderStatusChanged,
+            NotificationType::OrderAssigned, NotificationType::StageFinished,
+            NotificationType::OrderLate => 'View order',
             NotificationType::PaymentReceived, NotificationType::PaymentConfirmed,
             NotificationType::ExternalPaymentRecorded => 'View payment',
             NotificationType::PayoutProcessed => 'View payout',
@@ -99,6 +109,9 @@ class NotificationEmailComposer
             NotificationType::WalletSetupRequired => 'Set up wallet',
             NotificationType::DisputeResolved => 'View resolution',
             NotificationType::ReviewReminder => 'Leave a review',
+            NotificationType::AtelierInvite, NotificationType::OrderInvite => 'See the invite',
+            NotificationType::OrderCheckIn, NotificationType::CheckInApproved,
+            NotificationType::ChangesRequested => 'See the check-in',
         };
     }
 }

@@ -12,12 +12,21 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property string $id
+ * @property string|null $user_id
+ * @property string|null $organization_id
+ * @property string $account_number
+ * @property string $account_name
+ * @property MomoNetwork|null $network
+ */
 class WalletAccount extends Model
 {
     use HasFactory, HasUuids;
 
     protected $fillable = [
         'user_id',
+        'organization_id',
         'type',
         'account_number',
         'account_name',
@@ -46,6 +55,18 @@ class WalletAccount extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** @return BelongsTo<Organization, $this> */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class)->withTrashed();
+    }
+
+    /** The user or the atelier this account pays out to. */
+    public function holder(): User|Organization
+    {
+        return $this->organization_id !== null ? $this->organization : $this->user;
     }
 
     // ── Scopes ───────────────────────────────────────────────────

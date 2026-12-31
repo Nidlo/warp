@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\OrderActivityKind;
 use App\Models\BlueprintOption;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\User;
+use App\Services\Order\OrderActivityService;
 use Illuminate\Validation\ValidationException;
 
 final readonly class AddItem
 {
+    public function __construct(private OrderActivityService $activities) {}
+
     /**
      * Maximum free-form metadata pairs on a single cost-book entry. Tight
      * enough to prevent abuse while still leaving room for the realistic
@@ -38,6 +43,7 @@ final readonly class AddItem
     {
         $input = $args['input'];
         $order = Order::findOrFail($input['orderId']);
+        /** @var User $user */
         $user = auth()->user();
 
         if ($order->designer_id !== $user->id) {
@@ -54,7 +60,8 @@ final readonly class AddItem
         $metadata = $this->normaliseMetadata($input['metadata'] ?? null);
         $description = isset($input['description']) ? trim($input['description']) : null;
 
-        return $order->items()->create([
+        /** @var OrderItem $item */
+        $item = $order->items()->create([
             'item_type' => $itemType,
             'name' => $input['name'],
             'description' => $description !== '' ? $description : null,
@@ -62,6 +69,9 @@ final readonly class AddItem
             'unit_cost' => $input['unitCost'],
             'quantity' => $input['quantity'] ?? 1,
         ]);
+        $this->activities->record($order, $user, OrderActivityKind::ItemAdded, $item->name, after: $item->total_cost);
+
+        return $item;
     }
 
     private function assertItemTypeAllowed(string $itemType): void

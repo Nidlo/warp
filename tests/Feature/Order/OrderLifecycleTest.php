@@ -101,7 +101,7 @@ it('allows client to confirm a counter offer', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = createPendingOrder(client: $client, designer: $designer);
-    $order->update(['counter_price' => 65000, 'counter_message' => 'Premium fabric.']);
+    $order->offers()->create(['amount' => 65000, 'message' => 'Premium fabric.', 'state' => 'open']);
 
     $response = $this->actingAs($client, 'sanctum')->postJson('/graphql', [
         'query' => '

@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\View;
  * Storage shape: Redis SETEX `admin_otp:{method}:{user_id}` → SHA-256
  * of the 6-digit code, TTL 5 minutes. We never store the plaintext so
  * a Redis breach can't be replayed against admins.
+ *
+ * With APP_ENV=local the email and SMS codes are also written to the
+ * log, so admins can sign in without a mail or SMS provider.
  */
 class AdminVerificationService
 {
@@ -83,6 +86,10 @@ class AdminVerificationService
         $key = $this->cacheKey($method, $user);
 
         Redis::setex($key, self::CODE_TTL_SECONDS, hash('sha256', $code));
+
+        if ($method !== AdminVerificationMethod::Totp && app()->environment('local')) {
+            Log::info("Local admin {$method->value} code for {$user->email}: {$code}");
+        }
 
         match ($method) {
             AdminVerificationMethod::Email => $this->dispatchEmail($user, $code),

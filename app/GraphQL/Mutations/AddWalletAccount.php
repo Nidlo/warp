@@ -7,12 +7,14 @@ namespace App\GraphQL\Mutations;
 use App\Enums\MomoNetwork;
 use App\Enums\WalletType;
 use App\Models\WalletAccount;
+use App\Services\Wallet\WalletHolder;
 use App\Services\Wallet\WalletService;
 
 final readonly class AddWalletAccount
 {
     public function __construct(
         private WalletService $walletService,
+        private WalletHolder $holder,
     ) {}
 
     /**
@@ -21,11 +23,11 @@ final readonly class AddWalletAccount
     public function __invoke(mixed $root, array $args): WalletAccount
     {
         $input = $args['input'];
-        $user = auth()->user();
+        $holder = $this->holder->forRequest(auth()->user());
         $network = MomoNetwork::from($input['network']);
 
         return $this->walletService->addAndVerifyWallet(
-            user: $user,
+            holder: $holder,
             type: WalletType::Momo,
             accountNumber: $input['accountNumber'],
             accountName: $input['accountName'],

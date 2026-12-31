@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Models\Country;
-use App\Models\DesignerInvitation;
 use App\Models\User;
 use App\Services\Auth\AuthService;
 use App\Services\Auth\OtpService;
@@ -301,10 +300,8 @@ it('lets a phone-only user call becomeDesigner straight after verifyOtp', functi
         'variables' => ['phone' => '+233557560032', 'code' => (string) $capturedCode],
     ])->assertOk();
 
-    $code = DesignerInvitation::issue(null)['code'];
     $become = $this->postJson('/graphql', [
-        'query' => 'mutation ($code: String) { becomeDesigner(inviteCode: $code) { id isDesigner designerProfile { slug } } }',
-        'variables' => ['code' => $code],
+        'query' => 'mutation { becomeDesigner { id isDesigner designerProfile { slug } } }',
     ]);
     $become->assertOk();
     $become->assertJsonMissingPath('errors');
@@ -382,10 +379,9 @@ it('allows an invited user to become a designer', function () {
     ]);
 
     $response = $this->actingAs($user, 'sanctum')->postJson('/graphql', [
-        'variables' => ['code' => DesignerInvitation::issue(null)['code']],
         'query' => '
-            mutation ($code: String) {
-                becomeDesigner(inviteCode: $code) {
+            mutation {
+                becomeDesigner {
                     id
                     isDesigner
                     designerProfile {
@@ -424,6 +420,31 @@ it('becomeDesigner is idempotent', function () {
     expect($response->json('data.becomeDesigner.isDesigner'))->toBeTrue();
     // Still only one designer profile
     expect($user->refresh()->designerProfile)->not()->toBeNull();
+});
+
+it('lets any signed-in user become a designer without a code, once', function () {
+    $user = User::factory()->create();
+
+    foreach ([1, 2] as $attempt) {
+        $this->actingAs($user, 'sanctum')->postJson('/graphql', [
+            'query' => 'mutation { becomeDesigner { isDesigner } }',
+        ])->assertJsonPath('data.becomeDesigner.isDesigner', true);
+    }
+
+    expect(\App\Models\DesignerProfile::query()->where('user_id', $user->id)->count())->toBe(1);
+});
+
+it('refuses becomeDesigner to guests and suspended users', function () {
+    $this->postJson('/graphql', ['query' => 'mutation { becomeDesigner { id } }'])
+        ->assertJsonPath('errors.0.message', 'Unauthenticated.');
+
+    $suspended = User::factory()->create(['deactivated_at' => now()]);
+
+    $this->actingAs($suspended, 'sanctum')->postJson('/graphql', [
+        'query' => 'mutation { becomeDesigner { id } }',
+    ])->assertJsonPath('errors.0.message', 'Unauthenticated.');
+
+    $this->assertDatabaseMissing('designer_profiles', ['user_id' => $suspended->id]);
 });
 
 it('completes onboarding for user', function () {

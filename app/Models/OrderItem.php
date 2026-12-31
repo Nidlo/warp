@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * blueprint_options.item_type), an optional `description`, and a free-form
  * `metadata` JSONB array of `{label, value}` pairs for ad-hoc details
  * (supplier, colour, fabric weight, etc.).
+ *
+ * @property string $name
+ * @property-read int $total_cost
  */
 class OrderItem extends Model
 {

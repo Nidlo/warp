@@ -20,6 +20,7 @@ use Filament\Pages\Page;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Turns each feature on for everyone, for chosen users or for chosen
@@ -108,25 +109,30 @@ class FeatureSwitchesPage extends Page implements HasForms
     {
         $state = $this->form->getState();
         $switches = app(FeatureSwitches::class);
-        $changes = [];
 
-        foreach (FeatureKey::cases() as $feature) {
-            $before = $switches->state($feature);
-            $everyone = (bool) ($state[$feature->value]['everyone'] ?? false);
-            $users = array_values($state[$feature->value]['users'] ?? []);
-            $organizations = array_values($state[$feature->value]['organizations'] ?? []);
+        $changes = DB::transaction(function () use ($state, $switches): array {
+            $changes = [];
 
-            if ($before['everyone'] === $everyone && $this->sameIds($before['users'], $users) && $this->sameIds($before['organizations'], $organizations)) {
-                continue;
+            foreach (FeatureKey::cases() as $feature) {
+                $before = $switches->state($feature);
+                $everyone = (bool) ($state[$feature->value]['everyone'] ?? false);
+                $users = array_values($state[$feature->value]['users'] ?? []);
+                $organizations = array_values($state[$feature->value]['organizations'] ?? []);
+
+                if ($before['everyone'] === $everyone && $this->sameIds($before['users'], $users) && $this->sameIds($before['organizations'], $organizations)) {
+                    continue;
+                }
+
+                $switches->update($feature, $everyone, $users, $organizations);
+                $changes[$feature->value] = ['before' => $before, 'after' => $switches->state($feature)];
             }
 
-            $switches->update($feature, $everyone, $users, $organizations);
-            $changes[$feature->value] = ['before' => $before, 'after' => $switches->state($feature)];
-        }
+            if ($changes !== []) {
+                $this->logAdminAction('system.feature_switches_updated', null, ['changes' => $changes]);
+            }
 
-        if ($changes !== []) {
-            $this->logAdminAction('system.feature_switches_updated', null, ['changes' => $changes]);
-        }
+            return $changes;
+        });
 
         Notification::make()
             ->title($changes === [] ? 'No changes' : 'Feature switches saved')

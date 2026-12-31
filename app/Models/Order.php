@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ConversationKind;
 use App\Enums\ExternalPaymentStatus;
+use App\Enums\OrderOfferState;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentScheduleStage;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 class Order extends Model
 {
@@ -27,15 +31,12 @@ class Order extends Model
     protected $fillable = [
         'client_id',
         'designer_id',
+        'organization_id',
         'measurement_id',
         'blueprint',
         'status',
         'budget_min',
         'budget_max',
-        'counter_price',
-        'counter_message',
-        'counter_price_by',
-        'counter_price_at',
         'decline_reason',
         'confirmed_price',
         'deadline',
@@ -52,6 +53,8 @@ class Order extends Model
         'is_internal',
         'deadline_start',
         'client_request_id',
+        'current_step_id',
+        'respond_by',
     ];
 
     protected function casts(): array
@@ -61,17 +64,31 @@ class Order extends Model
             'status' => OrderStatus::class,
             'budget_min' => 'integer',
             'budget_max' => 'integer',
-            'counter_price' => 'integer',
-            'counter_price_at' => 'datetime',
             'confirmed_price' => 'integer',
             'deadline' => 'datetime',
             'deadline_start' => 'datetime',
             'delivered_at' => 'datetime',
             'ready_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'respond_by' => 'datetime',
             'is_rush' => 'boolean',
             'is_internal' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Order $order): void {
+            if ($order->status === OrderStatus::Pending) {
+                $order->respond_by ??= self::newResponseDeadline();
+            }
+        });
+    }
+
+    /** When a designer who is asked now has to answer by. */
+    public static function newResponseDeadline(): Carbon
+    {
+        return now()->addHours(config('orders.response_window_hours'));
     }
 
     protected function statusValue(): Attribute
@@ -88,6 +105,22 @@ class Order extends Model
 
             return $this->client_name ?? 'Walk-in Client';
         });
+    }
+
+    /** When the designer has to answer by, while the order still waits for them. */
+    protected function openRespondBy(): Attribute
+    {
+        return Attribute::get(fn (): ?Carbon => $this->respond_by !== null
+            && $this->status === OrderStatus::Pending
+            && self::query()->whereKey($this->id)->awaitingDesigner()->exists()
+                ? $this->respond_by
+                : null);
+    }
+
+    /** The order's atelier, unless it has closed since. */
+    protected function openAtelierId(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->organization?->id);
     }
 
     protected function hasLinkedClient(): Attribute
@@ -168,6 +201,102 @@ class Order extends Model
         return $this->belongsTo(User::class, 'designer_id');
     }
 
+    /**
+     * The atelier that took this order; null for a designer's personal order.
+     *
+     * @return BelongsTo<Organization, $this>
+     */
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    /**
+     * Whose wallet this order's money is paid into: the atelier that took
+     * it, even after the atelier closed, else the designer.
+     */
+    public function payee(): User|Organization|null
+    {
+        if ($this->organization_id !== null) {
+            return Organization::withTrashed()->find($this->organization_id);
+        }
+
+        return $this->designer;
+    }
+
+    /**
+     * New orders from a client that the designer hasn't answered. Any offer
+     * from the designer is an answer; the client's own offers are not.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeAwaitingDesigner(Builder $query): Builder
+    {
+        return $query
+            ->where('status', OrderStatus::Pending->value)
+            ->whereNotNull('client_id')
+            ->whereDoesntHave('offers', fn (Builder $offers) => $offers->where(fn (Builder $q) => $q
+                ->whereNull('order_offers.author_id')
+                ->orWhereColumn('order_offers.author_id', '!=', 'orders.client_id')));
+    }
+
+    /**
+     * Orders a designer took in their own name, never an atelier's.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopePersonal(Builder $query): Builder
+    {
+        return $query->whereNull('organization_id');
+    }
+
+    /**
+     * Orders the user works on: as their designer, as a member of their
+     * atelier, or as someone ever assigned to them.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeWorkedOnBy(Builder $query, User $user): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('designer_id', $user->id)
+            ->orWhereIn('organization_id', OrganizationMember::query()->select('organization_id')->where('user_id', $user->id))
+            ->orWhereIn('id', OrderAssignment::query()->select('order_id')->where('user_id', $user->id)));
+    }
+
+    /**
+     * Orders whose team thread the user is in: the order's designer, a
+     * current member of its atelier, or someone with an open assignment.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeTeamOf(Builder $query, string $userId): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->where('designer_id', $userId)
+            ->orWhereIn('organization_id', OrganizationMember::query()->select('organization_id')->where('user_id', $userId))
+            ->orWhereIn('id', OrderAssignment::query()->open()->select('order_id')->where('user_id', $userId)));
+    }
+
+    /**
+     * Everyone in the order's team thread right now.
+     *
+     * @return list<string>
+     */
+    public function teamMemberIds(): array
+    {
+        $members = $this->organization_id === null
+            ? []
+            : OrganizationMember::query()->where('organization_id', $this->organization_id)->pluck('user_id')->all();
+        $assignees = OrderAssignment::query()->open()->where('order_id', $this->id)->pluck('user_id')->all();
+
+        return array_values(array_unique(array_map('strval', [(string) $this->designer_id, ...$members, ...$assignees])));
+    }
+
     public function measurement(): BelongsTo
     {
         return $this->belongsTo(Measurement::class);
@@ -179,14 +308,90 @@ class Order extends Model
     }
 
     /**
-     * The party (client or designer) who put the most recent pending
-     * price proposal on the table. Null when there is no outstanding
-     * proposal, OR for legacy rows created before the attribution
-     * column existed (treated as designer-initiated by the service).
+     * Every price and deadline either side has offered, oldest first.
+     *
+     * @return HasMany<OrderOffer, $this>
      */
-    public function counterPriceBy(): BelongsTo
+    public function offers(): HasMany
     {
-        return $this->belongsTo(User::class, 'counter_price_by');
+        return $this->hasMany(OrderOffer::class)->orderBy('created_at');
+    }
+
+    /**
+     * The offer waiting for an answer, if any.
+     *
+     * @return HasOne<OrderOffer, $this>
+     */
+    public function openOffer(): HasOne
+    {
+        return $this->hasOne(OrderOffer::class)->where('state', OrderOfferState::Open->value);
+    }
+
+    /** Close the open offer without an answer. */
+    public function closeOpenOffer(): void
+    {
+        $this->openOffer()->first()?->update(['state' => OrderOfferState::Closed]);
+    }
+
+    /** The open offer's price. Load openOffer first when reading a list of orders. */
+    protected function counterPrice(): Attribute
+    {
+        return Attribute::get(fn (): ?int => $this->openOffer?->amount);
+    }
+
+    protected function counterMessage(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->openOffer?->message);
+    }
+
+    protected function counterPriceAuthor(): Attribute
+    {
+        return Attribute::get(fn (): ?User => $this->openOffer?->author);
+    }
+
+    protected function counterPriceAt(): Attribute
+    {
+        return Attribute::get(fn (): ?Carbon => $this->openOffer?->created_at);
+    }
+
+    /** Per-order access an atelier owner set for members, over their role. */
+    public function memberPermissions(): HasMany
+    {
+        return $this->hasMany(OrderMemberPermission::class);
+    }
+
+    /** @return HasMany<OrderStep, $this> */
+    /** @return HasMany<OrderActivity, $this> */
+    public function activities(): HasMany
+    {
+        return $this->hasMany(OrderActivity::class);
+    }
+
+    /** @return HasMany<OrderStep, $this> */
+    public function steps(): HasMany
+    {
+        return $this->hasMany(OrderStep::class)->orderBy('position');
+    }
+
+    /**
+     * The end of the deadline day. The date is stored as midnight where the
+     * client is, so a day is counted from that moment, not in UTC.
+     */
+    public function deadlineEndsAt(): Carbon
+    {
+        return Carbon::parse($this->deadline)->addDay();
+    }
+
+    /** @return HasMany<OrderAssignment, $this> */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(OrderAssignment::class)->orderBy('created_at');
+    }
+
+    /** @return BelongsTo<OrderStep, $this> */
+    public function currentStep(): BelongsTo
+    {
+        return $this->belongsTo(OrderStep::class, 'current_step_id');
     }
 
     public function updates(): HasMany
@@ -216,7 +421,7 @@ class Order extends Model
 
     public function conversation(): HasOne
     {
-        return $this->hasOne(Conversation::class);
+        return $this->hasOne(Conversation::class)->where('kind', ConversationKind::Client->value);
     }
 
     public function payments(): HasMany

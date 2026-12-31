@@ -14,13 +14,13 @@ final readonly class BecomeDesigner
     ) {}
 
     /**
-     * @param  array{inviteCode?: string|null}  $args
+     * @param  array<string, never>  $args
      */
     public function __invoke(mixed $root, array $args): User
     {
         /** @var User $user */
         $user = auth()->user();
 
-        return $this->authService->becomeDesigner($user, $args['inviteCode'] ?? null);
+        return $this->authService->becomeDesigner($user);
     }
 }

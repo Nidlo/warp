@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ConversationKind;
 use App\Models\Conversation;
 use App\Models\Order;
 use Illuminate\Support\Facades\Broadcast;
@@ -33,14 +34,16 @@ Broadcast::channel('conversation.{conversationId}', function ($user, string $con
         CHANNEL_AUTH_CACHE_TTL,
         function () use ($conversationId) {
             $row = Conversation::query()
-                ->select(['id', 'client_id', 'designer_id'])
+                ->select(['id', 'kind', 'client_id', 'designer_id'])
                 ->find($conversationId);
 
-            return $row ? [$row->client_id, $row->designer_id] : null;
+            return $row ? [$row->client_id, $row->designer_id, $row->kind_value] : null;
         },
     );
 
-    if ($participants === null) {
+    // Team messages are delivered on each member's user channel instead, so
+    // removing someone from the team cuts them off with no open subscription.
+    if ($participants === null || ($participants[2] ?? null) === ConversationKind::Team->value) {
         return false;
     }
 

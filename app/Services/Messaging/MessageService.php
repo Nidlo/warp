@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Messaging;
 
+use App\Enums\ConversationKind;
 use App\Events\MessageSent;
 use App\Events\MessagesRead;
 use App\Models\Conversation;
+use App\Models\ConversationRead;
 use App\Models\Message;
 use App\Models\Order;
 use App\Models\User;
@@ -16,13 +18,34 @@ use Illuminate\Validation\ValidationException;
 
 final readonly class MessageService
 {
+    public const NOT_A_PARTICIPANT = 'You are not a participant in this conversation.';
+
     public function getOrCreateConversation(Order $order): Conversation
     {
         return Conversation::firstOrCreate(
-            ['order_id' => $order->id],
+            ['order_id' => $order->id, 'kind' => ConversationKind::Client],
             [
                 'designer_id' => $order->designer_id,
                 'client_id' => $order->client_id,
+                'last_message_at' => now(),
+            ],
+        );
+    }
+
+    /** The order's team-only thread; the user must be on the order's team. */
+    public function getOrCreateTeamConversation(Order $order, User $user): Conversation
+    {
+        if (! Order::query()->whereKey($order->id)->teamOf($user->id)->exists()) {
+            throw ValidationException::withMessages([
+                'orderId' => ['You are not a participant in this order.'],
+            ]);
+        }
+
+        return Conversation::firstOrCreate(
+            ['order_id' => $order->id, 'kind' => ConversationKind::Team],
+            [
+                'designer_id' => $order->designer_id,
+                'client_id' => null,
                 'last_message_at' => now(),
             ],
         );
@@ -46,7 +69,7 @@ final readonly class MessageService
 
         if (! $conversation->isParticipant($sender)) {
             throw ValidationException::withMessages([
-                'conversationId' => ['You are not a participant in this conversation.'],
+                'conversationId' => [self::NOT_A_PARTICIPANT],
             ]);
         }
 
@@ -65,8 +88,7 @@ final readonly class MessageService
         });
 
         try {
-            $recipientId = $conversation->recipientId($sender->id);
-            event(new MessageSent($message, $recipientId));
+            event(new MessageSent($message, $conversation->recipientIds($sender->id), $conversation->isTeam()));
         } catch (\Throwable $e) {
             Log::warning('Failed to broadcast MessageSent event', [
                 'message_id' => $message->id,
@@ -81,8 +103,18 @@ final readonly class MessageService
     {
         if (! $conversation->isParticipant($user)) {
             throw ValidationException::withMessages([
-                'conversationId' => ['You are not a participant in this conversation.'],
+                'conversationId' => [self::NOT_A_PARTICIPANT],
             ]);
+        }
+
+        if ($conversation->isTeam()) {
+            $unread = $this->teamUnreadCount($user, [$conversation->id]);
+            ConversationRead::updateOrCreate(
+                ['conversation_id' => $conversation->id, 'user_id' => $user->id],
+                ['last_read_at' => now()],
+            );
+
+            return $unread;
         }
 
         $count = $conversation->messages()
@@ -106,6 +138,29 @@ final readonly class MessageService
         }
 
         return $count;
+    }
+
+    /**
+     * Visible messages from others in these team threads that arrived after
+     * the user last read each thread.
+     *
+     * @param  list<string>  $conversationIds
+     */
+    public function teamUnreadCount(User $user, array $conversationIds): int
+    {
+        if ($conversationIds === []) {
+            return 0;
+        }
+
+        return Message::query()
+            ->whereIn('conversation_id', $conversationIds)
+            ->visible()
+            ->forRecipient($user->id)
+            ->whereNotExists(ConversationRead::query()
+                ->whereColumn('conversation_reads.conversation_id', 'messages.conversation_id')
+                ->where('conversation_reads.user_id', $user->id)
+                ->whereColumn('conversation_reads.last_read_at', '>=', 'messages.created_at'))
+            ->count();
     }
 
     /**

@@ -14,6 +14,7 @@ enum NotificationCategory: string
     case Payments = 'payments';
     case Messages = 'messages';
     case Reminders = 'reminders';
+    case Team = 'team';
     case Marketing = 'marketing';
 
     /** Channel keys a user can switch per category. */
@@ -36,6 +37,7 @@ enum NotificationCategory: string
             self::Payments => ['in_app', 'push', 'email', 'sms'],
             self::Messages => ['in_app', 'push'],
             self::Reminders => ['in_app', 'push', 'email'],
+            self::Team => ['in_app', 'push', 'email'],
             self::Marketing => [],
         };
     }
@@ -47,6 +49,7 @@ enum NotificationCategory: string
             self::Payments => 'Payments',
             self::Messages => 'Messages',
             self::Reminders => 'Reminders',
+            self::Team => 'Team',
             self::Marketing => 'News and offers',
         };
     }

@@ -120,6 +120,7 @@ class ReviewService
     public function recalculateDesignerRating(string $designerId): void
     {
         $stats = Review::where('designer_id', $designerId)
+            ->personal()
             ->selectRaw('COUNT(*) as total, COALESCE(AVG(rating), 0) as average')
             ->first();
 
@@ -137,6 +138,7 @@ class ReviewService
     public function getRatingBreakdown(string $designerId): array
     {
         $counts = Review::where('designer_id', $designerId)
+            ->personal()
             ->selectRaw('rating, COUNT(*) as count')
             ->groupBy('rating')
             ->pluck('count', 'rating')

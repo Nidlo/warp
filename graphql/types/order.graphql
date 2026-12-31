@@ -2,6 +2,8 @@ type OrderType {
     id: ID!
     clientId: ID @rename(attribute: "client_id")
     designerId: ID! @rename(attribute: "designer_id")
+    "The atelier the order belongs to. Null for a personal order, or once the atelier has closed."
+    atelierId: ID @with(relation: "organization") @rename(attribute: "open_atelier_id")
     clientPhone: String @rename(attribute: "client_phone")
     "The client's WhatsApp number (digits, no +), only for the order's designer and only when the client allows WhatsApp order updates. Null otherwise."
     clientWhatsappNumber: String @field(resolver: "App\\GraphQL\\Types\\OrderWhatsappField@clientWhatsappNumber")
@@ -10,20 +12,25 @@ type OrderType {
     measurementId: ID @rename(attribute: "measurement_id")
     blueprint: JSON!
     status: String! @rename(attribute: "status_value")
-    budgetMin: Int! @rename(attribute: "budget_min")
-    budgetMax: Int! @rename(attribute: "budget_max")
-    counterPrice: Int @rename(attribute: "counter_price")
-    counterMessage: String @rename(attribute: "counter_message")
+    budgetMin: Int @rename(attribute: "budget_min") @orderVisible(permission: "see_price")
+    budgetMax: Int @rename(attribute: "budget_max") @orderVisible(permission: "see_price")
+    "Every price and deadline either side has offered, oldest first."
+    offers: [OrderOffer!]! @hasMany @orderVisible(permission: "see_price")
+    "The open offer's price in pesewas, for order lists. Null when no offer waits for an answer."
+    counterPrice: Int @with(relation: "openOffer") @rename(attribute: "counter_price") @orderVisible(permission: "see_price")
+    counterMessage: String @deprecated(reason: "Use offers.") @with(relation: "openOffer") @rename(attribute: "counter_message")
     "Party (client or designer) who put the outstanding proposal on the table. Null when there's no pending proposal. The FE uses this to decide whether to render Accept vs Counter."
-    counterPriceBy: User @belongsTo(relation: "counterPriceBy")
+    counterPriceBy: User @deprecated(reason: "Use offers.") @with(relation: "openOffer.author") @rename(attribute: "counter_price_author")
     "When the outstanding proposal was made. Null when no pending proposal."
-    counterPriceAt: DateTime @rename(attribute: "counter_price_at")
+    counterPriceAt: DateTime @deprecated(reason: "Use offers.") @with(relation: "openOffer") @rename(attribute: "counter_price_at")
     declineReason: String @rename(attribute: "decline_reason")
-    confirmedPrice: Int @rename(attribute: "confirmed_price")
+    "When the designer has to answer a new order by, after which it is declined. Null once they have answered or the order has moved on."
+    respondBy: DateTime @rename(attribute: "open_respond_by")
+    confirmedPrice: Int @rename(attribute: "confirmed_price") @orderVisible(permission: "see_price")
     deadline: DateTime!
     deadlineStart: DateTime @rename(attribute: "deadline_start")
     isRush: Boolean! @rename(attribute: "is_rush")
-    notes: String
+    notes: String @orderVisible(permission: "see_comments")
     deliveredAt: DateTime @rename(attribute: "delivered_at")
     cancelledAt: DateTime @rename(attribute: "cancelled_at")
     cancelReason: String @rename(attribute: "cancel_reason")
@@ -33,22 +40,75 @@ type OrderType {
     client: User @belongsTo(relation: "client")
     designer: User! @belongsTo(relation: "designer")
     measurement: MeasurementType @belongsTo
-    updates: [OrderUpdateType!]! @hasMany
+    "Status moves, oldest first. The order's team also sees check-ins and their reviews."
+    updates: [OrderUpdateType!]! @hasMany(scopes: ["visibleToViewer"])
+    "The order's own production stages, copied from a stage template when it was confirmed. Empty for orders on Nidlo's stages."
+    steps: [OrderStep!]! @hasMany
+    currentStepId: ID @rename(attribute: "current_step_id")
     "Cost-book entries (formerly `materials`)."
-    items: [OrderItemType!]! @hasMany
+    items: [OrderItemType!]! @hasMany @orderVisible(permission: "see_materials")
     "Deprecated alias for `items` - kept for one release."
-    materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.")
+    materials: [OrderItemType!]! @hasMany(relation: "items") @deprecated(reason: "Use items.") @orderVisible(permission: "see_materials")
     garmentEases: [OrderGarmentEaseType!]! @hasMany(relation: "garmentEases")
-    conversation: ConversationType @hasOne
-    payments: [PaymentType!]! @hasMany
-    payouts: [PayoutType!]! @hasMany
-    externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments")
-    paymentSummary: PaymentSummary @rename(attribute: "payment_summary")
+    conversation: ConversationType @hasOne @orderVisible(permission: "see_comments")
+    payments: [PaymentType!]! @hasMany @orderVisible(permission: "see_price")
+    payouts: [PayoutType!]! @hasMany @orderVisible(permission: "see_price")
+    externalPayments: [ExternalPaymentType!]! @hasMany(relation: "externalPayments") @orderVisible(permission: "see_price")
+    paymentSummary: PaymentSummary @rename(attribute: "payment_summary") @orderVisible(permission: "see_price")
     "Designer-defined installments per production stage. Empty when the designer hasn't set a custom schedule - the legacy 50/50 deposit/balance split is derived inside paymentSummary in that case."
-    paymentSchedule: [PaymentScheduleItemType!]! @hasMany(relation: "paymentScheduleItems")
+    paymentSchedule: [PaymentScheduleItemType!]! @hasMany(relation: "paymentScheduleItems") @orderVisible(permission: "see_price")
     "Designer-issued shareable payment links for this order. Newest first. Designers see this; clients see only the link they were given via the receiving page."
-    paymentLinks: [PaymentLinkType!]! @hasMany(relation: "paymentLinks")
+    paymentLinks: [PaymentLinkType!]! @hasMany(relation: "paymentLinks") @orderVisible(permission: "see_price")
     review: ReviewType @hasOne
+    "Which of see_price, see_cost_book, see_materials and see_comments the viewer holds on this order. All four for the client and the designer; materials and comments for someone from outside unless the owner set otherwise."
+    viewerCan: [String!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@viewerCan")
+    "What each atelier member may see on this order. Only for the atelier owner and members who manage roles; empty otherwise."
+    memberAccess: [OrderMemberAccess!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@memberAccess")
+    "Who has worked on this order, oldest first; rows with no releasedAt are still on it. For the atelier's members, or the designer of an order outside an atelier; null for anyone else."
+    assignments: [OrderAssignment!] @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@forOrder")
+    "True when the viewer may put people on this order or take them off."
+    viewerCanAssign: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@viewerCanAssign")
+    "Who the viewer may hand the next stage to. Empty unless the viewer is on the order's current stage and a stage follows it."
+    handOffTo: [HandOffCandidate!]! @field(resolver: "App\\GraphQL\\Mutations\\OrderAssignmentMutations@handOffTo")
+    "The check-in on the current stage waiting for review, for the order's team. Null when none waits; the order can't move on until it is reviewed."
+    pendingCheckIn: OrderUpdateType @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@pendingCheckIn")
+    "True when the viewer is on the order and may post a check-in on its current stage."
+    viewerCanCheckIn: Boolean! @field(resolver: "App\\GraphQL\\Mutations\\CheckInMutations@viewerCanCheckIn")
+    "Every change to the order and every call logged against it, newest first, for its team. Null for anyone else."
+    activity: [OrderActivityEntry!] @field(resolver: "App\\GraphQL\\Mutations\\OrderActivityMutations@feed")
+    "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
+    collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
+}
+
+"A price, and optionally a deadline, one side of an order offered the other."
+type OrderOffer {
+    id: ID!
+    "Who made it. Null on old offers, which all came from the designer."
+    authorId: ID @rename(attribute: "author_id")
+    "In pesewas."
+    amount: Int!
+    "The deadline offered with the price. Null keeps the order's deadline."
+    deadline: DateTime
+    message: String
+    "open, accepted, declined, countered (the other side sent their own) or closed (never answered). Only an open offer can be answered."
+    state: String! @rename(attribute: "state_value")
+    createdAt: DateTime! @rename(attribute: "created_at")
+}
+
+"One atelier member's, or outside collaborator's, access to an order."
+type OrderMemberAccess {
+    userId: ID!
+    name: String!
+    roleName: String
+    "The per-order keys they hold now, after any override."
+    permissions: [String!]!
+    "Keys the owner set on this order over the member's role."
+    overrides: [OrderAccessOverride!]!
+}
+
+type OrderAccessOverride {
+    permission: String!
+    allowed: Boolean!
 }
 
 """
@@ -126,14 +186,29 @@ input CreatePaymentLinkInput {
     label: String
 }
 
+type OrderStep {
+    id: ID!
+    name: String!
+    position: Int!
+    "The production status this stage counts as."
+    mapsTo: String! @rename(attribute: "maps_to_value")
+}
+
 type OrderUpdateType {
     id: ID!
     orderId: ID! @rename(attribute: "order_id")
     fromStatus: String! @rename(attribute: "from_status_value")
     toStatus: String! @rename(attribute: "to_status_value")
-    notes: String
+    notes: String @orderVisible(permission: "see_comments")
     photos: [String!]
-    updatedBy: User! @belongsTo(relation: "updatedBy")
+    "The stage this update moved to, for orders on their own stages."
+    step: OrderStep @belongsTo
+    "Stages this update jumped over when production started past the first stage: status values on Nidlo's stages, step ids on the order's own stages. Empty otherwise."
+    skipped: [String!]! @method
+    "check_in, approval or change_request for the team's check-ins and their reviews; null for a status move."
+    kind: String @rename(attribute: "kind_value")
+    "Who made the change. Null when Nidlo made it, such as declining an unanswered order."
+    updatedBy: User @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
 }
 
@@ -152,9 +227,9 @@ type OrderItemType {
     description: String
     "Free-form list of {label, value} detail pairs. Max 10 entries per item."
     metadata: [OrderItemMetadata!]
-    unitCost: Int! @rename(attribute: "unit_cost")
+    unitCost: Int @rename(attribute: "unit_cost") @orderVisible(permission: "see_cost_book")
     quantity: Int!
-    totalCost: Int! @rename(attribute: "total_cost")
+    totalCost: Int @rename(attribute: "total_cost") @orderVisible(permission: "see_cost_book")
     isPurchased: Boolean! @rename(attribute: "is_purchased")
     createdAt: DateTime! @rename(attribute: "created_at")
 }
@@ -204,7 +279,10 @@ type OrderConnection {
 }
 
 input CreateOrderInput {
-    designerId: ID!
+    "The designer's slug or user id. Leave out when ordering from an atelier."
+    designerId: ID
+    "Order from this atelier instead of a designer; the order belongs to the atelier."
+    atelierId: ID
     measurementId: ID
     blueprint: JSON!
     budgetMin: Int!
@@ -229,7 +307,7 @@ input RespondToOrderInput {
     orderId: ID!
     "accept | counter | decline"
     action: String!
-    "Required when action = accept. The price the designer agrees to charge - can be inside, below, or above [budgetMin, budgetMax]; budget is a starting point, not a ceiling."
+    "Required when action = accept. The price the designer agrees to charge: anything up to budgetMax, or exactly the client's open offer. More than that is refused; send a counter-offer instead."
     acceptedPrice: Int
     "Required when action = counter. The designer's proposed price."
     counterPrice: Int
@@ -242,16 +320,21 @@ input ProposeOrderPriceInput {
     "Proposed price in pesewas. Must be > 0."
     amount: Int!
     "Optional explanation: material cost change, spec change, etc."
-    message: String
+    message: String @rules(apply: ["nullable", "max:1000"])
+    "Optional new deadline, today or later. Leave out to keep the order's deadline."
+    deadline: String
 }
 
 input UpdateOrderStatusInput {
     orderId: ID!
+    "The status to move to. From Confirmed it may be any production status, and the ones in between are recorded as skipped; after that it must be the next one."
     status: String!
     notes: String
     photos: [Upload!]
     "Designer acknowledges that the deposit has not been recorded but still wants to advance the order (e.g. paid offline, extending credit). When false (default) and a deposit is required, the mutation returns a DEPOSIT_NOT_PAID error the client surfaces as a confirmation dialog."
     acceptUnpaidDeposit: Boolean = false
+    "For an order on its own stages: the stage being moved to; the status comes from it. From Confirmed it may be any stage, and the stages before it are recorded as skipped; after that it must be the next one."
+    stepId: ID
 }
 
 "One ad-hoc detail pair when adding/updating a cost-book item."

@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\PaymentProvider;
 use App\Enums\PayoutStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -81,6 +82,27 @@ class Payout extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /**
+     * Payouts for orders a designer took in their own name, never an atelier's.
+     *
+     * @param  Builder<Payout>  $query
+     * @return Builder<Payout>
+     */
+    public function scopePersonal(Builder $query): Builder
+    {
+        return $query->whereNotIn('order_id', Order::withTrashed()->whereNotNull('organization_id')->select('id'));
+    }
+
+    /** The wallet this payout is drawn from: the order's atelier, else the designer. */
+    public function payee(): User|Organization|null
+    {
+        $organizationId = Order::withTrashed()->whereKey($this->order_id)->value('organization_id');
+
+        return $organizationId !== null
+            ? Organization::withTrashed()->find($organizationId)
+            : $this->designer;
     }
 
     // ── Helpers ──────────────────────────────────────────────────

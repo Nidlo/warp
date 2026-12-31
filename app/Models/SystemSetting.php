@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Key/value store for admin-mutable runtime config. The primary key is
@@ -58,7 +59,8 @@ class SystemSetting extends Model
     }
 
     /**
-     * Upsert + bust cache. Auto-attributes `updated_by` to the current
+     * Upsert + bust cache, again on rollback so a read inside the
+     * transaction cannot leave the uncommitted value cached. Auto-attributes `updated_by` to the current
      * authenticated user when one is present (audit_logs has the full
      * timeline; this is just the most-recent-toucher pointer).
      */
@@ -73,6 +75,7 @@ class SystemSetting extends Model
         );
 
         Cache::forget(self::cacheKey($key));
+        DB::afterRollBack(fn () => Cache::forget(self::cacheKey($key)));
 
         return $row;
     }

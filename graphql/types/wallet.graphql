@@ -1,6 +1,7 @@
 type WalletAccountType {
     id: ID!
-    userId: ID! @rename(attribute: "user_id")
+    "Null for an atelier's payout account."
+    userId: ID @rename(attribute: "user_id")
     type: String! @rename(attribute: "type_value")
     accountNumber: String! @rename(attribute: "account_number")
     accountName: String! @rename(attribute: "account_name")

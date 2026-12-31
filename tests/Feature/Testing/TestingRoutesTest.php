@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\DesignerInvitation;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\User;
@@ -52,11 +51,8 @@ it('rejects an invalid email', function () {
         ->assertUnprocessable();
 });
 
-it('issues a usable designer invite code', function () {
-    $code = $this->postJson('/__testing/designer-invite')->assertOk()->json('code');
-
-    expect(DesignerInvitation::query()->where('code_hash', DesignerInvitation::hashCode($code))->first()?->isUsable())
-        ->toBeTrue();
+it('has no designer invite route now that designer signup is open', function () {
+    $this->postJson('/__testing/designer-invite')->assertNotFound();
 });
 
 it('sends the signed-in client an order update with a working link', function () {
@@ -93,7 +89,6 @@ it('answers 404 outside the testing environment', function () {
     app()->detectEnvironment(fn () => 'production');
 
     $this->postJson('/__testing/login', ['email' => 'x@test.nidlo.local'])->assertNotFound();
-    $this->postJson('/__testing/designer-invite')->assertNotFound();
     $this->postJson('/__testing/notify')->assertNotFound();
     $this->postJson('/__testing/reset')->assertNotFound();
 

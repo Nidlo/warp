@@ -19,6 +19,14 @@ enum NotificationType: string
     case WalletSetupRequired = 'wallet_setup_required';
     case DisputeResolved = 'dispute_resolved';
     case ReviewReminder = 'review_reminder';
+    case AtelierInvite = 'atelier_invite';
+    case OrderAssigned = 'order_assigned';
+    case OrderInvite = 'order_invite';
+    case OrderCheckIn = 'order_check_in';
+    case CheckInApproved = 'check_in_approved';
+    case ChangesRequested = 'changes_requested';
+    case StageFinished = 'stage_finished';
+    case OrderLate = 'order_late';
 
     /**
      * The category whose channel choices apply to this type.
@@ -30,7 +38,15 @@ enum NotificationType: string
             self::OrderStatusChanged,
             self::VerificationApproved,
             self::VerificationRejected,
-            self::DisputeResolved => NotificationCategory::Orders,
+            self::DisputeResolved,
+            self::AtelierInvite => NotificationCategory::Orders,
+            self::OrderAssigned,
+            self::OrderInvite,
+            self::OrderCheckIn,
+            self::CheckInApproved,
+            self::ChangesRequested,
+            self::StageFinished,
+            self::OrderLate => NotificationCategory::Team,
             self::PaymentReceived,
             self::PaymentConfirmed,
             self::PayoutProcessed,
@@ -58,13 +74,23 @@ enum NotificationType: string
             self::WalletSetupRequired => 'Wallet Setup Required',
             self::DisputeResolved => 'Dispute Resolved',
             self::ReviewReminder => 'Share your review',
+            self::AtelierInvite => 'Atelier Invite',
+            self::OrderAssigned => 'New Work',
+            self::OrderInvite => 'Work Invite',
+            self::OrderCheckIn => 'Check-in',
+            self::CheckInApproved => 'Check-in Approved',
+            self::ChangesRequested => 'Changes Requested',
+            self::StageFinished => 'Stage Finished',
+            self::OrderLate => 'Past Deadline',
         };
     }
 
     public function icon(): string
     {
         return match ($this) {
-            self::OrderCreated, self::OrderStatusChanged => 'package',
+            self::OrderCreated, self::OrderStatusChanged, self::OrderAssigned, self::OrderInvite, self::OrderCheckIn,
+            self::CheckInApproved, self::ChangesRequested, self::StageFinished => 'package',
+            self::OrderLate => 'clock',
             self::MessageReceived => 'message-square',
             self::PaymentReceived, self::PaymentConfirmed => 'credit-card',
             self::ReviewReceived => 'star',
@@ -75,6 +101,7 @@ enum NotificationType: string
             self::WalletSetupRequired => 'wallet',
             self::DisputeResolved => 'gavel',
             self::ReviewReminder => 'star',
+            self::AtelierInvite => 'users',
         };
     }
 }

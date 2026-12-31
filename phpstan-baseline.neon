@@ -229,48 +229,6 @@ parameters:
 			path: app/GraphQL/Mutations/UpdateOrder.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$avatar_url\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$city\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$designerProfile\.$#'
-			identifier: property.notFound
-			count: 5
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$first_name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$full_name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$last_name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/GraphQL/Queries/Designers.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$quantity\.$#'
 			identifier: property.notFound
 			count: 1
@@ -421,7 +379,7 @@ parameters:
 			path: app/Models/Payout.php
 
 		-
-			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders''\|''team'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 1
 			path: app/Models/User.php
@@ -429,7 +387,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 2
+			count: 1
 			path: app/Models/WalletAccount.php
 
 		-
@@ -457,7 +415,7 @@ parameters:
 			path: app/Services/Notification/NotificationService.php
 
 		-
-			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders'' on string\|null on left side of \?\? does not exist\.$#'
+			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders''\|''team'' on string\|null on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
 			path: app/Services/Notification/NotificationService.php
@@ -471,7 +429,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 3
+			count: 2
 			path: app/Services/Order/OrderService.php
 
 		-
@@ -513,7 +471,7 @@ parameters:
 		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
 			identifier: property.notFound
-			count: 6
+			count: 3
 			path: app/Services/Payment/PayoutService.php
 
 		-

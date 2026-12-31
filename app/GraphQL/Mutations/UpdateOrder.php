@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\Auth\PhoneValidationService;
 use App\Services\Measurement\MeasurementAccessGuard;
 use App\Services\Media\ImageKitService;
+use App\Services\Order\OrderActivityService;
 use App\Services\Order\OrderNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -22,6 +23,7 @@ final readonly class UpdateOrder
         private OrderNotificationService $notifications,
         private MeasurementAccessGuard $measurementAccess,
         private ImageKitService $imageKit,
+        private OrderActivityService $activities,
     ) {}
 
     /**
@@ -71,6 +73,7 @@ final readonly class UpdateOrder
             }
         }
 
+        $before = $this->activities->snapshot($order);
         $changes = [];
 
         // Blueprint fields
@@ -263,6 +266,7 @@ final readonly class UpdateOrder
         }
 
         $order->save();
+        $this->activities->recordChanges($order, $user, $before);
 
         // Create audit trail
         OrderUpdate::create([

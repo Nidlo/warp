@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Mutations;
 
+use App\Enums\OrderActivityKind;
+use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\User;
+use App\Services\Order\OrderActivityService;
 use Illuminate\Validation\ValidationException;
 
 final readonly class TogglePurchased
 {
+    public function __construct(private OrderActivityService $activities) {}
+
     /**
      * Accepts `itemId` (canonical) or `materialId` (deprecated alias kept
      * for one release after the order_materials → order_items rename).
@@ -25,6 +31,7 @@ final readonly class TogglePurchased
         }
 
         $item = OrderItem::with('order')->findOrFail($id);
+        /** @var User $user */
         $user = auth()->user();
 
         if ($item->order->designer_id !== $user->id) {
@@ -34,6 +41,9 @@ final readonly class TogglePurchased
         }
 
         $item->update(['is_purchased' => ! $item->is_purchased]);
+        /** @var Order $order */
+        $order = $item->order;
+        $this->activities->record($order, $user, OrderActivityKind::ItemPurchased, $item->name, after: (bool) $item->is_purchased);
 
         return $item->refresh();
     }

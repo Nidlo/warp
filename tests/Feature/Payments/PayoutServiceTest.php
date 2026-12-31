@@ -442,3 +442,34 @@ it('logs a Sentry-routable warning when forceWithdraw absorbs platform loss', fu
             && ($ctx['platform_loss'] ?? null) === 22_500 - 5_000
         ));
 });
+
+it('sends a wallet_pending payout through the gateway that took the payment once the designer has an account', function () {
+    $designer = User::factory()->create();
+    $client = User::factory()->create();
+    $order = Order::factory()->create(['designer_id' => $designer->id, 'client_id' => $client->id, 'confirmed_price' => 50000]);
+    $payment = Payment::factory()->create([
+        'order_id' => $order->id,
+        'payer_id' => $client->id,
+        'amount' => 25000,
+        'status' => PaymentStatus::Success,
+        'provider' => PaymentProvider::Moolre,
+    ]);
+
+    $payout = $this->payoutService->processInstantPayout($payment);
+    expect($payout->provider)->toBe(PaymentProvider::Moolre);
+
+    WalletAccount::factory()->primary()->mtn()->create(['user_id' => $designer->id, 'account_number' => '+233245555555']);
+    $this->moolreMock->shouldReceive('initiateTransfer')->once()->andReturn(new GatewayResponse(
+        success: true,
+        message: 'Transfer initiated.',
+        provider: PaymentProvider::Moolre,
+        providerReference: 'TXN-PENDING',
+        providerStatus: 'pending',
+    ));
+
+    $this->payoutService->processWalletPendingPayouts($designer->id);
+
+    expect($payout->refresh()->status)->toBe(PayoutStatus::Processing)
+        ->and($payout->recipient_phone)->toBe('+233245555555')
+        ->and($designer->refresh()->balanceInt)->toBe(0);
+});

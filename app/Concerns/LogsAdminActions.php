@@ -30,7 +30,7 @@ trait LogsAdminActions
         ?string $actorId = null,
     ): AuditLog {
         $log = AuditLog::create([
-            'actor_id' => $actorId ?? Auth::id(),
+            'actor_id' => $actorId ?? Auth::guard('admin')->id() ?? Auth::id(),
             'action' => $action,
             'subject_type' => $subject?->getMorphClass(),
             'subject_id' => $subject?->getKey(),

@@ -22,6 +22,7 @@ enum NotificationCategoryKey {
     PAYMENTS @enum(value: "payments")
     MESSAGES @enum(value: "messages")
     REMINDERS @enum(value: "reminders")
+    TEAM @enum(value: "team")
     MARKETING @enum(value: "marketing")
 }
 

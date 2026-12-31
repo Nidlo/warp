@@ -95,7 +95,7 @@ it('adds and verifies a wallet account', function () {
     $user = User::factory()->create();
 
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'CLIENT-SUPPLIED IGNORED',
@@ -130,7 +130,7 @@ it('rejects the wallet when both gateways cannot resolve the account', function 
         ));
 
     $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -142,7 +142,7 @@ it('prevents duplicate wallet accounts', function () {
     $user = User::factory()->create();
 
     $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -150,7 +150,7 @@ it('prevents duplicate wallet accounts', function () {
     );
 
     $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -162,7 +162,7 @@ it('sets a wallet as primary and unsets the previous one', function () {
     $user = User::factory()->create();
 
     $wallet1 = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -170,7 +170,7 @@ it('sets a wallet as primary and unsets the previous one', function () {
     );
 
     $wallet2 = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233201234567',
         accountName: 'KWAME MENSAH',
@@ -193,7 +193,7 @@ it('removes a wallet account', function () {
     $user = User::factory()->create();
 
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -212,7 +212,7 @@ it('refuses to remove the only verified wallet when pending payouts exist', func
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
 
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $designer,
+        holder: $designer,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -244,7 +244,7 @@ it('also blocks for processing + wallet_pending payout statuses', function (stri
     $designer = User::factory()->designer()->create();
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $designer,
+        holder: $designer,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -269,7 +269,7 @@ it('allows removing the only verified wallet when payouts are all settled', func
     $designer = User::factory()->designer()->create();
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
     $wallet = $this->walletService->addAndVerifyWallet(
-        user: $designer,
+        holder: $designer,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'KWAME MENSAH',
@@ -301,14 +301,14 @@ it('allows removing a non-only wallet even with pending payouts (other verified 
     \App\Models\DesignerProfile::factory()->create(['user_id' => $designer->id]);
 
     $primary = $this->walletService->addAndVerifyWallet(
-        user: $designer,
+        holder: $designer,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'First',
         network: MomoNetwork::Mtn,
     );
     $secondary = $this->walletService->addAndVerifyWallet(
-        user: $designer,
+        holder: $designer,
         type: WalletType::Momo,
         accountNumber: '+233201234567',
         accountName: 'Second',
@@ -336,7 +336,7 @@ it('promotes another wallet when primary is removed', function () {
     $user = User::factory()->create();
 
     $wallet1 = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233241234567',
         accountName: 'First',
@@ -344,7 +344,7 @@ it('promotes another wallet when primary is removed', function () {
     );
 
     $wallet2 = $this->walletService->addAndVerifyWallet(
-        user: $user,
+        holder: $user,
         type: WalletType::Momo,
         accountNumber: '+233201234567',
         accountName: 'Second',
