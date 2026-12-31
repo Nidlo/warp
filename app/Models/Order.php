@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 class Order extends Model
 {
@@ -289,6 +290,15 @@ class Order extends Model
     public function steps(): HasMany
     {
         return $this->hasMany(OrderStep::class)->orderBy('position');
+    }
+
+    /**
+     * The end of the deadline day. The date is stored as midnight where the
+     * client is, so a day is counted from that moment, not in UTC.
+     */
+    public function deadlineEndsAt(): Carbon
+    {
+        return Carbon::parse($this->deadline)->addDay();
     }
 
     /** @return HasMany<OrderAssignment, $this> */

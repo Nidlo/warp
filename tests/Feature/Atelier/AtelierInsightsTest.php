@@ -70,6 +70,13 @@ it('counts work finished any time on the deadline day as on time', function (str
     'after' => ['2026-06-16 00:01', 0.0],
 ]);
 
+it('counts the whole deadline day where the client is ahead of UTC', function (): void {
+    $order = insightsOrder($this, ['deadline' => '2026-06-14 23:00']);
+    insightsWork($order, $this->kofi, '2026-06-10', '2026-06-15 18:00');
+
+    expect((float) insightsFor($this, $this->kofi)['onTimeRate'])->toBe(1.0);
+});
+
 it('credits a change request to whoever posted the check-in', function (): void {
     $order = insightsOrder($this);
     insightsUpdate($order, $this->owner, OrderUpdateKind::CheckIn, '2026-05-10');

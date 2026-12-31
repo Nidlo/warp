@@ -16,7 +16,6 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use GraphQL\Error\Error;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
@@ -116,7 +115,7 @@ class AtelierInsightsService
     }
 
     /**
-     * A deadline is a day, so work finished at any time on it is on time.
+     * Work finished at any time on the deadline day is on time.
      *
      * @param  Collection<int, OrderAssignment>  $finished
      */
@@ -127,7 +126,7 @@ class AtelierInsightsService
         }
 
         $onTime = $finished->filter(
-            fn (OrderAssignment $a): bool => $a->endedAt()?->lte(Carbon::parse($a->order?->deadline)->endOfDay()) ?? false,
+            fn (OrderAssignment $a): bool => $a->order !== null && $a->endedAt()?->lt($a->order->deadlineEndsAt()),
         );
 
         return round($onTime->count() / $finished->count(), 4);

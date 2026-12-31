@@ -109,7 +109,7 @@ it('tells the admins a stage finished and the receiver it is theirs, once each',
 });
 
 it('tells the team once when an order in production passes its deadline', function (): void {
-    $this->order->update(['deadline' => now()->subDay()]);
+    $this->order->update(['deadline' => now()->subDays(2)]);
 
     $this->artisan('orders:notify-late')->assertSuccessful();
     $this->artisan('orders:notify-late')->assertSuccessful();
@@ -121,6 +121,18 @@ it('tells the team once when an order in production passes its deadline', functi
         ->and($this->client->notifications()->count())->toBe(0);
 });
 
+it('waits until the deadline day is over', function (): void {
+    $this->order->update(['deadline' => today()]);
+
+    $this->travelTo(today()->setTime(8, 0));
+    $this->artisan('orders:notify-late')->assertSuccessful();
+    expect($this->owner->notifications()->count())->toBe(0);
+
+    $this->travelTo(today()->addDay()->setTime(8, 0));
+    $this->artisan('orders:notify-late')->assertSuccessful();
+    expect($this->owner->notifications()->sole()->type)->toBe(NotificationType::OrderLate);
+});
+
 it('skips orders not yet due, with no open work, or out of production', function (): void {
     $this->artisan('orders:notify-late')->assertSuccessful();
 
@@ -128,13 +140,13 @@ it('skips orders not yet due, with no open work, or out of production', function
         'designer_id' => $this->owner->id,
         'organization_id' => $this->atelier->id,
         'status' => 'finishing',
-        'deadline' => now()->subDay(),
+        'deadline' => now()->subDays(2),
     ]);
     $done = Order::factory()->create([
         'designer_id' => $this->owner->id,
         'organization_id' => $this->atelier->id,
         'status' => 'delivered',
-        'deadline' => now()->subDay(),
+        'deadline' => now()->subDays(2),
     ]);
     teamNoteAssign($done, $this->kofi, $this->owner, null);
 

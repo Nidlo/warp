@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Tells the people who assign work, and whoever is on the order, when an
- * order in production with open work passes its deadline. Each person
+ * order in production with open work is past its deadline day. Each person
  * hears once per order: the notifications table is the ledger.
  */
 class NotifyLateOrders extends Command
@@ -41,7 +41,7 @@ class NotifyLateOrders extends Command
 
         Order::query()
             ->whereIn('status', array_map(fn ($status) => $status->value, StageTemplateService::PRODUCTION))
-            ->where('deadline', '<', now())
+            ->where('deadline', '<', now()->subDay())
             ->whereIn('id', OrderAssignment::query()->open()->select('order_id'))
             ->with('assignments.assignee')
             ->chunkById(100, function (Collection $orders) use (&$sent): void {
