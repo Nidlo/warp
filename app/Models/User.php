@@ -252,6 +252,12 @@ class User extends Authenticatable implements FilamentUser, HasName, Wallet
         return $this->hasMany(MeasurementScanJob::class);
     }
 
+    /** @return HasMany<SavedProfile, $this> */
+    public function savedProfiles(): HasMany
+    {
+        return $this->hasMany(SavedProfile::class);
+    }
+
     public function aiPhotoConsents(): HasMany
     {
         return $this->hasMany(AiPhotoConsent::class);

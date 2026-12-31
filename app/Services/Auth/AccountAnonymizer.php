@@ -57,6 +57,7 @@ class AccountAnonymizer
             $user->aiPhotoConsents()->delete();
             $user->walletAccounts()->delete();
             $user->notifications()->delete();
+            $user->savedProfiles()->delete();
             $user->clientProfile()->delete();
             OutboundMessage::query()->where('user_id', $user->id)->delete();
             Message::query()->where('sender_id', $user->id)->update(['body' => '', 'media_url' => null, 'media_type' => null]);

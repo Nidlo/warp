@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\GraphQL\Queries;
 
+use App\Services\Profile\DesignerCardData;
 use App\Services\Profile\DesignerSearchService;
 
 final readonly class Designers
@@ -42,29 +43,8 @@ final readonly class Designers
 
         $result = $this->searchService->search($filters, $first, $after);
 
-        // Transform User models into DesignerCard shape
-        $cards = $result['data']->map(fn ($user) => [
-            'id' => $user->id,
-            'firstName' => $user->first_name,
-            'lastName' => $user->last_name,
-            'fullName' => $user->full_name,
-            'displayName' => $user->designerProfile?->display_name,
-            'slug' => $user->designerProfile?->slug,
-            'avatarUrl' => $user->avatar_url,
-            'city' => $user->city,
-            'specializations' => $user->designerProfile?->specializations,
-            'pricingMin' => $user->designerProfile?->pricing_min,
-            'pricingMax' => $user->designerProfile?->pricing_max,
-            'ratingAvg' => (float) ($user->designerProfile?->rating_avg ?? 0),
-            'totalReviews' => $user->designerProfile?->total_reviews ?? 0,
-            'ordersCompleted' => $user->designerProfile?->orders_completed ?? 0,
-            'isAcceptingOrders' => $user->designerProfile?->is_accepting_orders ?? true,
-            'profileCompleteness' => $user->designerProfile?->profile_completeness ?? 0,
-            'distance' => $user->distance ?? null,
-        ]);
-
         return [
-            'data' => $cards->all(),
+            'data' => $result['data']->map(DesignerCardData::from(...))->all(),
             'paginatorInfo' => $result['paginatorInfo'],
         ];
     }
