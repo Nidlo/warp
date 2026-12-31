@@ -313,3 +313,30 @@ extend type Mutation {
         @throttle(maxAttempts: 60, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Mutations\\OrderMemberPermissionMutations@set")
 }
+
+"How one member's work went over a date range."
+type AtelierMemberInsight {
+    userId: ID!
+    name: String!
+    "Assignments started in the range."
+    started: Int!
+    "Assignments open right now, whatever the range."
+    openNow: Int!
+    "Assignments that ended in the range: handed off, released, or the order was ready."
+    finished: Int!
+    "Average hours from start to end of the finished work. Null when nothing finished."
+    avgStepHours: Float
+    "Share of finished work that ended by the order's deadline day, 0 to 1. Null when nothing finished."
+    onTimeRate: Float
+    "Check-ins sent back for changes in the range."
+    changesRequested: Int!
+}
+
+extend type Query {
+    "Per-member production numbers for up to a year. Needs the see-insights permission."
+    atelierInsights(atelierId: ID!, from: Date!, to: Date!): [AtelierMemberInsight!]!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierInsights")
+}
