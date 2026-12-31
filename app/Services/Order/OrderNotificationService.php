@@ -242,10 +242,6 @@ class OrderNotificationService
         );
     }
 
-    /**
-     * Failures are logged and swallowed, so an offer or its answer stands
-     * even when notifications are down.
-     */
     private function notifyOtherSide(Order $order, User $actor, OrderOffer $offer, string $title, string $body): void
     {
         $order->loadMissing(['designer', 'client']);
@@ -255,17 +251,77 @@ class OrderNotificationService
             return;
         }
 
+        $this->sendUpdate($order, $recipient, $title, $body, ['amount_pesewas' => $offer->amount]);
+    }
+
+    /** Tell both sides that Nidlo declined the order because the designer never answered. */
+    public function notifyUnansweredDeclined(Order $order, bool $refunding): void
+    {
+        $order->loadMissing(['client', 'designer', 'organization']);
+        /** @var User|null $client */
+        $client = $order->client;
+        /** @var User|null $designer */
+        $designer = $order->designer;
+        $reference = $order->displayReference();
+
+        if ($client !== null) {
+            $name = $order->organization->name ?? ($designer !== null ? $this->partyName($order, $designer) : 'The designer');
+            $refund = $refunding ? ' Your payment is being refunded.' : '';
+            $this->sendUpdate(
+                $order,
+                $client,
+                'Order declined',
+                "{$name} didn't respond to order {$reference} in time, so it was declined.{$refund} You can order from another designer.",
+            );
+        }
+
+        if ($designer !== null) {
+            $this->sendUpdate(
+                $order,
+                $designer,
+                'Order closed',
+                "Order {$reference} was declined because you didn't respond in time.",
+            );
+        }
+    }
+
+    /** Tell the designer that an order still waits for them, and for how long. */
+    public function notifyResponseNeeded(Order $order): void
+    {
+        $order->loadMissing('designer');
+        /** @var User|null $designer */
+        $designer = $order->designer;
+        if ($designer === null) {
+            return;
+        }
+
+        $this->sendUpdate(
+            $order,
+            $designer,
+            'Order waiting for your response',
+            "Respond to order {$order->displayReference()} within ".config('orders.response_window_hours').' hours, or it will be declined.',
+        );
+    }
+
+    /**
+     * Failures are logged and swallowed, so the change stands even when
+     * notifications are down.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function sendUpdate(Order $order, User $recipient, string $title, string $body, array $data = []): void
+    {
         try {
             $this->notifications->send(
                 user: $recipient,
                 type: NotificationType::OrderStatusChanged,
                 title: $title,
                 body: $body,
-                data: ['order_id' => $order->id, 'amount_pesewas' => $offer->amount],
+                data: ['order_id' => $order->id, ...$data],
                 actionUrl: "/orders/{$order->id}",
             );
         } catch (\Throwable $e) {
-            Log::warning('Failed to dispatch offer notification', [
+            Log::warning('Failed to dispatch order notification', [
                 'order_id' => $order->id,
                 'error' => $e->getMessage(),
             ]);

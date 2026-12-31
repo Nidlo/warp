@@ -115,14 +115,15 @@ class OrderService
     }
 
     /**
-     * Transition an order to a new status and record the update.
+     * Transition an order to a new status and record the update. No actor
+     * means Nidlo made the change itself.
      *
      * @throws ValidationException
      */
     public function transition(
         Order $order,
         OrderStatus $to,
-        User $actor,
+        ?User $actor,
         ?string $notes = null,
         ?array $photos = null,
         bool $acceptUnpaidDeposit = false,
@@ -180,7 +181,7 @@ class OrderService
                 'to_status' => $to,
                 'notes' => $notes,
                 'photos' => $photos,
-                'updated_by' => $actor->id,
+                'updated_by' => $actor?->id,
                 'proceeded_without_deposit' => $proceededWithoutDeposit,
                 'step_id' => $step?->id,
             ]);
@@ -458,16 +459,94 @@ class OrderService
             }
         }
 
+        $this->refundEverything($order, 'Order cancelled'.($reason !== null ? ': '.$reason : '.'));
+
+        return $order;
+    }
+
+    /**
+     * Give an order placed before the response limit was enforced a full
+     * window, and tell its designer. False when the order no longer waits.
+     */
+    public function startResponseWindow(Order $order): bool
+    {
+        $started = DB::transaction(function () use ($order): bool {
+            $waiting = $this->lockAwaitingDesigner($order);
+            if ($waiting === null || $waiting->respond_by !== null) {
+                return false;
+            }
+
+            return $waiting->update(['respond_by' => Order::newResponseDeadline()]);
+        });
+
+        if ($started) {
+            $this->notifications->notifyResponseNeeded($order);
+        }
+
+        return $started;
+    }
+
+    /**
+     * Decline an order whose designer missed the response window, refund
+     * anything paid and tell both sides. False when the order was answered
+     * or closed in the meantime.
+     */
+    public function declineUnanswered(Order $order): bool
+    {
+        $declined = DB::transaction(function () use ($order): ?Order {
+            $waiting = $this->lockAwaitingDesigner($order);
+            if ($waiting === null || $waiting->respond_by === null || now()->lessThan($waiting->respond_by)) {
+                return null;
+            }
+
+            $reason = 'No response within '.config('orders.response_window_hours').' hours.';
+            $waiting->update(['decline_reason' => $reason]);
+
+            return $this->transition($waiting, OrderStatus::Declined, null, $reason);
+        });
+
+        if ($declined === null) {
+            return false;
+        }
+
+        $refund = $this->refundEverything($declined, 'Order declined: the designer did not respond in time.');
+        $this->notifications->notifyUnansweredDeclined(
+            $declined,
+            refunding: $refund !== null && $refund['refunded_payments'] + $refund['refunds_pending'] > 0,
+        );
+
+        return true;
+    }
+
+    /**
+     * The order, locked, if it still waits for its designer. The lock is
+     * taken first, so an answer saved while waiting for it is seen.
+     */
+    private function lockAwaitingDesigner(Order $order): ?Order
+    {
+        Order::query()->whereKey($order->id)->lockForUpdate()->first();
+
+        return Order::query()->whereKey($order->id)->awaitingDesigner()->first();
+    }
+
+    /**
+     * Refund everything paid on an order that has just closed. The closing
+     * stands even when the refund fails, so a failure is logged for finance.
+     *
+     * @return array{refunded_payments: int, refunds_pending: int, refund_failures: int, clawback_payouts: int, clawback_total_pesewas: int}|null
+     */
+    private function refundEverything(Order $order, string $reason): ?array
+    {
         try {
-            $this->refundClawback->execute($order, 'Order cancelled'.($reason !== null ? ': '.$reason : '.'));
+            return $this->refundClawback->execute($order, $reason);
         } catch (\Throwable $e) {
-            Log::error('Refund failed on order cancellation', [
+            Log::error('Refund failed on a closed order', [
                 'order_id' => $order->id,
                 'error' => $e->getMessage(),
             ]);
-        }
 
-        return $order;
+            return null;
+        }
     }
 
     /**

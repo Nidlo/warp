@@ -24,6 +24,8 @@ type OrderType {
     "When the outstanding proposal was made. Null when no pending proposal."
     counterPriceAt: DateTime @deprecated(reason: "Use offers.") @with(relation: "openOffer") @rename(attribute: "counter_price_at")
     declineReason: String @rename(attribute: "decline_reason")
+    "When the designer has to answer a new order by, after which it is declined. Null once they have answered or the order has moved on."
+    respondBy: DateTime @rename(attribute: "open_respond_by")
     confirmedPrice: Int @rename(attribute: "confirmed_price") @orderVisible(permission: "see_price")
     deadline: DateTime!
     deadlineStart: DateTime @rename(attribute: "deadline_start")
@@ -205,7 +207,8 @@ type OrderUpdateType {
     skipped: [String!]! @method
     "check_in, approval or change_request for the team's check-ins and their reviews; null for a status move."
     kind: String @rename(attribute: "kind_value")
-    updatedBy: User! @belongsTo(relation: "updatedBy")
+    "Who made the change. Null when Nidlo made it, such as declining an unanswered order."
+    updatedBy: User @belongsTo(relation: "updatedBy")
     createdAt: DateTime! @rename(attribute: "created_at")
 }
 

@@ -54,6 +54,7 @@ class Order extends Model
         'deadline_start',
         'client_request_id',
         'current_step_id',
+        'respond_by',
     ];
 
     protected function casts(): array
@@ -69,9 +70,25 @@ class Order extends Model
             'delivered_at' => 'datetime',
             'ready_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'respond_by' => 'datetime',
             'is_rush' => 'boolean',
             'is_internal' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Order $order): void {
+            if ($order->status === OrderStatus::Pending) {
+                $order->respond_by ??= self::newResponseDeadline();
+            }
+        });
+    }
+
+    /** When a designer who is asked now has to answer by. */
+    public static function newResponseDeadline(): Carbon
+    {
+        return now()->addHours(config('orders.response_window_hours'));
     }
 
     protected function statusValue(): Attribute
@@ -88,6 +105,16 @@ class Order extends Model
 
             return $this->client_name ?? 'Walk-in Client';
         });
+    }
+
+    /** When the designer has to answer by, while the order still waits for them. */
+    protected function openRespondBy(): Attribute
+    {
+        return Attribute::get(fn (): ?Carbon => $this->respond_by !== null
+            && $this->status === OrderStatus::Pending
+            && self::query()->whereKey($this->id)->awaitingDesigner()->exists()
+                ? $this->respond_by
+                : null);
     }
 
     /** The order's atelier, unless it has closed since. */
@@ -195,6 +222,23 @@ class Order extends Model
         }
 
         return $this->designer;
+    }
+
+    /**
+     * New orders from a client that the designer hasn't answered. Any offer
+     * from the designer is an answer; the client's own offers are not.
+     *
+     * @param  Builder<Order>  $query
+     * @return Builder<Order>
+     */
+    public function scopeAwaitingDesigner(Builder $query): Builder
+    {
+        return $query
+            ->where('status', OrderStatus::Pending->value)
+            ->whereNotNull('client_id')
+            ->whereDoesntHave('offers', fn (Builder $offers) => $offers->where(fn (Builder $q) => $q
+                ->whereNull('order_offers.author_id')
+                ->orWhereColumn('order_offers.author_id', '!=', 'orders.client_id')));
     }
 
     /**
