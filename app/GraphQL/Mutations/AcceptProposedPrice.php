@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Models\Order;
-use App\Services\Order\OrderService;
+use App\Services\Order\OrderOfferService;
 
 /**
  * The OTHER party (not the proposer) accepts the outstanding proposal.
@@ -16,7 +16,7 @@ use App\Services\Order\OrderService;
 final readonly class AcceptProposedPrice
 {
     public function __construct(
-        private OrderService $orderService,
+        private OrderOfferService $offers,
     ) {}
 
     /**
@@ -27,6 +27,6 @@ final readonly class AcceptProposedPrice
         $order = Order::findOrFail($args['orderId']);
         $actor = auth()->user();
 
-        return $this->orderService->acceptProposedPrice($order, $actor);
+        return $this->offers->acceptProposedPrice($order, $actor);
     }
 }

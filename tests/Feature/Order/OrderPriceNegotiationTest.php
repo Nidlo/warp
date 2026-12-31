@@ -5,7 +5,7 @@ declare(strict_types=1);
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\User;
-use App\Services\Order\OrderService;
+use App\Services\Order\OrderOfferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -29,12 +29,12 @@ it('lets the client propose a price at Pending and the designer accept it', func
     $designer = User::factory()->designer()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $client, 28000, 'I can stretch to 280.');
     $order->refresh();
 
     expect($order->counter_price)->toBe(28000)
-        ->and($order->counter_price_by)->toBe($client->id)
+        ->and($order->openOffer->author_id)->toBe($client->id)
         ->and($order->counter_price_at)->not->toBeNull()
         ->and($order->status)->toBe(OrderStatus::Pending) // proposal alone doesn't advance
         ->and($order->confirmed_price)->toBeNull();
@@ -44,8 +44,7 @@ it('lets the client propose a price at Pending and the designer accept it', func
 
     expect($order->confirmed_price)->toBe(28000)
         ->and($order->status)->toBe(OrderStatus::Confirmed)
-        ->and($order->counter_price)->toBeNull() // proposal columns cleared
-        ->and($order->counter_price_by)->toBeNull();
+        ->and($order->counter_price)->toBeNull();
 });
 
 it('refuses to let the proposer accept their own proposal', function () {
@@ -53,21 +52,20 @@ it('refuses to let the proposer accept their own proposal', function () {
     $designer = User::factory()->designer()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $designer, 45000);
 
     $service->acceptProposedPrice($order->refresh(), $designer);
 })->throws(Illuminate\Validation\ValidationException::class, 'cannot accept your own price proposal');
 
-it('treats a legacy null counter_price_by as designer-initiated so the client can accept', function () {
+it('treats an offer with no author as made by the designer so the client can accept', function () {
     $client = User::factory()->client()->create();
     $designer = User::factory()->designer()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    // Simulate a pre-migration row: counter_price set, no proposer recorded.
-    $order->update(['counter_price' => 60000, 'counter_message' => 'Legacy counter.']);
+    $order->offers()->create(['amount' => 60000, 'message' => 'Legacy counter.', 'state' => 'open']);
 
-    app(OrderService::class)->acceptProposedPrice($order->refresh(), $client);
+    app(OrderOfferService::class)->acceptProposedPrice($order->refresh(), $client);
     $order->refresh();
 
     expect($order->confirmed_price)->toBe(60000)
@@ -79,14 +77,14 @@ it('latest proposal supersedes the previous one (back-and-forth negotiation)', f
     $designer = User::factory()->designer()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $designer, 50000, 'My quote.');
     $service->proposePrice($order->refresh(), $client, 30000, 'Counter.');
     $service->proposePrice($order->refresh(), $designer, 40000, 'Meet in the middle.');
 
     $order->refresh();
     expect($order->counter_price)->toBe(40000)
-        ->and($order->counter_price_by)->toBe($designer->id);
+        ->and($order->openOffer->author_id)->toBe($designer->id);
 
     // Client accepts the latest.
     $service->acceptProposedPrice($order, $client);
@@ -107,7 +105,7 @@ it('allows mid-production renegotiation without changing the order status', func
         'confirmed_price' => 40000,
     ]);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     // Designer needs more for unexpected material cost.
     $service->proposePrice($order, $designer, 48000, 'Fabric price went up.');
     $service->acceptProposedPrice($order->refresh(), $client);
@@ -130,7 +128,7 @@ it('allows a price proposal at Ready and keeps the status there on accept', func
         'confirmed_price' => 40000,
     ]);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $designer, 50000, 'Last-minute additions.');
     $service->acceptProposedPrice($order->refresh(), $client);
 
@@ -152,7 +150,7 @@ it('rejects price proposals once the order reaches a terminal state', function (
         'confirmed_price' => 40000,
     ]);
 
-    app(OrderService::class)->proposePrice($order, $designer, 50000);
+    app(OrderOfferService::class)->proposePrice($order, $designer, 50000);
 })->throws(Illuminate\Validation\ValidationException::class, "Price cannot be (re)negotiated while the order is 'delivered'");
 
 it('notifies the designer when a client proposes a new price', function () {
@@ -167,7 +165,7 @@ it('notifies the designer when a client proposes a new price', function () {
         'confirmed_price' => 40000,
     ]);
 
-    app(OrderService::class)->proposePrice($order, $client, 48000);
+    app(OrderOfferService::class)->proposePrice($order, $client, 48000);
 
     $notification = $designer->fresh()->notifications()->latest('created_at')->first();
     expect($notification)->not->toBeNull()
@@ -189,7 +187,7 @@ it('notifies the client when the designer accepts their counter', function () {
         'confirmed_price' => 40000,
     ]);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $client, 48000);
     $service->acceptProposedPrice($order->refresh(), $designer);
 
@@ -214,7 +212,7 @@ it('writes timeline audit notes in GHS, not raw pesewas', function () {
         'confirmed_price' => 40000,
     ]);
 
-    $service = app(OrderService::class);
+    $service = app(OrderOfferService::class);
     $service->proposePrice($order, $client, 48000);
     $proposedNote = $order->fresh()->updates()->latest('id')->first()->notes;
     expect($proposedNote)->toContain('GHS 480.00')
@@ -232,7 +230,7 @@ it('rejects a non-participant proposing or accepting', function () {
     $stranger = User::factory()->client()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    app(OrderService::class)->proposePrice($order, $stranger, 30000);
+    app(OrderOfferService::class)->proposePrice($order, $stranger, 30000);
 })->throws(Illuminate\Validation\ValidationException::class, 'Only participants');
 
 it('rejects a zero or negative proposed price', function () {
@@ -240,7 +238,7 @@ it('rejects a zero or negative proposed price', function () {
     $designer = User::factory()->designer()->create();
     $order = makePendingOrderForNegotiation($client, $designer);
 
-    app(OrderService::class)->proposePrice($order, $designer, 0);
+    app(OrderOfferService::class)->proposePrice($order, $designer, 0);
 })->throws(Illuminate\Validation\ValidationException::class, 'greater than zero');
 
 it('exposes the new proposeOrderPrice + acceptProposedPrice mutations over GraphQL', function () {

@@ -32,20 +32,34 @@ extend type Mutation {
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\RespondToOrder")
 
-    "Deprecated alias: prefer acceptProposedPrice. Kept while the FE migrates."
+    "Accept whatever offer is open. Kept for app versions that don't name an offer."
     confirmOrder(orderId: ID!): OrderType!
+        @deprecated(reason: "Use acceptOffer.")
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ConfirmOrder")
 
-    "Either party puts a price on the table. Works at Pending through Finishing. Overwrites any prior outstanding proposal. Status + confirmed_price unchanged - that only happens on acceptProposedPrice."
+    "The client or the designer offers a price, and optionally a new deadline. Works at Pending through Ready and takes the place of any open offer. Nothing on the order changes until the other side accepts."
     proposeOrderPrice(input: ProposeOrderPriceInput!): OrderType!
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\ProposeOrderPrice")
 
     "The OTHER party accepts the outstanding proposal. Pending advances to Confirmed; later statuses stay where they are (mid-flight renegotiation doesn't reset the production timeline)."
     acceptProposedPrice(orderId: ID!): OrderType!
+        @deprecated(reason: "Use acceptOffer.")
         @guard
         @field(resolver: "App\\GraphQL\\Mutations\\AcceptProposedPrice")
+
+    "Accept the open offer from the other side: its price and deadline become the agreed ones, and a pending order is confirmed. Refused when the offer is no longer the open one."
+    acceptOffer(offerId: ID!): OrderType!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderOfferMutations@accept")
+
+    "Turn down the open offer from the other side. The order stays as it is and either side can send another."
+    declineOffer(offerId: ID!): OrderType!
+        @guard
+        @throttle(maxAttempts: 20, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\OrderOfferMutations@decline")
 
     "Show the work on the order's current stage, with a note and up to 5 photos. For anyone on the order. Holds the stage until it is reviewed."
     postCheckIn(orderId: ID!, note: String! @rules(apply: ["required", "max:1000"]), photos: [Upload!]): OrderUpdateType!

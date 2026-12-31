@@ -81,7 +81,7 @@ it('writes nothing for an edit that changes no value', function (): void {
 });
 
 it('records the price agreed from a proposal', function (): void {
-    $this->order->update(['counter_price' => 42000, 'counter_price_by' => $this->client->id, 'counter_price_at' => now()]);
+    $this->order->offers()->create(['amount' => 42000, 'author_id' => $this->client->id, 'state' => 'open']);
 
     orderActivityGql($this->owner, 'mutation ($id: ID!) { acceptProposedPrice(orderId: $id) { id } }', ['id' => $this->order->id], $this->context)
         ->assertJsonMissingPath('errors');

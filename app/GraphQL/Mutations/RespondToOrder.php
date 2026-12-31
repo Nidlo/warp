@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Models\Order;
-use App\Services\Order\OrderService;
+use App\Services\Order\OrderOfferService;
 
 final readonly class RespondToOrder
 {
     public function __construct(
-        private OrderService $orderService,
+        private OrderOfferService $offers,
     ) {}
 
     /**
@@ -22,7 +22,7 @@ final readonly class RespondToOrder
         $order = Order::findOrFail($input['orderId']);
         $designer = auth()->user();
 
-        return $this->orderService->respondToOrder(
+        return $this->offers->respondToOrder(
             order: $order,
             designer: $designer,
             action: $input['action'],

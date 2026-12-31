@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\ConversationKind;
 use App\Enums\ExternalPaymentStatus;
+use App\Enums\OrderOfferState;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentScheduleStage;
 use App\Enums\PaymentStatus;
@@ -36,10 +37,6 @@ class Order extends Model
         'status',
         'budget_min',
         'budget_max',
-        'counter_price',
-        'counter_message',
-        'counter_price_by',
-        'counter_price_at',
         'decline_reason',
         'confirmed_price',
         'deadline',
@@ -66,8 +63,6 @@ class Order extends Model
             'status' => OrderStatus::class,
             'budget_min' => 'integer',
             'budget_max' => 'integer',
-            'counter_price' => 'integer',
-            'counter_price_at' => 'datetime',
             'confirmed_price' => 'integer',
             'deadline' => 'datetime',
             'deadline_start' => 'datetime',
@@ -263,14 +258,50 @@ class Order extends Model
     }
 
     /**
-     * The party (client or designer) who put the most recent pending
-     * price proposal on the table. Null when there is no outstanding
-     * proposal, OR for legacy rows created before the attribution
-     * column existed (treated as designer-initiated by the service).
+     * Every price and deadline either side has offered, oldest first.
+     *
+     * @return HasMany<OrderOffer, $this>
      */
-    public function counterPriceBy(): BelongsTo
+    public function offers(): HasMany
     {
-        return $this->belongsTo(User::class, 'counter_price_by');
+        return $this->hasMany(OrderOffer::class)->orderBy('created_at');
+    }
+
+    /**
+     * The offer waiting for an answer, if any.
+     *
+     * @return HasOne<OrderOffer, $this>
+     */
+    public function openOffer(): HasOne
+    {
+        return $this->hasOne(OrderOffer::class)->where('state', OrderOfferState::Open->value);
+    }
+
+    /** Close the open offer without an answer. */
+    public function closeOpenOffer(): void
+    {
+        $this->openOffer()->first()?->update(['state' => OrderOfferState::Closed]);
+    }
+
+    /** The open offer's price. Load openOffer first when reading a list of orders. */
+    protected function counterPrice(): Attribute
+    {
+        return Attribute::get(fn (): ?int => $this->openOffer?->amount);
+    }
+
+    protected function counterMessage(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->openOffer?->message);
+    }
+
+    protected function counterPriceAuthor(): Attribute
+    {
+        return Attribute::get(fn (): ?User => $this->openOffer?->author);
+    }
+
+    protected function counterPriceAt(): Attribute
+    {
+        return Attribute::get(fn (): ?Carbon => $this->openOffer?->created_at);
     }
 
     /** Per-order access an atelier owner set for members, over their role. */

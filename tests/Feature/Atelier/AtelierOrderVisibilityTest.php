@@ -17,6 +17,7 @@ use App\Models\OrganizationMember;
 use App\Models\User;
 use App\Services\Atelier\AtelierService;
 use App\Services\FeatureSwitches;
+use App\Services\Order\OrderOfferService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -60,6 +61,22 @@ it('hides the price and cost book from a designer, keeping materials and comment
         ->and($order['updates'][0]['notes'])->toBe('Fabric arrived late')
         ->and($order['viewerCan'])->toBe(['see_materials', 'see_comments']);
 });
+
+it('shows offers only to members who may see the price, and lets no member answer them', function (bool $seesPrice, ?int $price, array $offers): void {
+    $this->order->update(['status' => 'pending']);
+    $offer = $this->order->offers()->create(['author_id' => $this->client->id, 'amount' => 41000, 'state' => 'open']);
+    $viewer = User::factory()->create();
+    visibilityJoin($this->atelier, $viewer, visibilityRole($this->atelier, 'Helper', $seesPrice ? ['view_orders', 'see_price'] : ['view_orders']));
+
+    visibilityGql($viewer, 'query ($id: ID!) { order(id: $id) { counterPrice offers { amount } } }', ['id' => $this->order->id])
+        ->assertJsonPath('data.order', ['counterPrice' => $price, 'offers' => $offers]);
+    visibilityGql($viewer, 'mutation ($id: ID!) { acceptOffer(offerId: $id) { id } }', ['id' => $offer->id])
+        ->assertJsonPath('errors.0.message', OrderOfferService::NOT_YOURS);
+    expect($offer->fresh()->state->value)->toBe('open');
+})->with([
+    'sees the price' => [true, 41000, [['amount' => 41000]]],
+    'does not see the price' => [false, null, []],
+]);
 
 it('hides materials and comments when the role lacks them', function (): void {
     $finance = User::factory()->create();

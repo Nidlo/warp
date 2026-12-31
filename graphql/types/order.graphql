@@ -12,12 +12,15 @@ type OrderType {
     status: String! @rename(attribute: "status_value")
     budgetMin: Int @rename(attribute: "budget_min") @orderVisible(permission: "see_price")
     budgetMax: Int @rename(attribute: "budget_max") @orderVisible(permission: "see_price")
-    counterPrice: Int @rename(attribute: "counter_price") @orderVisible(permission: "see_price")
-    counterMessage: String @rename(attribute: "counter_message")
+    "Every price and deadline either side has offered, oldest first."
+    offers: [OrderOffer!]! @hasMany @orderVisible(permission: "see_price")
+    "The open offer's price in pesewas, for order lists. Null when no offer waits for an answer."
+    counterPrice: Int @with(relation: "openOffer") @rename(attribute: "counter_price") @orderVisible(permission: "see_price")
+    counterMessage: String @deprecated(reason: "Use offers.") @with(relation: "openOffer") @rename(attribute: "counter_message")
     "Party (client or designer) who put the outstanding proposal on the table. Null when there's no pending proposal. The FE uses this to decide whether to render Accept vs Counter."
-    counterPriceBy: User @belongsTo(relation: "counterPriceBy")
+    counterPriceBy: User @deprecated(reason: "Use offers.") @with(relation: "openOffer.author") @rename(attribute: "counter_price_author")
     "When the outstanding proposal was made. Null when no pending proposal."
-    counterPriceAt: DateTime @rename(attribute: "counter_price_at")
+    counterPriceAt: DateTime @deprecated(reason: "Use offers.") @with(relation: "openOffer") @rename(attribute: "counter_price_at")
     declineReason: String @rename(attribute: "decline_reason")
     confirmedPrice: Int @rename(attribute: "confirmed_price") @orderVisible(permission: "see_price")
     deadline: DateTime!
@@ -71,6 +74,21 @@ type OrderType {
     activity: [OrderActivityEntry!] @field(resolver: "App\\GraphQL\\Mutations\\OrderActivityMutations@feed")
     "Pending invites for designers from outside, newest first. Null unless the viewer may put people on the order."
     collaboratorInvites: [OrderCollaboratorInvite!] @field(resolver: "App\\GraphQL\\Mutations\\OrderInvitationMutations@forOrder")
+}
+
+"A price, and optionally a deadline, one side of an order offered the other."
+type OrderOffer {
+    id: ID!
+    "Who made it. Null on old offers, which all came from the designer."
+    authorId: ID @rename(attribute: "author_id")
+    "In pesewas."
+    amount: Int!
+    "The deadline offered with the price. Null keeps the order's deadline."
+    deadline: DateTime
+    message: String
+    "open, accepted, declined, countered (the other side sent their own) or closed (never answered). Only an open offer can be answered."
+    state: String! @rename(attribute: "state_value")
+    createdAt: DateTime! @rename(attribute: "created_at")
 }
 
 "One atelier member's, or outside collaborator's, access to an order."
@@ -284,7 +302,7 @@ input RespondToOrderInput {
     orderId: ID!
     "accept | counter | decline"
     action: String!
-    "Required when action = accept. The price the designer agrees to charge - can be inside, below, or above [budgetMin, budgetMax]; budget is a starting point, not a ceiling."
+    "Required when action = accept. The price the designer agrees to charge: anything up to budgetMax, or exactly the client's open offer. More than that is refused; send a counter-offer instead."
     acceptedPrice: Int
     "Required when action = counter. The designer's proposed price."
     counterPrice: Int
@@ -297,7 +315,9 @@ input ProposeOrderPriceInput {
     "Proposed price in pesewas. Must be > 0."
     amount: Int!
     "Optional explanation: material cost change, spec change, etc."
-    message: String
+    message: String @rules(apply: ["nullable", "max:1000"])
+    "Optional new deadline, today or later. Leave out to keep the order's deadline."
+    deadline: String
 }
 
 input UpdateOrderStatusInput {
