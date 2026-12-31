@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\DesignerProfile;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -283,4 +284,22 @@ it('order(id:) does not N+1 on payments / externalPayments via paymentSummary', 
     // Single order detail = single SELECT per relation, no fan-out.
     expect(count($paymentsSelects))->toBeLessThanOrEqual(1);
     expect(count($externalPaymentsSelects))->toBeLessThanOrEqual(1);
+});
+
+it('names the atelier an order belongs to until it closes', function () {
+    $client = User::factory()->client()->create();
+    $designer = User::factory()->designer()->create();
+    $atelier = Organization::create(['name' => 'Kente House', 'owner_id' => $designer->id, 'country_code' => 'GH']);
+    $ofAtelier = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id, 'organization_id' => $atelier->id]);
+    $personal = Order::factory()->create(['client_id' => $client->id, 'designer_id' => $designer->id]);
+    $atelierId = fn (Order $order) => $this->actingAs($client, 'sanctum')
+        ->postJson('/graphql', ['query' => 'query ($id: ID!) { order(id: $id) { atelierId } }', 'variables' => ['id' => $order->id]])
+        ->assertJsonMissingPath('errors')
+        ->json('data.order.atelierId');
+
+    expect($atelierId($ofAtelier))->toBe($atelier->id)
+        ->and($atelierId($personal))->toBeNull();
+
+    $atelier->delete();
+    expect($atelierId($ofAtelier))->toBeNull();
 });

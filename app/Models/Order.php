@@ -90,6 +90,12 @@ class Order extends Model
         });
     }
 
+    /** The order's atelier, unless it has closed since. */
+    protected function openAtelierId(): Attribute
+    {
+        return Attribute::get(fn (): ?string => $this->organization?->id);
+    }
+
     protected function hasLinkedClient(): Attribute
     {
         return Attribute::get(fn (): bool => $this->client_id !== null);
