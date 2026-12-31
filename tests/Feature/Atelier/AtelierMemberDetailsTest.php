@@ -160,6 +160,22 @@ it('falls back to profile specializations and counts open work on this atelier o
         ->and($rows[$this->ama->id]['openWork'])->toBe(0);
 });
 
+it('leaves finished and closed orders out of the open work', function (array $order): void {
+    Order::factory()->create(['designer_id' => $this->owner->id, 'organization_id' => $this->atelier->id, ...$order])
+        ->assignments()->create(['user_id' => $this->kofi->id, 'assigned_by' => $this->owner->id, 'instructions' => 'Sew']);
+    $this->travel(1)->days();
+
+    $rows = collect(memberDetailsGql($this->owner, MEMBER_DETAILS_LIST, ['atelierId' => $this->atelier->id])->json('data.atelierMembers'))
+        ->keyBy('userId');
+
+    expect($rows[$this->kofi->id]['openWork'])->toBe(0);
+})->with([
+    'ready' => fn (): array => ['status' => 'ready', 'ready_at' => now()->addHour()],
+    'delivered' => fn (): array => ['status' => 'delivered', 'delivered_at' => now()->addHour()],
+    'cancelled' => [['status' => 'cancelled']],
+    'declined' => [['status' => 'declined']],
+]);
+
 /**
  * @param  list<string>  $specializations
  */

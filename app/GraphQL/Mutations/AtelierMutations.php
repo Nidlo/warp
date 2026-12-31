@@ -151,7 +151,7 @@ final readonly class AtelierMutations
     }
 
     /**
-     * Open assignments per member on this atelier's orders.
+     * Work still open per member on this atelier's orders.
      *
      * @return array<string, int>
      */
@@ -160,8 +160,10 @@ final readonly class AtelierMutations
         return OrderAssignment::query()
             ->open()
             ->whereIn('order_id', Order::query()->where('organization_id', $atelier->id)->select('id'))
-            ->pluck('user_id')
-            ->countBy()
+            ->with('order')
+            ->get()
+            ->filter(fn (OrderAssignment $assignment): bool => $assignment->isOpen())
+            ->countBy('user_id')
             ->all();
     }
 

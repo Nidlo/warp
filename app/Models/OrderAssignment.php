@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Services\Atelier\OrderAssignmentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -56,6 +57,33 @@ class OrderAssignment extends Model
     public function scopeOpen(Builder $query): Builder
     {
         return $query->whereNull('released_at');
+    }
+
+    /**
+     * When the work ended: at its release or hand-off, else when the order
+     * was ready or delivered. Nobody releases the last stage, so without the
+     * order's own dates it would stay open for good.
+     */
+    public function endedAt(): ?Carbon
+    {
+        if ($this->released_at !== null) {
+            return $this->released_at;
+        }
+
+        foreach ([$this->order?->ready_at, $this->order?->delivered_at] as $date) {
+            if ($date !== null && Carbon::parse($date)->gte($this->created_at)) {
+                return Carbon::parse($date);
+            }
+        }
+
+        return null;
+    }
+
+    /** Still being worked on: not ended, and the order isn't closed. */
+    public function isOpen(): bool
+    {
+        return $this->endedAt() === null
+            && ! in_array($this->order?->status, OrderAssignmentService::CLOSED_STATUSES, true);
     }
 
     /** @return BelongsTo<Order, $this> */

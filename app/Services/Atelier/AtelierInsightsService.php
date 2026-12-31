@@ -76,13 +76,13 @@ class AtelierInsightsService
             }
             /** @var Collection<int, OrderAssignment> $mine */
             $mine = $work->get($user->id, collect());
-            $finished = $mine->filter(fn (OrderAssignment $a): bool => $this->endedAt($a)?->betweenIncluded($start, $end) ?? false);
+            $finished = $mine->filter(fn (OrderAssignment $a): bool => $a->endedAt()?->betweenIncluded($start, $end) ?? false);
 
             $rows[] = [
                 'userId' => $user->id,
                 'name' => OrderAssignmentService::nameOf($user),
                 'started' => $mine->filter(fn (OrderAssignment $a): bool => $a->created_at->betweenIncluded($start, $end))->count(),
-                'openNow' => $mine->filter(fn (OrderAssignment $a): bool => $this->isOpen($a))->count(),
+                'openNow' => $mine->filter(fn (OrderAssignment $a): bool => $a->isOpen())->count(),
                 'finished' => $finished->count(),
                 'avgStepHours' => $this->averageHours($finished),
                 'onTimeRate' => $this->onTimeRate($finished),
@@ -107,36 +107,10 @@ class AtelierInsightsService
             ->toBase();
     }
 
-    /**
-     * When the work ended: at its release or hand-off, else when the order
-     * was ready or delivered. Nobody releases the last stage, so without the
-     * order's own dates it would stay open for good.
-     */
-    private function endedAt(OrderAssignment $assignment): ?Carbon
-    {
-        if ($assignment->released_at !== null) {
-            return $assignment->released_at;
-        }
-
-        foreach ([$assignment->order?->ready_at, $assignment->order?->delivered_at] as $date) {
-            if ($date !== null && Carbon::parse($date)->gte($assignment->created_at)) {
-                return Carbon::parse($date);
-            }
-        }
-
-        return null;
-    }
-
-    private function isOpen(OrderAssignment $assignment): bool
-    {
-        return $this->endedAt($assignment) === null
-            && ! in_array($assignment->order?->status, OrderAssignmentService::CLOSED_STATUSES, true);
-    }
-
     /** @param  Collection<int, OrderAssignment>  $finished */
     private function averageHours(Collection $finished): ?float
     {
-        $average = $finished->avg(fn (OrderAssignment $a): float => $a->created_at->diffInMinutes($this->endedAt($a)) / 60);
+        $average = $finished->avg(fn (OrderAssignment $a): float => $a->created_at->diffInMinutes($a->endedAt()) / 60);
 
         return $average === null ? null : round((float) $average, 1);
     }
@@ -153,7 +127,7 @@ class AtelierInsightsService
         }
 
         $onTime = $finished->filter(
-            fn (OrderAssignment $a): bool => $this->endedAt($a)?->lte(Carbon::parse($a->order?->deadline)->endOfDay()) ?? false,
+            fn (OrderAssignment $a): bool => $a->endedAt()?->lte(Carbon::parse($a->order?->deadline)->endOfDay()) ?? false,
         );
 
         return round($onTime->count() / $finished->count(), 4);
