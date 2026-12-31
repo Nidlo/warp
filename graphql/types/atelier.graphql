@@ -266,6 +266,14 @@ type AtelierMember {
     "True for the viewer's own row."
     isYou: Boolean!
     joinedAt: DateTime
+    "Specialization slugs: the member's atelier skills, else their profile specializations."
+    skills: [String!]!
+    "available, busy or away. Away ends once its return date has passed."
+    availability: String!
+    "The return date while away."
+    awayUntil: Date
+    "Open assignments on this atelier's orders."
+    openWork: Int!
 }
 
 extend type Query {
@@ -282,6 +290,13 @@ extend type Mutation {
         @guard
         @feature(key: "ateliers", atelierArg: "atelierId")
         @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@leave")
+
+    "Set a member's skills and availability. Members change their own; managing members changes anyone's."
+    updateAtelierMember(atelierId: ID!, userId: ID!, skills: [String!]!, availability: String!, awayUntil: Date): AtelierMember!
+        @guard
+        @feature(key: "ateliers", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Mutations\\AtelierMutations@updateMember")
 
     "Remove a member at once. Owner and members who manage members."
     removeAtelierMember(atelierId: ID!, userId: ID!): Boolean!

@@ -6,15 +6,18 @@ namespace App\Services\Atelier;
 
 use App\Enums\AtelierPermission;
 use App\Enums\DefaultAtelierRole;
+use App\Enums\MemberAvailability;
 use App\Http\Middleware\ResolveActiveContext;
 use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
+use App\Models\Specialization;
 use App\Models\User;
 use App\Services\Media\ImageKitService;
 use App\Services\Media\MediaValidator;
 use GraphQL\Error\Error;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Validator;
@@ -152,6 +155,58 @@ class AtelierService
         if ($removed > 0) {
             $this->log('atelier.member_removed', $actor, $atelier, ['user_id' => $userId]);
         }
+    }
+
+    public const CANNOT_EDIT_MEMBER = "You don't have permission to change this member";
+
+    public const NOT_A_MEMBER = "That person isn't in this atelier";
+
+    public const UNKNOWN_SKILL = 'Pick skills from the list';
+
+    public const AWAY_DATE = 'Pick a return date in the next year';
+
+    public const MAX_SKILLS = 10;
+
+    /**
+     * Set a member's skills and availability. Members change their own;
+     * the manage-members permission changes anyone's.
+     *
+     * @param  array{skills: list<string>, availability: string, awayUntil?: string|null}  $input
+     */
+    public function updateMember(Organization $atelier, User $actor, string $userId, array $input): OrganizationMember
+    {
+        if ($actor->id !== $userId && ! $atelier->allows($actor, AtelierPermission::ManageMembers)) {
+            throw new Error(self::CANNOT_EDIT_MEMBER);
+        }
+        $member = Str::isUuid($userId) ? $atelier->members()->where('user_id', $userId)->first() : null;
+        if ($member === null) {
+            throw new Error(self::NOT_A_MEMBER);
+        }
+
+        $skills = array_values(array_unique(array_map('trim', $input['skills'])));
+        $known = Specialization::query()->approved()->whereIn('slug', $skills)->count();
+        if (count($skills) > self::MAX_SKILLS || $known !== count($skills)) {
+            throw new Error(self::UNKNOWN_SKILL);
+        }
+
+        $availability = MemberAvailability::tryFrom($input['availability']) ?? throw new Error('Pick available, busy or away');
+        $awayUntil = null;
+        if ($availability === MemberAvailability::Away) {
+            $date = isset($input['awayUntil']) ? Carbon::parse($input['awayUntil'])->startOfDay() : null;
+            if ($date === null || $date->lt(today()->addDay()) || $date->gt(today()->addYear())) {
+                throw new Error(self::AWAY_DATE);
+            }
+            $awayUntil = $date;
+        }
+
+        $member->update([
+            'skills' => $skills === [] ? null : $skills,
+            'availability' => $availability,
+            'away_until' => $awayUntil,
+        ]);
+        $this->log('atelier.member_updated', $actor, $atelier, ['user_id' => $userId]);
+
+        return $member;
     }
 
     public function close(Organization $atelier, User $actor): void

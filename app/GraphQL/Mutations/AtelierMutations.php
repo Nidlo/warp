@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\GraphQL\Mutations;
 
 use App\Enums\DefaultAtelierRole;
+use App\Enums\MemberAvailability;
 use App\Http\Middleware\ResolveActiveContext;
 use App\Models\AtelierRole;
 use App\Models\DesignerProfile;
+use App\Models\Order;
+use App\Models\OrderAssignment;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\User;
@@ -120,6 +123,7 @@ final readonly class AtelierMutations
     {
         $atelier = $this->memberAtelier($args['atelierId']);
         $viewer = $this->viewer();
+        $openWork = $this->openWork($atelier);
 
         return $atelier->members()
             ->with(['user.designerProfile', 'atelierRole'])
@@ -127,27 +131,68 @@ final readonly class AtelierMutations
             ->get()
             ->filter(fn (OrganizationMember $member): bool => $member->user instanceof User)
             ->sortBy(fn (OrganizationMember $member): int => $member->user_id === $atelier->owner_id ? 0 : 1)
-            ->map(function (OrganizationMember $member) use ($atelier, $viewer): array {
-                /** @var User $user */
-                $user = $member->user;
-                /** @var DesignerProfile|null $profile */
-                $profile = $user->designerProfile;
-                /** @var AtelierRole|null $role */
-                $role = $member->atelierRole;
-
-                return [
-                    'userId' => $user->id,
-                    'name' => $profile?->display_name ?? $user->first_name ?? 'Member',
-                    'avatarUrl' => $user->avatar_url,
-                    'roleId' => $role?->id,
-                    'roleName' => $role?->name,
-                    'isOwner' => $user->id === $atelier->owner_id,
-                    'isYou' => $user->id === $viewer->id,
-                    'joinedAt' => $member->joined_at,
-                ];
-            })
+            ->map(fn (OrganizationMember $member): array => $this->row($member, $atelier, $viewer, $openWork))
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  array{atelierId: string, userId: string, skills: list<string>, availability: string, awayUntil?: mixed}  $args
+     * @return array<string, mixed>
+     */
+    public function updateMember(mixed $root, array $args): array
+    {
+        $atelier = $this->memberAtelier($args['atelierId']);
+        $viewer = $this->viewer();
+        $member = $this->ateliers->updateMember($atelier, $viewer, $args['userId'], $args);
+        $member->load(['user.designerProfile', 'atelierRole']);
+
+        return $this->row($member, $atelier, $viewer, $this->openWork($atelier));
+    }
+
+    /**
+     * Open assignments per member on this atelier's orders.
+     *
+     * @return array<string, int>
+     */
+    private function openWork(Organization $atelier): array
+    {
+        return OrderAssignment::query()
+            ->open()
+            ->whereIn('order_id', Order::query()->where('organization_id', $atelier->id)->select('id'))
+            ->pluck('user_id')
+            ->countBy()
+            ->all();
+    }
+
+    /**
+     * @param  array<string, int>  $openWork
+     * @return array<string, mixed>
+     */
+    private function row(OrganizationMember $member, Organization $atelier, User $viewer, array $openWork): array
+    {
+        /** @var User $user */
+        $user = $member->user;
+        /** @var DesignerProfile|null $profile */
+        $profile = $user->designerProfile;
+        /** @var AtelierRole|null $role */
+        $role = $member->atelierRole;
+        $availability = $member->currentAvailability();
+
+        return [
+            'userId' => $user->id,
+            'name' => $profile?->display_name ?? $user->first_name ?? 'Member',
+            'avatarUrl' => $user->avatar_url,
+            'roleId' => $role?->id,
+            'roleName' => $role?->name,
+            'isOwner' => $user->id === $atelier->owner_id,
+            'isYou' => $user->id === $viewer->id,
+            'joinedAt' => $member->joined_at,
+            'skills' => array_values($member->skills ?? $profile?->specializations ?? []),
+            'availability' => $availability->value,
+            'awayUntil' => $availability === MemberAvailability::Away ? $member->away_until : null,
+            'openWork' => $openWork[$user->id] ?? 0,
+        ];
     }
 
     /**
