@@ -7,12 +7,15 @@ namespace App\Filament\Resources;
 use App\Enums\PaymentProvider;
 use App\Enums\PaymentStatus;
 use App\Filament\Resources\PaymentResource\Pages;
+use App\Models\Order;
+use App\Models\Organization;
 use App\Models\Payment;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -66,7 +69,8 @@ class PaymentResource extends Resource
                 TextColumn::make('amount')
                     ->label('Amount')
                     ->formatStateUsing(fn (int $state): string => self::formatGhs($state))
-                    ->sortable(),
+                    ->sortable()
+                    ->summarize(Sum::make('total')->label('Total')->formatStateUsing(fn (mixed $state): string => self::formatGhs((int) $state))),
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (PaymentStatus $state): string => $state->color()),
@@ -81,6 +85,7 @@ class PaymentResource extends Resource
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                self::atelierFilter(),
                 SelectFilter::make('provider')
                     ->options(collect(PaymentProvider::cases())->mapWithKeys(fn (PaymentProvider $p) => [$p->value => ucfirst($p->value)])->toArray()),
                 SelectFilter::make('status')
@@ -90,7 +95,7 @@ class PaymentResource extends Resource
                         DatePicker::make('from')->label('Paid from'),
                         DatePicker::make('until')->label('Paid until'),
                     ])
-                    ->query(fn (Builder $q, array $data): Builder => $q
+                    ->query(fn (Builder $query, array $data): Builder => $query
                         ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('paid_at', '>=', $date))
                         ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('paid_at', '<=', $date))),
             ])
@@ -142,6 +147,19 @@ class PaymentResource extends Resource
                             ->extraAttributes(['class' => 'font-mono text-xs', 'style' => 'white-space: pre-wrap']),
                     ]),
             ]);
+    }
+
+    /** Rows on one atelier's orders, closed ateliers and deleted orders included. */
+    public static function atelierFilter(): SelectFilter
+    {
+        return SelectFilter::make('atelier')
+            ->label('Atelier')
+            ->options(fn (): array => Organization::withTrashed()->orderBy('name')->pluck('name', 'id')->all())
+            ->searchable()
+            ->query(fn (Builder $query, array $data): Builder => $query->when(
+                $data['value'] ?? null,
+                fn (Builder $q, string $id) => $q->whereIn('order_id', Order::withTrashed()->where('organization_id', $id)->select('id')),
+            ));
     }
 
     public static function formatGhs(?int $pesewas): string

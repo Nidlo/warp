@@ -13,6 +13,7 @@ use Filament\Infolists\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -84,7 +85,8 @@ class PayoutResource extends Resource
                 TextColumn::make('net_amount')
                     ->label('Net')
                     ->formatStateUsing(fn (int $state): string => PaymentResource::formatGhs($state))
-                    ->sortable(),
+                    ->sortable()
+                    ->summarize(Sum::make('total')->label('Total')->formatStateUsing(fn (mixed $state): string => PaymentResource::formatGhs((int) $state))),
                 TextColumn::make('recipient_phone')
                     ->label('Recipient')
                     ->formatStateUsing(fn (?string $state): string => $state === null ? '-' : '••••'.substr($state, -4))
@@ -113,6 +115,7 @@ class PayoutResource extends Resource
                     ->toggleable(),
             ])
             ->filters([
+                PaymentResource::atelierFilter(),
                 SelectFilter::make('status')
                     ->options(collect(PayoutStatus::cases())->mapWithKeys(fn (PayoutStatus $s) => [$s->value => ucfirst(str_replace('_', ' ', $s->value))])->toArray()),
                 SelectFilter::make('provider')
@@ -136,9 +139,17 @@ class PayoutResource extends Resource
                         DatePicker::make('from')->label('Created from'),
                         DatePicker::make('until')->label('Created until'),
                     ])
-                    ->query(fn (Builder $q, array $data): Builder => $q
+                    ->query(fn (Builder $query, array $data): Builder => $query
                         ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '>=', $date))
                         ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '<=', $date))),
+                Filter::make('transferred_at_range')
+                    ->form([
+                        DatePicker::make('from')->label('Transferred from'),
+                        DatePicker::make('until')->label('Transferred until'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('transferred_at', '>=', $date))
+                        ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('transferred_at', '<=', $date))),
             ])
             ->bulkActions([]);
     }

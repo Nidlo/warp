@@ -340,3 +340,60 @@ extend type Query {
         @throttle(maxAttempts: 30, decayMinutes: 1)
         @field(resolver: "App\\GraphQL\\Queries\\AtelierInsights")
 }
+
+"The lines of an atelier's finance view."
+enum AtelierFinanceList {
+    "Payments received through Nidlo, including ones refunded later."
+    PAYMENTS
+    "Confirmed offline payments."
+    OFFLINE
+    "What was returned to clients."
+    REFUNDS
+    "Payouts that reached the atelier's account, after the platform fee."
+    PAID_OUT
+    "Payouts not there yet: pending, processing, failed, or waiting for a payout account."
+    PAYOUTS_WAITING
+    "Cost-book items ticked as purchased, on the day they were added."
+    COSTS
+}
+
+type AtelierFinanceTotal {
+    list: AtelierFinanceList!
+    count: Int!
+    totalPesewas: Int!
+}
+
+type AtelierFinanceEntry {
+    id: ID!
+    orderId: ID!
+    orderReference: String
+    "The garment, or the item's name for a cost."
+    label: String!
+    amountPesewas: Int!
+    "The platform fee already taken off a payout. Null on other lists."
+    feePesewas: Int
+    "Why a payout isn't there yet. Null on other lists."
+    status: String
+    date: DateTime!
+}
+
+type AtelierFinanceEntryPage {
+    entries: [AtelierFinanceEntry!]!
+    hasMore: Boolean!
+}
+
+extend type Query {
+    "Money in, money out and costs on the atelier's orders, for up to a year. Always one total per list. Needs the manage-finance permission."
+    atelierFinance(atelierId: ID!, from: Date!, to: Date!): [AtelierFinanceTotal!]!
+        @guard
+        @feature(key: "atelier_finance", atelierArg: "atelierId")
+        @throttle(maxAttempts: 30, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierFinance@totals")
+
+    "The entries behind one finance total, newest first, 20 per page. Needs the manage-finance permission."
+    atelierFinanceEntries(atelierId: ID!, from: Date!, to: Date!, list: AtelierFinanceList!, page: Int! = 1): AtelierFinanceEntryPage!
+        @guard
+        @feature(key: "atelier_finance", atelierArg: "atelierId")
+        @throttle(maxAttempts: 60, decayMinutes: 1)
+        @field(resolver: "App\\GraphQL\\Queries\\AtelierFinance@entries")
+}
