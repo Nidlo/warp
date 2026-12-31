@@ -101,7 +101,7 @@ class CheckInService
         });
 
         $name = OrderAssignmentService::nameOf($actor);
-        foreach ($this->reviewersToTell($order, $actor, $mine) as $reviewer) {
+        foreach ($this->assignments->reviewersOf($order, $actor) as $reviewer) {
             $this->notifications->send(
                 $reviewer,
                 NotificationType::OrderCheckIn,
@@ -177,7 +177,7 @@ class CheckInService
             $approved = $kind === OrderUpdateKind::Approval;
             $this->notifications->send(
                 $poster,
-                NotificationType::OrderCheckIn,
+                $approved ? NotificationType::CheckInApproved : NotificationType::ChangesRequested,
                 $approved ? 'Check-in approved' : 'Changes requested',
                 $approved ? "{$name} approved {$this->stageName($checkIn)}" : "{$name}: {$note}",
                 ['order_id' => $order->id, 'organization_id' => $order->organization_id],
@@ -209,23 +209,6 @@ class CheckInService
     private function openAssignment(Order $order, User $user): ?OrderAssignment
     {
         return $order->assignments()->open()->where('user_id', $user->id)->first();
-    }
-
-    /**
-     * The order's designer and whoever put the poster on it, when they may review.
-     *
-     * @return list<User>
-     */
-    private function reviewersToTell(Order $order, User $poster, OrderAssignment $assignment): array
-    {
-        return User::query()
-            ->with('designerProfile')
-            ->whereIn('id', array_filter([$order->designer_id, $assignment->assigned_by]))
-            ->whereKeyNot($poster->id)
-            ->get()
-            ->filter(fn (User $user): bool => $this->assignments->canAssign($order, $user))
-            ->values()
-            ->all();
     }
 
     private function stageName(OrderUpdate $update): string

@@ -27,11 +27,27 @@ final class NotificationMatrix
         return [
             'rows' => array_map(
                 fn (NotificationCategory $category): array => $this->buildRow($user, $category, $available),
-                NotificationCategory::cases(),
+                $this->categoriesFor($user),
             ),
             'quietHoursStart' => $this->hourMinute($user->quiet_hours_start),
             'quietHoursEnd' => $this->hourMinute($user->quiet_hours_end),
         ];
+    }
+
+    /**
+     * Team news only reaches people who can work on orders, so clients
+     * never see its row.
+     *
+     * @return list<NotificationCategory>
+     */
+    private function categoriesFor(User $user): array
+    {
+        $onTeams = $user->designerProfile()->exists() || $user->ownedOrganizations()->exists();
+
+        return array_values(array_filter(
+            NotificationCategory::cases(),
+            fn (NotificationCategory $category): bool => $category !== NotificationCategory::Team || $onTeams,
+        ));
     }
 
     /** @return array<string, mixed> */

@@ -421,7 +421,7 @@ parameters:
 			path: app/Models/Payout.php
 
 		-
-			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders'' on array\{\}\|string in isset\(\) does not exist\.$#'
+			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders''\|''team'' on array\{\}\|string in isset\(\) does not exist\.$#'
 			identifier: isset.offset
 			count: 1
 			path: app/Models/User.php
@@ -457,7 +457,7 @@ parameters:
 			path: app/Services/Notification/NotificationService.php
 
 		-
-			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders'' on string\|null on left side of \?\? does not exist\.$#'
+			message: '#^Offset ''marketing''\|''messages''\|''orders''\|''payments''\|''reminders''\|''team'' on string\|null on left side of \?\? does not exist\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
 			path: app/Services/Notification/NotificationService.php

@@ -187,6 +187,21 @@ class OrderAssignmentService
             "/orders/{$order->id}",
         );
 
+        $finished = $order->steps()->whereKey($from->step_id)->value('name') ?? Str::headline($from->stage->value ?? '');
+        foreach ($this->reviewersOf($order, $actor) as $reviewer) {
+            if ($reviewer->id === $receiver->id) {
+                continue;
+            }
+            $this->notifications->send(
+                $reviewer,
+                NotificationType::StageFinished,
+                self::nameOf($actor)." finished {$finished}",
+                "{$stageName} is with ".self::nameOf($receiver).'.',
+                ['order_id' => $order->id, 'organization_id' => $atelier->id],
+                "/orders/{$order->id}",
+            );
+        }
+
         return $assignment;
     }
 
@@ -321,6 +336,32 @@ class OrderAssignmentService
         return $atelier !== null
             && $atelier->allows($viewer, AtelierPermission::AssignWork)
             && $this->features->isOn(FeatureKey::TeamProduction, $viewer, $atelier);
+    }
+
+    /**
+     * The people who assign work on the order: its designer and the
+     * members of its atelier whose role allows it. They hear about
+     * check-ins, finished stages and late orders.
+     *
+     * @return list<User>
+     */
+    public function reviewersOf(Order $order, ?User $except = null): array
+    {
+        $atelier = $order->organization_id !== null ? Organization::query()->find($order->organization_id) : null;
+        $ids = array_filter([
+            $order->designer_id,
+            $atelier?->owner_id,
+            ...($atelier?->members()->pluck('user_id')->all() ?? []),
+        ]);
+
+        return User::query()
+            ->with('designerProfile')
+            ->whereIn('id', array_unique($ids))
+            ->when($except !== null, fn ($query) => $query->whereKeyNot($except->id))
+            ->get()
+            ->filter(fn (User $user): bool => $this->canAssign($order, $user))
+            ->values()
+            ->all();
     }
 
     /** Someone on the order from outside its atelier, or on an order outside any atelier. */

@@ -85,7 +85,7 @@ it('records an email opt-out for each category the unsubscribe link turned off',
     $this->post(URL::signedRoute('notifications.unsubscribe', ['user' => $user->getKey()]))->assertSuccessful();
 
     $categories = NotificationConsent::query()->pluck('category')->map->value->sort()->values()->all();
-    expect($categories)->toBe(['orders', 'payments', 'reminders'])
+    expect($categories)->toBe(['orders', 'payments', 'reminders', 'team'])
         ->and(NotificationConsent::query()->where('granted', true)->exists())->toBeFalse()
         ->and(NotificationConsent::query()->distinct()->pluck('source')->map->value->all())->toBe(['email_unsubscribe']);
 });
